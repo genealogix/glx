@@ -61,8 +61,8 @@ Status legend: ✓ met · ◐ partial · ☐ not yet met
 
 #### Dependency license exception
 
-The MCP research server uses `github.com/modelcontextprotocol/go-sdk v1.8.0`.
-Its [upstream license](https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/LICENSE)
+The MCP research server uses `github.com/modelcontextprotocol/go-sdk v1.9.0`.
+Its [upstream license](https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.0/LICENSE)
 separates Apache-2.0 code/specification contributions and unrelicensed legacy MIT
 contributions from CC-BY-4.0 documentation. GitHub reports the entire module as
 `Apache-2.0 AND MIT AND CC-BY-4.0`, while the imported-code license check passes
