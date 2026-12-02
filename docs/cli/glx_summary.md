@@ -48,15 +48,15 @@ glx summary <person> [flags]
 ### Options
 
 ```
-  -a, --archive string   Archive path (directory or single file) (default ".")
-  -h, --help             help for summary
-      --json             Output as JSON
+  -a, --archive string      Archive path (directory or single file) (default ".")
+  -h, --help[=true|false]   help for summary
+      --json[=true|false]   Output as JSON
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

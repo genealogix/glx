@@ -89,17 +89,17 @@ glx export [glx-archive] [flags]
 ### Options
 
 ```
-  -f, --format string      Export format: 551, 70, or jsonld (default "551")
-  -h, --help               help for export
-  -o, --output string      Output file path (required)
-      --privatize-living   Redact living persons (explicit living: true, or no death/burial/cremation event and born <100 years ago)
-  -v, --verbose            Verbose output
+  -f, --format string                   Export format: 551, 70, or jsonld (default "551")
+  -h, --help[=true|false]               help for export
+  -o, --output string                   Output file path (required)
+      --privatize-living[=true|false]   Redact living persons (explicit living: true, or no death/burial/cremation event and born <100 years ago)
+  -v, --verbose[=true|false]            Verbose output
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

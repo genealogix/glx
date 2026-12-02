@@ -91,20 +91,20 @@ glx merge-persons <keep-id> <drop-id> [flags]
 ### Options
 
 ```
-      --approximation-years int   Tolerance in years for ABT, EST and CAL date values (0–10000) (default 2)
-  -a, --archive string            Path to GLX archive (default ".")
-      --dry-run                   Show what would change without writing
-  -h, --help                      help for merge-persons
-      --keep-newest               For conflicting temporal properties, keep the entry with the later date
-      --keep-oldest               For conflicting temporal properties, keep the entry with the earlier date
-      --notes-strategy string     How to combine notes: append | prefer-keep | prefer-drop (default "append")
-  -y, --yes                       Apply the reported merge without prompting (validation still runs)
+      --approximation-years int    Tolerance in years for ABT, EST and CAL date values (0–10000) (default 2)
+  -a, --archive string             Path to GLX archive (default ".")
+      --dry-run[=true|false]       Show what would change without writing
+  -h, --help[=true|false]          help for merge-persons
+      --keep-newest[=true|false]   For conflicting temporal properties, keep the entry with the later date
+      --keep-oldest[=true|false]   For conflicting temporal properties, keep the entry with the earlier date
+      --notes-strategy string      How to combine notes: append | prefer-keep | prefer-drop (default "append")
+  -y, --yes[=true|false]           Apply the reported merge without prompting (validation still runs)
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

@@ -53,18 +53,18 @@ glx cluster <person> [flags]
 ### Options
 
 ```
-      --after int        Only consider dated events after this year (undated events are still included)
-  -a, --archive string   Archive path (directory or single file) (default ".")
-      --before int       Only consider dated events before this year (undated events are still included)
-  -h, --help             help for cluster
-      --json             Output as JSON
-      --place string     Filter by place ID (includes descendant places)
+      --after int           Only consider dated events after this year (undated events are still included)
+  -a, --archive string      Archive path (directory or single file) (default ".")
+      --before int          Only consider dated events before this year (undated events are still included)
+  -h, --help[=true|false]   help for cluster
+      --json[=true|false]   Output as JSON
+      --place string        Filter by place ID (includes descendant places)
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

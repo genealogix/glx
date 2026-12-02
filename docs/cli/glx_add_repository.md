@@ -32,27 +32,27 @@ glx add repository [flags]
 ### Options
 
 ```
-      --address string       Street address
-  -a, --archive string       Archive path (directory) (default ".")
-      --city string          City
-      --country string       Country
-      --dry-run              Print what would be created without writing files
-      --force                Overwrite an existing entity with the chosen ID
-  -h, --help                 help for repository
-      --id string            Override the derived entity ID
-      --name string          Repository name (required unless --id is given)
-      --note stringArray     Free-text note (repeatable)
-      --postal-code string   Postal code
-      --skip-validate        Skip whole-archive validation after adding (vocab and reference checks still run)
-      --state string         State or province
-      --type string          Repository type (vocabulary key in repository_types)
-      --website string       Website URL
+      --address string               Street address
+  -a, --archive string               Archive path (directory) (default ".")
+      --city string                  City
+      --country string               Country
+      --dry-run[=true|false]         Print what would be created without writing files
+      --force[=true|false]           Overwrite an existing entity with the chosen ID
+  -h, --help[=true|false]            help for repository
+      --id string                    Override the derived entity ID
+      --name string                  Repository name (required unless --id is given)
+      --note stringArray             Free-text note (repeatable)
+      --postal-code string           Postal code
+      --skip-validate[=true|false]   Skip whole-archive validation after adding (vocab and reference checks still run)
+      --state string                 State or province
+      --type string                  Repository type (vocabulary key in repository_types)
+      --website string               Website URL
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

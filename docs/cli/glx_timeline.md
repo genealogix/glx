@@ -47,16 +47,16 @@ glx timeline <person> [flags]
 ### Options
 
 ```
-  -a, --archive string   Archive path (directory or single file) (default ".")
-  -h, --help             help for timeline
-      --json             Output as JSON
-      --no-family        Exclude family events (show only direct events)
+  -a, --archive string           Archive path (directory or single file) (default ".")
+  -h, --help[=true|false]        help for timeline
+      --json[=true|false]        Output as JSON
+      --no-family[=true|false]   Exclude family events (show only direct events)
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

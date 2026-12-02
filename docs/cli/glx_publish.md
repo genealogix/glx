@@ -52,18 +52,18 @@ glx publish [flags]
 ### Options
 
 ```
-  -a, --archive string   Archive path (directory or single file) (default ".")
-      --embed-media      Embed images as base64 for fully self-contained pages
-  -h, --help             help for publish
-      --living           Redact living persons (explicit living: true, or no death/burial/cremation event and born <100 years ago)
-  -o, --output string    Output directory for the generated site (default "./site")
-      --title string     Site title (default "GLX Family Archive")
+  -a, --archive string             Archive path (directory or single file) (default ".")
+      --embed-media[=true|false]   Embed images as base64 for fully self-contained pages
+  -h, --help[=true|false]          help for publish
+      --living[=true|false]        Redact living persons (explicit living: true, or no death/burial/cremation event and born <100 years ago)
+  -o, --output string              Output directory for the generated site (default "./site")
+      --title string               Site title (default "GLX Family Archive")
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

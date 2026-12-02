@@ -58,16 +58,16 @@ glx duplicates [person] [flags]
 ### Options
 
 ```
-  -a, --archive string    Archive path (directory or single file) (default ".")
-  -h, --help              help for duplicates
-      --json              JSON output
-      --threshold float   Minimum similarity score (0.0-1.0) (default 0.6)
+  -a, --archive string      Archive path (directory or single file) (default ".")
+  -h, --help[=true|false]   help for duplicates
+      --json[=true|false]   JSON output
+      --threshold float     Minimum similarity score (0.0-1.0) (default 0.6)
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

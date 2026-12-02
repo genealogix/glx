@@ -63,28 +63,28 @@ glx query <entity-type> [flags]
 ### Options
 
 ```
-      --after int           Filter events with date after this year
-  -a, --archive string      Archive path (directory or single file) (default ".")
-      --before int          Filter events with date before this year
-      --birthplace string   Filter persons by birthplace (place ID or name substring)
-      --born-after int      Filter persons born after this year
-      --born-before int     Filter persons born before this year
-      --citation string     Filter assertions by citation ID
-      --confidence string   Filter assertions by confidence level
-  -h, --help                help for query
-      --json                Output complete matching records as JSON
-      --name string         Filter by name (substring match, case-insensitive)
-      --phonetic            Use phonetic (Soundex) matching for --name
-      --source string       Filter assertions by source ID (direct or via citation)
-      --status string       Filter persons, assertions or research logs by status
-      --subject string      Filter assertions or research logs by subject entity ID or person name substring
-      --type string         Filter by type (event type, relationship type, etc.)
+      --after int               Filter events with date after this year
+  -a, --archive string          Archive path (directory or single file) (default ".")
+      --before int              Filter events with date before this year
+      --birthplace string       Filter persons by birthplace (place ID or name substring)
+      --born-after int          Filter persons born after this year
+      --born-before int         Filter persons born before this year
+      --citation string         Filter assertions by citation ID
+      --confidence string       Filter assertions by confidence level
+  -h, --help[=true|false]       help for query
+      --json[=true|false]       Output complete matching records as JSON
+      --name string             Filter by name (substring match, case-insensitive)
+      --phonetic[=true|false]   Use phonetic (Soundex) matching for --name
+      --source string           Filter assertions by source ID (direct or via citation)
+      --status string           Filter persons, assertions or research logs by status
+      --subject string          Filter assertions or research logs by subject entity ID or person name substring
+      --type string             Filter by type (event type, relationship type, etc.)
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO
