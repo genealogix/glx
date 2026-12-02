@@ -52,16 +52,16 @@ glx merge <source> [flags]
 ### Options
 
 ```
-  -h, --help              help for merge
-      --into string       Destination archive path (default ".")
-      --preview           Show detailed merge preview with duplicate detection
-      --threshold float   Similarity threshold for duplicate detection in preview (0.0-1.0) (default 0.6)
+  -h, --help[=true|false]      help for merge
+      --into string            Destination archive path (default ".")
+      --preview[=true|false]   Show detailed merge preview with duplicate detection
+      --threshold float        Similarity threshold for duplicate detection in preview (0.0-1.0) (default 0.6)
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

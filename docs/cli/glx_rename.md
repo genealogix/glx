@@ -41,15 +41,15 @@ glx rename <old-id> <new-id> [flags]
 ### Options
 
 ```
-  -a, --archive string   Path to GLX archive (default ".")
-      --dry-run          Show what would change without writing
-  -h, --help             help for rename
+  -a, --archive string         Path to GLX archive (default ".")
+      --dry-run[=true|false]   Show what would change without writing
+  -h, --help[=true|false]      help for rename
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

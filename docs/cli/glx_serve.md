@@ -58,16 +58,16 @@ glx serve [path] [flags]
 ### Options
 
 ```
-      --edit          Allow adding and editing people and relationships (directory archives only)
-  -h, --help          help for serve
-      --host string   Host/interface to bind (use 127.0.0.1 to keep the viewer local) (default "127.0.0.1")
-  -p, --port int      Port to listen on (0 picks any free port) (default 8080)
+      --edit[=true|false]   Allow adding and editing people and relationships (directory archives only)
+  -h, --help[=true|false]   help for serve
+      --host string         Host/interface to bind (use 127.0.0.1 to keep the viewer local) (default "127.0.0.1")
+  -p, --port int            Port to listen on (0 picks any free port) (default 8080)
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

@@ -69,13 +69,13 @@ glx evidence <subject> <property> [flags]
       --approximation-years int   Tolerance in years for ABT, EST and CAL date values (0–10000) (default 2)
   -a, --archive string            Archive path (directory or single file) (default ".")
       --format string             Output format: text or json (default "text")
-  -h, --help                      help for evidence
+  -h, --help[=true|false]         help for evidence
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

@@ -49,17 +49,17 @@ glx diff <dir1> <dir2> [flags]
 ### Options
 
 ```
-  -h, --help            help for diff
-      --json            JSON output
-      --person string   Filter changes for a specific person ID
-      --short           Compact single-line output
-  -v, --verbose         Show full field-level details
+  -h, --help[=true|false]      help for diff
+      --json[=true|false]      JSON output
+      --person string          Filter changes for a specific person ID
+      --short[=true|false]     Compact single-line output
+  -v, --verbose[=true|false]   Show full field-level details
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

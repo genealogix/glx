@@ -52,17 +52,17 @@ glx census add [flags]
 ### Options
 
 ```
-  -a, --archive string   Archive path (directory) (default ".")
-      --dry-run          Preview generated entities without writing files
-      --from string      Path to census template YAML file (required)
-  -h, --help             help for add
-  -v, --verbose          Show detailed summary of generated entities
+  -a, --archive string         Archive path (directory) (default ".")
+      --dry-run[=true|false]   Preview generated entities without writing files
+      --from string            Path to census template YAML file (required)
+  -h, --help[=true|false]      help for add
+  -v, --verbose[=true|false]   Show detailed summary of generated entities
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

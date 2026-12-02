@@ -74,17 +74,17 @@ glx migrations [person] [flags]
 ### Options
 
 ```
-  -a, --archive string   Archive path (directory or single file) (default ".")
-      --family           Also show timelines for the person's immediate family
-      --format string    Output format: text or json (default "text")
-  -h, --help             help for migrations
-      --pattern string   Find persons matching a migration pattern (comma-separated places, in order)
+  -a, --archive string        Archive path (directory or single file) (default ".")
+      --family[=true|false]   Also show timelines for the person's immediate family
+      --format string         Output format: text or json (default "text")
+  -h, --help[=true|false]     help for migrations
+      --pattern string        Find persons matching a migration pattern (comma-separated places, in order)
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

@@ -56,17 +56,17 @@ glx path <person-a> <person-b> [flags]
 ### Options
 
 ```
-      --accepted-only    Follow only relationships not recorded as a hypothesis
-  -a, --archive string   Archive path (directory or single file) (default ".")
-  -h, --help             help for path
-      --json             Output as JSON
-      --max-hops int     Maximum number of hops to search (default 10)
+      --accepted-only[=true|false]   Follow only relationships not recorded as a hypothesis
+  -a, --archive string               Archive path (directory or single file) (default ".")
+  -h, --help[=true|false]            help for path
+      --json[=true|false]            Output as JSON
+      --max-hops int                 Maximum number of hops to search (default 10)
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

@@ -47,14 +47,14 @@ glx stats [path] [flags]
 ### Options
 
 ```
-  -h, --help   help for stats
-      --json   Output as JSON
+  -h, --help[=true|false]   help for stats
+      --json[=true|false]   Output as JSON
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

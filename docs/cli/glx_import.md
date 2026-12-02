@@ -71,21 +71,21 @@ glx import <file> [flags]
 ### Options
 
 ```
-  -f, --format string           Output format: multi or single (default "multi")
-  -h, --help                    help for import
-      --list-platforms          List the platform adapters and exit
-      --media-source-paths      Record each media file's path as written in the GEDCOM (properties.source_path); off by default because folder names can be private
-      --no-validate             Skip validation before saving
-  -o, --output string           Output file or directory (required)
-      --platform string         Force a platform adapter instead of detecting it from HEAD.SOUR (see --list-platforms)
-      --show-first-errors int   Number of validation errors to show (0 for all) (default 10)
-  -v, --verbose                 Verbose output
+  -f, --format string                     Output format: multi or single (default "multi")
+  -h, --help[=true|false]                 help for import
+      --list-platforms[=true|false]       List the platform adapters and exit
+      --media-source-paths[=true|false]   Record each media file's path as written in the GEDCOM (properties.source_path); off by default because folder names can be private
+      --no-validate[=true|false]          Skip validation before saving
+  -o, --output string                     Output file or directory (required)
+      --platform string                   Force a platform adapter instead of detecting it from HEAD.SOUR (see --list-platforms)
+      --show-first-errors int             Number of validation errors to show (0 for all) (default 10)
+  -v, --verbose[=true|false]              Verbose output
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

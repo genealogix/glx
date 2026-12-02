@@ -98,7 +98,7 @@ jobs:
           # and notice. Upgrades/replacements require a fresh license decision.
           # CC-BY-4.0 is NOT added to the global allowlist; vulnerability checks
           # and the separate imported-code license check remain enabled.
-          allow-dependencies-licenses: pkg:golang/github.com/modelcontextprotocol/go-sdk@1.8.0
+          allow-dependencies-licenses: pkg:golang/github.com/modelcontextprotocol/go-sdk@1.9.0
           # Note: a dependency whose license the action cannot resolve at all
           # is reported but does NOT fail the check (upstream behaviour), so
           # the allow-list gates known licenses, not unknown ones — e.g.
