@@ -48,16 +48,16 @@ glx init [directory] [flags]
 ### Options
 
 ```
-  -t, --create-test-data int   number of persons to generate test data for
-  -h, --help                   help for init
-      --no-git                 skip initializing a Git repository in the archive directory
-  -s, --single-file            create a single-file archive instead of multi-file
+  -t, --create-test-data int       number of persons to generate test data for
+  -h, --help[=true|false]          help for init
+      --no-git[=true|false]        skip initializing a Git repository in the archive directory
+  -s, --single-file[=true|false]   create a single-file archive instead of multi-file
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

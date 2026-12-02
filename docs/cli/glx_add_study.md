@@ -39,25 +39,25 @@ glx add study [flags]
 ### Options
 
 ```
-  -a, --archive string       Archive path (directory) (default ".")
-      --date-range string    Temporal scope as a GLX date string, e.g. "FROM 1750 TO 1822"
-      --dry-run              Print what would be created without writing files
-      --force                Overwrite an existing entity with the chosen ID
-  -h, --help                 help for study
-      --id string            Override the derived entity ID
-      --note stringArray     Free-text note (repeatable)
-      --place stringArray    Place ID in scope (repeatable)
-      --skip-validate        Skip whole-archive validation after adding (vocab and reference checks still run)
-      --source stringArray   Source ID in scope (repeatable)
-      --status string        Study status (vocabulary key in study_statuses)
-      --title string         Study title (required)
-      --type string          Study type (vocabulary key in study_types)
+  -a, --archive string               Archive path (directory) (default ".")
+      --date-range string            Temporal scope as a GLX date string, e.g. "FROM 1750 TO 1822"
+      --dry-run[=true|false]         Print what would be created without writing files
+      --force[=true|false]           Overwrite an existing entity with the chosen ID
+  -h, --help[=true|false]            help for study
+      --id string                    Override the derived entity ID
+      --note stringArray             Free-text note (repeatable)
+      --place stringArray            Place ID in scope (repeatable)
+      --skip-validate[=true|false]   Skip whole-archive validation after adding (vocab and reference checks still run)
+      --source stringArray           Source ID in scope (repeatable)
+      --status string                Study status (vocabulary key in study_statuses)
+      --title string                 Study title (required)
+      --type string                  Study type (vocabulary key in study_types)
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

@@ -93,14 +93,14 @@ glx proof <person> [flags]
       --approximation-years int   Tolerance in years for ABT, EST and CAL date values (0–10000) (default 2)
   -a, --archive string            Archive path (directory or single file) (default ".")
   -f, --format string             Output format (text, json, markdown)
-  -h, --help                      help for proof
+  -h, --help[=true|false]         help for proof
       --question string           Research question (parentage, birth, death, marriage, children, occupation, identity)
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

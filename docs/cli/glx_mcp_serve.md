@@ -40,14 +40,14 @@ glx mcp serve [archive-path] [flags]
 ### Options
 
 ```
-  -h, --help    help for serve
-      --watch   Automatically reload stable archive changes; retain the previous snapshot on errors
+  -h, --help[=true|false]    help for serve
+      --watch[=true|false]   Automatically reload stable archive changes; retain the previous snapshot on errors
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

@@ -53,15 +53,15 @@ glx add research-log [flags]
       --citation stringArray          Citation ID produced by this log (repeatable)
       --conclusions string            Summary of findings
       --date string                   Date the research was performed (GLX date string)
-      --dry-run                       Print what would be created without writing files
-      --force                         Overwrite an existing entity with the chosen ID
-  -h, --help                          help for research-log
+      --dry-run[=true|false]          Print what would be created without writing files
+      --force[=true|false]            Overwrite an existing entity with the chosen ID
+  -h, --help[=true|false]             help for research-log
       --id string                     Override the derived entity ID
       --note stringArray              Free-text note (repeatable)
       --objective string              Research question or goal
       --question stringArray          Proof question the log serves, e.g. parentage (repeatable; see glx proof)
       --researcher string             Name or identifier of the researcher
-      --skip-validate                 Skip whole-archive validation after adding (vocab and reference checks still run)
+      --skip-validate[=true|false]    Skip whole-archive validation after adding (vocab and reference checks still run)
       --status string                 Status (vocabulary key in research_log_status_types)
       --subject-event string          Event ID the log investigates
       --subject-person string         Person ID the log investigates
@@ -73,7 +73,7 @@ glx add research-log [flags]
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

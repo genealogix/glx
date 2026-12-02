@@ -54,8 +54,8 @@ glx link <familysearch-ark> [flags]
 ```
   -a, --archive string         Archive path (directory) (default ".")
       --create-source string   Create a new source with this title and attach the citation to it
-      --dry-run                Print planned changes without writing files
-  -h, --help                   help for link
+      --dry-run[=true|false]   Print planned changes without writing files
+  -h, --help[=true|false]      help for link
       --locator string         Populate citation.properties.locator (page, entry number, etc.)
       --source string          Attach the new citation to an existing source ID
       --text string            Populate citation.properties.text_from_source
@@ -64,7 +64,7 @@ glx link <familysearch-ark> [flags]
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

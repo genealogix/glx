@@ -33,17 +33,17 @@ glx search <query> [flags]
 ### Options
 
 ```
-  -a, --archive string   Path to GLX archive (default ".")
-      --case-sensitive   Case-sensitive search
-  -h, --help             help for search
-      --json             Output results as JSON
-      --type string      Filter to entity type (persons, events, places, etc.)
+  -a, --archive string                Path to GLX archive (default ".")
+      --case-sensitive[=true|false]   Case-sensitive search
+  -h, --help[=true|false]             help for search
+      --json[=true|false]             Output results as JSON
+      --type string                   Filter to entity type (persons, events, places, etc.)
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

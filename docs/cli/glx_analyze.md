@@ -64,15 +64,15 @@ glx analyze [person] [flags]
   -c, --check string              Run a single analysis category (gaps, evidence, consistency, conflicts, suggestions)
       --country string            Country whose census schedule to assume for persons whose places name no country (default "none", which suggests no census records)
   -f, --format string             Output format (json for machine-readable)
-  -h, --help                      help for analyze
-      --json                      Output as JSON (alias for --format json)
+  -h, --help[=true|false]         help for analyze
+      --json[=true|false]         Output as JSON (alias for --format json)
   -p, --person string             Filter results to a specific person (ID or name)
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

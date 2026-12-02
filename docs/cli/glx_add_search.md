@@ -46,25 +46,25 @@ glx add search [flags]
 ### Options
 
 ```
-  -a, --archive string      Archive path (directory) (default ".")
-      --citation string     Citation ID produced by the search
-      --collection string   Collection name, when there is no Source entity for it
-      --date string         Date the search was performed (GLX date string)
-      --dry-run             Print what would be changed without writing files
-  -h, --help                help for search
-      --log string          Research log ID to append to (required)
-      --note stringArray    Free-text note about this search (repeatable)
-      --query string        Search terms used
-      --repository string   Repository ID searched
-      --result string       Outcome (vocabulary key in search_result_types)
-      --skip-validate       Skip whole-archive validation after adding (vocab and reference checks still run)
-      --source string       Source ID searched
+  -a, --archive string               Archive path (directory) (default ".")
+      --citation string              Citation ID produced by the search
+      --collection string            Collection name, when there is no Source entity for it
+      --date string                  Date the search was performed (GLX date string)
+      --dry-run[=true|false]         Print what would be changed without writing files
+  -h, --help[=true|false]            help for search
+      --log string                   Research log ID to append to (required)
+      --note stringArray             Free-text note about this search (repeatable)
+      --query string                 Search terms used
+      --repository string            Repository ID searched
+      --result string                Outcome (vocabulary key in search_result_types)
+      --skip-validate[=true|false]   Skip whole-archive validation after adding (vocab and reference checks still run)
+      --source string                Source ID searched
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

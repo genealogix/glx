@@ -47,30 +47,30 @@ glx add person [flags]
 ### Options
 
 ```
-  -a, --archive string            Archive path (directory) (default ".")
-      --dry-run                   Print what would be created without writing files
-      --external-id stringArray   External ID in the form type:value, e.g. wikitree:Little-20642 (repeatable)
-      --force                     Overwrite an existing entity with the chosen ID
-      --gender string             Self-identified gender (vocabulary key in gender_types)
-      --given string              Given name(s)
-  -h, --help                      help for person
-      --id string                 Override the derived entity ID
-      --nickname string           Nickname
-      --note stringArray          Free-text note (repeatable)
-      --occupation string         Occupation (free text)
-      --prefix string             Name prefix (e.g. Dr., Rev.)
-      --residence string          Place ID of residence (must reference an existing place; person_properties.residence is reference_type:places)
-      --sex string                Recorded sex (vocabulary key in sex_types)
-      --skip-validate             Skip whole-archive validation after adding (vocab and reference checks still run)
-      --suffix string             Name suffix (e.g. Jr., III)
-      --surname string            Surname
-      --surname-prefix string     Surname prefix (e.g. de, von)
+  -a, --archive string               Archive path (directory) (default ".")
+      --dry-run[=true|false]         Print what would be created without writing files
+      --external-id stringArray      External ID in the form type:value, e.g. wikitree:Little-20642 (repeatable)
+      --force[=true|false]           Overwrite an existing entity with the chosen ID
+      --gender string                Self-identified gender (vocabulary key in gender_types)
+      --given string                 Given name(s)
+  -h, --help[=true|false]            help for person
+      --id string                    Override the derived entity ID
+      --nickname string              Nickname
+      --note stringArray             Free-text note (repeatable)
+      --occupation string            Occupation (free text)
+      --prefix string                Name prefix (e.g. Dr., Rev.)
+      --residence string             Place ID of residence (must reference an existing place; person_properties.residence is reference_type:places)
+      --sex string                   Recorded sex (vocabulary key in sex_types)
+      --skip-validate[=true|false]   Skip whole-archive validation after adding (vocab and reference checks still run)
+      --suffix string                Name suffix (e.g. Jr., III)
+      --surname string               Surname
+      --surname-prefix string        Surname prefix (e.g. de, von)
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO
