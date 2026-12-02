@@ -1,0 +1,5 @@
+repositories:
+  repository-county-archive:
+    name: "County Archive"
+    # A valid type from this fixture's repository_types vocabulary.
+    type: library
