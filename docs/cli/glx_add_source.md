@@ -43,31 +43,31 @@ glx add source [flags]
 ### Options
 
 ```
-  -a, --archive string            Archive path (directory) (default ".")
-      --author stringArray        Author (repeatable)
-      --call-number string        Repository call number or shelf mark
-      --date string               Publication or compilation date
-      --description string        Short description
-      --dry-run                   Print what would be created without writing files
-      --force                     Overwrite an existing entity with the chosen ID
-  -h, --help                      help for source
-      --id string                 Override the derived entity ID
-      --information-type string   Information type (vocabulary key in information_types, e.g. primary, secondary)
-      --language string           Source language (e.g. en, de, la)
-      --note stringArray          Free-text note (repeatable)
-      --publication-info string   Publisher, place and date of publication, edition
-      --repository string         Repository ID
-      --skip-validate             Skip whole-archive validation after adding (vocab and reference checks still run)
-      --source-nature string      Source nature (vocabulary key in source_natures, e.g. original, derivative)
-      --title string              Source title (required unless --id is given)
-      --type string               Source type (vocabulary key in source_types)
-      --url string                Web address of the source collection or database
+  -a, --archive string               Archive path (directory) (default ".")
+      --author stringArray           Author (repeatable)
+      --call-number string           Repository call number or shelf mark
+      --date string                  Publication or compilation date
+      --description string           Short description
+      --dry-run[=true|false]         Print what would be created without writing files
+      --force[=true|false]           Overwrite an existing entity with the chosen ID
+  -h, --help[=true|false]            help for source
+      --id string                    Override the derived entity ID
+      --information-type string      Information type (vocabulary key in information_types, e.g. primary, secondary)
+      --language string              Source language (e.g. en, de, la)
+      --note stringArray             Free-text note (repeatable)
+      --publication-info string      Publisher, place and date of publication, edition
+      --repository string            Repository ID
+      --skip-validate[=true|false]   Skip whole-archive validation after adding (vocab and reference checks still run)
+      --source-nature string         Source nature (vocabulary key in source_natures, e.g. original, derivative)
+      --title string                 Source title (required unless --id is given)
+      --type string                  Source type (vocabulary key in source_types)
+      --url string                   Web address of the source collection or database
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

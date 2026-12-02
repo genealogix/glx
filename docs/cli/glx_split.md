@@ -42,16 +42,16 @@ glx split <input-file> <output-directory> [flags]
 ### Options
 
 ```
-  -h, --help                    help for split
-      --no-validate             Skip validation before splitting
-      --show-first-errors int   Number of validation errors to show (0 for all) (default 10)
-  -v, --verbose                 Verbose output
+  -h, --help[=true|false]          help for split
+      --no-validate[=true|false]   Skip validation before splitting
+      --show-first-errors int      Number of validation errors to show (0 for all) (default 10)
+  -v, --verbose[=true|false]       Verbose output
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

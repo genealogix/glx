@@ -21,13 +21,13 @@ glx census [flags]
 ### Options
 
 ```
-  -h, --help   help for census
+  -h, --help[=true|false]   help for census
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

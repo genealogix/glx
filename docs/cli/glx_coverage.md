@@ -63,16 +63,16 @@ glx coverage <person> [flags]
 ### Options
 
 ```
-  -a, --archive string   Archive path (directory or single file) (default ".")
-      --country string   Country whose census schedule to assume for persons whose places name no country (default "none", which suggests no census records)
-  -h, --help             help for coverage
-      --json             Output as JSON
+  -a, --archive string      Archive path (directory or single file) (default ".")
+      --country string      Country whose census schedule to assume for persons whose places name no country (default "none", which suggests no census records)
+  -h, --help[=true|false]   help for coverage
+      --json[=true|false]   Output as JSON
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

@@ -42,27 +42,27 @@ glx add citation [flags]
 ### Options
 
 ```
-      --accessed string           Date the source was accessed (YYYY-MM-DD)
-  -a, --archive string            Archive path (directory) (default ".")
-      --dry-run                   Print what would be created without writing files
-      --external-id stringArray   External ID in the form type:value (repeatable)
-      --force                     Overwrite an existing entity with the chosen ID
-  -h, --help                      help for citation
-      --id string                 Override the derived entity ID
-      --locator string            Locator (page number, entry, etc.)
-      --note stringArray          Free-text note (repeatable)
-      --repository string         Repository ID (optional override)
-      --skip-validate             Skip whole-archive validation after adding (vocab and reference checks still run)
-      --source string             Source ID (required)
-      --source-date string        Date carried by the source itself
-      --text-from-source string   Verbatim transcription from the source
-      --url string                Canonical URL
+      --accessed string              Date the source was accessed (YYYY-MM-DD)
+  -a, --archive string               Archive path (directory) (default ".")
+      --dry-run[=true|false]         Print what would be created without writing files
+      --external-id stringArray      External ID in the form type:value (repeatable)
+      --force[=true|false]           Overwrite an existing entity with the chosen ID
+  -h, --help[=true|false]            help for citation
+      --id string                    Override the derived entity ID
+      --locator string               Locator (page number, entry, etc.)
+      --note stringArray             Free-text note (repeatable)
+      --repository string            Repository ID (optional override)
+      --skip-validate[=true|false]   Skip whole-archive validation after adding (vocab and reference checks still run)
+      --source string                Source ID (required)
+      --source-date string           Date carried by the source itself
+      --text-from-source string      Verbatim transcription from the source
+      --url string                   Canonical URL
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO
