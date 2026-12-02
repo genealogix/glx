@@ -1,0 +1,5 @@
+kind: Changed
+body: '**`/compact-changelog` runs its reference check as a Go tool and moves from a command to a skill** — The forward (#855) and reverse (#965) reference checks, previously about 45 lines of `grep` / `sort` / `comm` / `cp` / `[ -s ]` snippets the agent ran step by step, are now `go run ./tools/refcheck <before.md> <after.md> [--drop <refs>] [--add <refs>] [--apply]`, with unit tests. The rewrite is written to a gitignored `.changes/<version>.md.proposed`, and `--apply` moves it over `.changes/<version>.md` only when both checks pass, so a failed check can no longer leave a rewrite in place. `.claude/commands/compact-changelog.md` becomes `.claude/skills/compact-changelog/SKILL.md`; `/compact-changelog` still invokes it, and its `cp`, `cat`, `sort`, `comm` and `printf` allowances are gone.'
+time: '2026-12-02T00:00:00Z'
+custom:
+  Issue: '#1608'
