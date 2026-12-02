@@ -6,7 +6,7 @@ allowed-tools:
   - Write
   - Bash(changie:*)
   - Bash(git fetch:*)
-  - Bash(git tag:*)
+  - Bash(git -c versionsort.suffix=- tag:*)
   - Bash(cp:*)
   - Bash(cat:*)
   - Bash(grep:*)
@@ -14,7 +14,7 @@ allowed-tools:
   - Bash(sort:*)
   - Bash(comm:*)
   - Bash(printf:*)
-model: claude-opus-4-8
+model: claude-opus-5-5
 disable-model-invocation: true
 argument-hint: "[target-version]"
 ---
@@ -30,7 +30,7 @@ Operate on the single freshly-batched version file: `.changes/<version>.md` (e.g
 ## Pre-Flight
 
 1. Determine the version being prepared. If the user passed one, use `.changes/<version>.md`. Otherwise run `changie latest` to get the most recently batched version and target that file. If the file does not exist, STOP and tell the user to run `changie batch <version>` first.
-2. Confirm the target version is **not already released**: run `git fetch --tags --quiet` then `git tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-beta.*)?$' | head -1`. If a tag already matches the target version, STOP — the section is released history and must not be rewritten. (This is the same POSIX-ERE tag pattern the release workflow uses; `grep -E` avoids fnmatch `*` matching dots.)
+2. Confirm the target version is **not already released**: run `git fetch --tags --quiet` then `git -c versionsort.suffix=- tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-beta.*)?$' | head -1`. If a tag already matches the target version, STOP — the section is released history and must not be rewritten. (This is the same POSIX-ERE tag pattern the release workflow uses; `grep -E` avoids fnmatch `*` matching dots. `versionsort.suffix=-` sorts a pre-release below its final release: without it `v1.0.0-beta.1` sorts above `v1.0.0`, so once a final release exists the newest beta of that version would be taken as the latest tag.)
 3. Save the verbatim original of the target file as the reference baseline:
 
        cp ".changes/<version>.md" "${TMPDIR:-/tmp}/glx-section.before"
@@ -50,7 +50,7 @@ Only remove entries that fully cancel out. If a feature was added and then *modi
 
 When a feature is added and then enhanced, refined, or fixed within the same version, combine the bullets into a single entry reflecting the final state. The agentic "one fragment per change" workflow makes this common: `add X`, `fix X bug`, and `refine X` arrive as three separate fragments (under three different kinds), so they will not even be adjacent. Fold them into one bullet under the most appropriate kind (usually the original `Added`/`Changed`). The result should read as if the feature were implemented correctly the first time.
 
-**Preserve every reference.** This is the highest-risk part: a careless merge can silently drop a `(#688)`, swap it for `(#687)`, or invent a `(#689)` that no source bullet carried — and `CONTRIBUTING.md` requires every changelog entry to carry an issue/PR reference. When consolidating bullets, the merged bullet MUST carry the **union** of every reference from every source bullet — never drop, renumber, or invent one. "Reference" means any `#NNN` in any form (`(#681)`, `Fixes #687`, `(PR #456)`, bare `#673`) plus any bare commit SHA. For example, an `Added` bullet `(#681)` merged with a `Fixed` bullet `(#688, Fixes #687)` becomes a single bullet carrying `(#681, #687, #688)`.
+**Preserve every reference.** This is the highest-risk part: a careless merge can silently drop a `(#688)`, swap it for `(#687)`, or invent a `(#689)` that no source bullet carried — and `CONTRIBUTING.md` requires every changelog entry to carry an issue/PR reference. When consolidating bullets, the merged bullet MUST carry the **union** of every reference from every source bullet — never drop, renumber, or invent one. "Reference" means any `#NNN` in any form (`(#681)`, `Fixes #687`, `(PR #456)`, bare `#673`). For example, an `Added` bullet `(#681)` merged with a `Fixed` bullet `(#688, Fixes #687)` becomes a single bullet carrying `(#681, #687, #688)`.
 
 ### 3. Keep the structure changie produced
 
@@ -67,13 +67,13 @@ When a feature is added and then enhanced, refined, or fixed within the same ver
 
 3. **Reference inventory (before).** Extract the reference set from the original:
 
-       grep -oE '#[0-9]+|[0-9a-f]{7,40}' "${TMPDIR:-/tmp}/glx-section.before" | sort -u > "${TMPDIR:-/tmp}/glx-refs.pre"   # R_pre
+       grep -oE '#[0-9]+' "${TMPDIR:-/tmp}/glx-section.before" | sort -u > "${TMPDIR:-/tmp}/glx-refs.pre"   # R_pre
 
-   (`#[0-9]+` catches every `(#NNN)`/`Fixes #NNN`/`(PR #NNN)` form; `[0-9a-f]{7,40}` catches bare commit SHAs. Bare-hex can rarely match a prose word like `feedbac`; that only ever over-refuses, never misses a real ref, so it fails safe.)
+   (`#[0-9]+` catches every `(#NNN)`/`Fixes #NNN`/`(PR #NNN)` form. Bare commit SHAs are not matched: fragments carry `#NNN` references, no changelog entry has ever used a SHA as its reference, and the earlier bare-hex pattern only ever matched prose such as `feedbac`, `cceeded` and `ed25519`.)
 4. **Account for intentional removals.** Build **R_drop** = references that appear *only* inside entries you deliberately removed in full under Rule 1 (they do not also appear in any retained entry). The expected surviving set is **R_expected = R_pre − R_drop**, and every reference in R_drop must be named in the summary alongside the entry it left with.
 5. **Reference inventory (after) + forward check.** Extract the reference set from the rewrite:
 
-       grep -oE '#[0-9]+|[0-9a-f]{7,40}' "${TMPDIR:-/tmp}/glx-section.after" | sort -u > "${TMPDIR:-/tmp}/glx-refs.post"  # R_post
+       grep -oE '#[0-9]+' "${TMPDIR:-/tmp}/glx-section.after" | sort -u > "${TMPDIR:-/tmp}/glx-refs.post"  # R_post
 
    If any reference in R_expected is missing from R_post, **refuse to write the file.** Report each dropped reference, the source entry it came from, and where it should have landed. The user may correct the consolidation and re-run, or explicitly waive the check in natural language (there is no flag), in which case list every waived reference in the summary.
 6. **Invented-reference check (reverse direction) + hard error.** Compute references present in the rewrite but absent from the original:

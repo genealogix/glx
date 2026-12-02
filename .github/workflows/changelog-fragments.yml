@@ -32,7 +32,7 @@ jobs:
       # — GOPATH is a list, so "$(go env GOPATH)/bin" builds a bogus path
       # ("/path/one:/path/two/bin") whenever it holds more than one entry.
       - name: Install changie
-        run: GOBIN="$RUNNER_TEMP/gobin" go install github.com/miniscruff/changie@v1.24.0
+        run: GOBIN="$RUNNER_TEMP/gobin" go install github.com/miniscruff/changie@v1.26.0
 
       - name: Validate fragments parse and carry a reference
         run: |

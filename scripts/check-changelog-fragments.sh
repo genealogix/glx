@@ -13,7 +13,7 @@ FRAG_DIR=".changes/unreleased"
 CHANGIE="${CHANGIE:-changie}"
 
 if ! command -v "$CHANGIE" >/dev/null 2>&1; then
-  echo "ERROR: changie not found on PATH. Run 'make changelog-check' (auto-installs) or 'go install github.com/miniscruff/changie@v1.24.0'." >&2
+  echo "ERROR: changie not found on PATH. Run 'make changelog-check' (auto-installs) or 'go install github.com/miniscruff/changie@v1.26.0'." >&2
   exit 1
 fi
 

@@ -242,7 +242,7 @@ release-snapshot: ## Build cross-platform binaries locally (no publish or signin
 
 ## Changelog
 # changie version pin — bump alongside any .changie.yaml format changes.
-CHANGIE_VERSION ?= v1.24.0
+CHANGIE_VERSION ?= v1.26.0
 
 # Ensure the *pinned* changie is runnable, installing it on demand, and export
 # its absolute path as $CHANGIE for the recipe and for
