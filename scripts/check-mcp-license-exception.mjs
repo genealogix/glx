@@ -8,9 +8,9 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const modulePath = 'github.com/modelcontextprotocol/go-sdk'
-const version = 'v1.8.0'
+const version = 'v1.9.0'
 const expectedSums = [
-  `${modulePath} ${version} h1:KIvahhYqwtbeniWVPs3TcXEA7b8jEtwfBpOTAI+Urx4=`,
+  `${modulePath} ${version} h1:XVjBrIMg82x7ff2bqwSPgRThLp4TC1lGTX74Ofaie1g=`,
   `${modulePath} ${version}/go.mod h1:dL7u98E/zjJTGzEq+j30jQ8K2k1mb6LeAH4inEcSGts=`,
 ].sort()
 const licenseSHA256 = 'af679003d933f045393a6a029f43da113f9ae364eac651d9ae268392985580f5'
@@ -70,7 +70,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       goSum: readFileSync(new URL('../go.sum', import.meta.url), 'utf8'),
       notice: readFileSync(new URL('../NOTICE', import.meta.url), 'utf8'),
     })
-    console.log('MCP SDK license exception matches the reviewed v1.8.0 module and upstream notice')
+    console.log('MCP SDK license exception matches the reviewed v1.9.0 module and upstream notice')
   } catch (error) {
     console.error(error.message)
     process.exitCode = 1
