@@ -86,7 +86,7 @@ func buildCoverage(personID string, person *Person, archive *GLXFile, fallback s
 		deathPlace = deathEvent.PlaceID
 	}
 
-	birthYear := ExtractFirstYear(birthDate)
+	birth := censusBirthOf(birthDate)
 	deathYear := deathYearUpperBound(deathDate)
 
 	// Build indexes: what sources/citations/events reference this person,
@@ -106,11 +106,11 @@ func buildCoverage(personID string, person *Person, archive *GLXFile, fallback s
 
 	// National census records, for the countries the person's places name
 	schedules := censusSchedulesForDatedPlaces(coveragePlaceRefs(presentEvents), archive, fallback)
-	records := buildCensusRecords(birthYear, deathYear, schedules, personSources, personEvents, presentEvents, archive)
+	records := buildCensusRecords(birth, deathYear, schedules, personSources, personEvents, presentEvents, archive)
 
 	// State census records
 	states := collectPersonStates(archive, presentEvents)
-	records = append(records, buildStateCensusRecords(birthYear, deathYear, states, personSources, personEvents, archive)...)
+	records = append(records, buildStateCensusRecords(birth, deathYear, states, personSources, personEvents, archive)...)
 
 	// Vital records
 	records = append(records, buildVitalRecords(personID, archive, personSources, personEvents, evidencedEvents, estimatedEvents)...)
@@ -438,7 +438,8 @@ func assertionHasEvidence(assertion *Assertion, archive *GLXFile) bool {
 // schedule for — gets no census rows at all (#186). A census lost in every
 // bracketing jurisdiction is omitted unless found, so it does not count as
 // missing (#1333). A nil archive skips the jurisdiction survival check.
-func buildCensusRecords(birthYear, deathYear int, schedules []*CensusSchedule, sources, events, presentEvents []personSourceInfo, archive *GLXFile) []CoverageRecord {
+func buildCensusRecords(birth censusBirth, deathYear int, schedules []*CensusSchedule, sources, events, presentEvents []personSourceInfo, archive *GLXFile) []CoverageRecord {
+	birthYear := birth.year
 	if birthYear == 0 {
 		return nil
 	}
@@ -467,7 +468,7 @@ func buildCensusRecords(birthYear, deathYear int, schedules []*CensusSchedule, s
 
 			rec := CoverageRecord{
 				Category: coverageCategoryCensus,
-				Label:    schedule.CoverageLabel(year, age),
+				Label:    schedule.coverageLabel(year, age, birth.bound),
 				year:     year,
 			}
 
@@ -491,7 +492,7 @@ func buildCensusRecords(birthYear, deathYear int, schedules []*CensusSchedule, s
 				rec.Description = appendDescription(rec.Description, unevidencedEventNote(events, findUnevidencedCensus(year, events)))
 			}
 
-			setCensusPriority(&rec, note, age)
+			setCensusPriority(&rec, note, age, birth.bound)
 
 			records = append(records, rec)
 		}
@@ -500,8 +501,9 @@ func buildCensusRecords(birthYear, deathYear int, schedules []*CensusSchedule, s
 	return records
 }
 
-// setCensusPriority annotates a missing census record.
-func setCensusPriority(rec *CoverageRecord, note CensusYearNote, age int) {
+// setCensusPriority annotates a missing census record. A person known only to
+// be at least age is not looked for in a parents' household on that age.
+func setCensusPriority(rec *CoverageRecord, note CensusYearNote, age int, bound censusAgeBound) {
 	if rec.Found {
 		return
 	}
@@ -510,7 +512,7 @@ func setCensusPriority(rec *CoverageRecord, note CensusYearNote, age int) {
 		rec.Priority = severityHigh
 	case age >= censusPrimeAgeMin && age <= censusPrimeAgeMax:
 		rec.Priority = severityHigh
-		if note.MinorNote == "" || age >= minorAgeUnder {
+		if bound != censusAgeAtLeast && (note.MinorNote == "" || age >= minorAgeUnder) {
 			rec.Description = appendDescription(rec.Description, "may show in parents' household")
 		}
 	}

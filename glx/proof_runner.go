@@ -196,12 +196,47 @@ func evidenceHeader(ev *proofEvidence) string {
 	if title == "" {
 		title = s.Ref
 	}
+	records, readings := supportRecordCounts(ev.Support, &s)
 	header := title + " (" + s.Ref + ")"
-	if len(ev.Support) > 1 {
-		header += fmt.Sprintf(" +%d more", len(ev.Support)-1)
+	if readings > 1 {
+		header += fmt.Sprintf(", %d readings", readings)
+	}
+	if records > 1 {
+		header += fmt.Sprintf(" +%d more", records-1)
 	}
 
 	return header
+}
+
+// supportRecordCounts counts the distinct records behind an assertion's
+// support, and how many of the citations are readings of the first one's
+// record. Citations of one source at one locator are readings of one record,
+// not corroboration (#1549).
+func supportRecordCounts(support []glxlib.ProofSupport, first *glxlib.ProofSupport) (records, readings int) {
+	seen := make(map[string]bool, len(support))
+	firstKey := supportRecordKey(first)
+	for i := range support {
+		key := supportRecordKey(&support[i])
+		if key == firstKey {
+			readings++
+		}
+		if !seen[key] {
+			seen[key] = true
+			records++
+		}
+	}
+
+	return records, readings
+}
+
+// supportRecordKey identifies the record a support entry cites: its source
+// and locator when it has both, else the entry itself.
+func supportRecordKey(s *glxlib.ProofSupport) string {
+	if s.SourceID != "" && s.Locator != "" {
+		return "record:" + s.SourceID + "|" + strings.ToLower(strings.Join(strings.Fields(s.Locator), " "))
+	}
+
+	return s.Kind + ":" + s.Ref
 }
 
 // evidenceDetail builds the claim line of an evidence entry.

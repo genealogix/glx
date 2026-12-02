@@ -18,6 +18,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/genealogix/glx/go-glx/glxdate"
 )
 
 // Canonical country names. These are the keys of censusSchedulesByCountry;
@@ -62,7 +64,65 @@ type CensusSchedule struct {
 // CoverageLabel renders the coverage-checklist label for one census year,
 // e.g. "1880 US Census (age ~30)".
 func (s *CensusSchedule) CoverageLabel(year, age int) string {
-	return fmt.Sprintf("%d %s Census (age ~%d)", year, s.Adjective, age)
+	return s.coverageLabel(year, age, censusAgeApprox)
+}
+
+// coverageLabel renders the coverage label with the age stated as the birth
+// date allows: "age ~30", or for a bounded birth "age 25 or over" / "age
+// under 25".
+func (s *CensusSchedule) coverageLabel(year, age int, bound censusAgeBound) string {
+	return fmt.Sprintf("%d %s Census (%s)", year, s.Adjective, censusAgeText(age, bound))
+}
+
+// censusAgeBound says how a person's real age at a census relates to the
+// census year minus the birth year: about that age, at least that age (a
+// birth known only as BEF), or under it (a birth known only as AFT) (#1601).
+type censusAgeBound uint8
+
+const (
+	censusAgeApprox censusAgeBound = iota
+	censusAgeAtLeast
+	censusAgeUnder
+)
+
+// censusBirth is the birth year census ages are counted from, and how the
+// recorded birth date bounds it.
+type censusBirth struct {
+	year  int
+	bound censusAgeBound
+}
+
+// censusBirthOf reads the census birth from a recorded birth date. A birth
+// known only as before a date (BEF, or a range open at its start) makes every
+// computed age a minimum; one known only as after a date (AFT, or a range
+// open at its end) makes it a maximum.
+func censusBirthOf(birthDate string) censusBirth {
+	birth := censusBirth{year: ExtractFirstYear(birthDate)}
+	d, err := glxdate.Parse(birthDate)
+	if err != nil {
+		return birth
+	}
+	switch {
+	case d.Qualifier() == glxdate.QualifierBefore, d.IsOpenStart():
+		birth.bound = censusAgeAtLeast
+	case d.Qualifier() == glxdate.QualifierAfter, d.IsOpenEnded():
+		birth.bound = censusAgeUnder
+	}
+
+	return birth
+}
+
+// censusAgeText states an age at a census for the given bound.
+func censusAgeText(age int, bound censusAgeBound) string {
+	switch bound {
+	case censusAgeAtLeast:
+		return fmt.Sprintf("age %d or over", age)
+	case censusAgeUnder:
+		return fmt.Sprintf("age under %d", age)
+	case censusAgeApprox:
+	}
+
+	return fmt.Sprintf("age ~%d", age)
 }
 
 // SuggestionLabel renders the analyze wording for one census year,

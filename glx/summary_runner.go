@@ -365,8 +365,13 @@ func printIdentitySection(person *glxlib.Person) {
 func printVitalEventsSection(personID string, person *glxlib.Person, archive *glxlib.GLXFile) {
 	fmt.Println(sectionHeader("Vital Events"))
 
-	// Birth: from events
+	derivedBirth, derivedDeath := glxlib.DerivedVitals(archive, personID)
+
+	// Birth: from events, else worked out from a recorded age (#1589)
 	birth := findEventForPerson(personID, "birth", archive)
+	if birth == "" && derivedBirth != nil {
+		birth = derivedVitalText(derivedBirth)
+	}
 	fmt.Printf("  %-18s%s\n", "Birth:", displayOrDash(birth))
 
 	// Christening/Baptism: from events
@@ -376,8 +381,11 @@ func printVitalEventsSection(personID string, person *glxlib.Person, archive *gl
 	}
 	fmt.Printf("  %-18s%s\n", "Christening:", displayOrDash(christening))
 
-	// Death: from events
+	// Death: from events, else worked out from a recorded age (#1589)
 	death := findEventForPerson(personID, "death", archive)
+	if death == "" && derivedDeath != nil {
+		death = derivedVitalText(derivedDeath)
+	}
 	fmt.Printf("  %-18s%s\n", "Death:", displayOrDash(death))
 
 	// Burial/Cremation: events only
@@ -447,6 +455,20 @@ func printLifeEventsSection(personID string, person *glxlib.Person, archive *glx
 				hasContent = true
 			}
 		}
+	}
+
+	// Properties the person record lacks but proven or probable assertions
+	// conclude, marked as coming from those assertions (#1511).
+	for _, c := range glxlib.ConcludedPersonProperties(archive, personID) {
+		value := c.Value
+		if isPlaceReferenceProperty(c.Property, archive) {
+			value = resolvePlaceName(value, archive)
+		}
+		if c.Date != "" {
+			value += " (" + displayDate(string(c.Date)) + ")"
+		}
+		fmt.Printf("  %-18s%s [%s assertion %s]\n", snakeCaseToTitle(c.Property)+":", value, c.Status, strings.Join(c.AssertionIDs, ", "))
+		hasContent = true
 	}
 
 	if !hasContent {
@@ -1356,12 +1378,8 @@ func narrativePoint(d glxdate.Date) string {
 	if text, ok := d.InterpretedText(); ok {
 		body = strings.TrimSuffix(body, " ("+text+")")
 	}
-	readable := formatReadableDate(body)
-	if name := d.CalendarName(); name != "" {
-		readable += " (" + strings.ToLower(strings.TrimPrefix(name, "_")) + " calendar)"
-	}
 
-	return readable
+	return formatReadableDate(body) + calendarLabel(d.CalendarName())
 }
 
 // pronounFor returns subject ("He"/"She"/"They") and possessive ("his"/"her"/"their")

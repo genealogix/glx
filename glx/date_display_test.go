@@ -66,3 +66,19 @@ func TestFormatLifeSpan(t *testing.T) {
 		}
 	}
 }
+
+func TestFormatReadableDateCalendars(t *testing.T) {
+	cases := map[string]string{
+		"JULIAN 1689-12-27": "December 27, 1689 (Julian)",
+		"JULIAN 1643-02":    "February 1643 (Julian)",
+		"JULIAN ABT 1621":   "ABT 1621 (Julian)",
+		"HEBREW 5600":       "5600 (Hebrew)",
+		"_SHAKA 1800":       "1800 (shaka calendar)",
+		"1863-06-18":        "June 18, 1863",
+	}
+	for in, want := range cases {
+		if got := formatReadableDate(in); got != want {
+			t.Errorf("formatReadableDate(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

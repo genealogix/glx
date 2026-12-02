@@ -19,6 +19,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/genealogix/glx/go-glx/glxdate"
 )
 
 // Proof conclusion levels, ordered from strongest to weakest. These summarize
@@ -264,6 +266,12 @@ func buildProof(personID string, person *Person, topic string, archive *GLXFile,
 	gaps := collectProofGaps(personID, person, topic, archive, opts.Coverage)
 	if gap := proxyVitalProofGap(topic, relevant, archive, personID); gap != nil {
 		gaps = append(gaps, *gap)
+	}
+	if bound, open := openVitalBound(topic, personID, archive, relevant); open {
+		gaps = append(gaps, ProofGap{
+			Label:       strings.ToUpper(topic[:1]) + topic[1:] + " date not established",
+			Description: "Only an open bound is recorded (" + bound + "); it does not establish when the " + topic + " took place.",
+		})
 	}
 	if topic == topicMarriage {
 		drop := excludedMarriageRelationships(&candidates)
@@ -886,7 +894,7 @@ func detectProofConflictsFor(relevant []proofAssertion, archive *GLXFile, multiV
 
 			continue
 		}
-		key := proofConflictKeyOf(pa, multiValued)
+		key := proofConflictKeyOf(pa, multiValued, archive)
 		g, seen := groups[key]
 		if !seen {
 			g = &conflictGroup{label: describeProofSubject(pa, archive)}
@@ -922,7 +930,8 @@ func detectProofConflictsFor(relevant []proofAssertion, archive *GLXFile, multiV
 		if len(selected) == 0 {
 			continue
 		}
-		values := distinctProofValues(selected, archive)
+		definition := ConflictProperty(archive, g.assertions[0].Subject, g.assertions[0].Property)
+		values := distinctProofValues(selected, archive, definition != nil && definition.ValueType == conflictDateType)
 
 		// Disambiguate which subject the conflict belongs to. Fall back to the
 		// raw subject ID when there is no descriptive label (e.g. the person
@@ -963,8 +972,11 @@ type conflictKey struct {
 }
 
 // proofConflictKeyOf returns the fact an assertion is about: the person's
-// shared vital fact when it has one, else its subject and property.
-func proofConflictKeyOf(pa *proofAssertion, multiValued bool) conflictKey {
+// shared vital fact when it has one, else its subject and property. A claim
+// that a participant holds their role in a relationship (a parent_child's
+// `parent` naming one of its parents) is a fact of its own: the father and the
+// mother are two parents, not two rival values of one (#1592).
+func proofConflictKeyOf(pa *proofAssertion, multiValued bool, archive *GLXFile) conflictKey {
 	key := conflictKey{subject: pa.a.Subject.Type().String() + ":" + pa.subjectID, property: pa.a.Property}
 	if pa.factKey != "" {
 		key.subject = pa.factKey
@@ -972,11 +984,28 @@ func proofConflictKeyOf(pa *proofAssertion, multiValued bool) conflictKey {
 	if pa.factProperty != "" {
 		key.property = pa.factProperty
 	}
-	if multiValued && multiValuedProperty(key.property) {
+	if multiValued && multiValuedProperty(key.property) || relationshipMemberClaim(pa.a, archive) {
 		key.value = normalizeProofValue(pa.a.Value)
 	}
 
 	return key
+}
+
+// relationshipMemberClaim reports whether a relationship-subject assertion
+// names, as the value of a role property (`parent`, `child`, `spouse`), a
+// person the relationship lists in that role.
+func relationshipMemberClaim(a *Assertion, archive *GLXFile) bool {
+	rel := archive.Relationships[a.Subject.Relationship]
+	if rel == nil || a.Value == "" || a.Property == "" {
+		return false
+	}
+	for _, participant := range rel.Participants {
+		if participant.Person == a.Value && strings.EqualFold(participant.Role, a.Property) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // multiValuedProperty reports whether a person can hold several values of a
@@ -992,7 +1021,11 @@ func multiValuedProperty(property string) bool {
 // IDs that resolve to the same name (e.g. two "Springfield" places) remain
 // separate and the conflict is still detected — matching analyze_conflicts.go,
 // which keeps raw IDs distinct and resolves only for display.
-func distinctProofValues(assertions []*Assertion, archive *GLXFile) []ConflictValue {
+//
+// For a date property (dates), two values that name one day in two calendars
+// are one value, shown as "JULIAN 1645-10-12 = 1645-10-22" with the
+// non-Gregorian form first (#1551).
+func distinctProofValues(assertions []*Assertion, archive *GLXFile, dates bool) []ConflictValue {
 	type agg struct {
 		display    string
 		confidence string
@@ -1003,6 +1036,21 @@ func distinctProofValues(assertions []*Assertion, archive *GLXFile) []ConflictVa
 
 	for _, a := range assertions {
 		cur, exists := seen[a.Value]
+		if !exists && dates {
+			for _, raw := range order {
+				if !calendarEquivalentDates(raw, a.Value) {
+					continue
+				}
+				cur, exists = seen[raw], true
+				if prefix, _ := glxdate.SplitCalendarPrefix(a.Value); prefix != "" {
+					cur.display = proofAssertionValue(a, archive) + " = " + cur.display
+				} else {
+					cur.display += " = " + proofAssertionValue(a, archive)
+				}
+
+				break
+			}
+		}
 		if !exists {
 			seen[a.Value] = &agg{display: proofAssertionValue(a, archive), confidence: a.Confidence, status: a.Status}
 			order = append(order, a.Value)
@@ -1149,6 +1197,11 @@ func concludeProof(topic, personID string, archive *GLXFile, relevant []proofAss
 	answer, found, proxyBound := proofAnswer(topic, personID, archive, relevant, conflicts, candidates)
 	if !found {
 		return concludeUnanswered(topic, gaps, candidates, searches)
+	}
+	if _, open := openVitalBound(topic, personID, archive, relevant); open && !proxyBound {
+		// A terminus ante or post quem answers neither when nor where (#1601).
+		return proofConclusionInsufficient, appendNextSteps(joinSentences(insufficientSummary(topic, nil),
+			"Recorded only as an open bound: "+strings.TrimSuffix(answerBody(answer), ".")+"."), gaps)
 	}
 	answer = joinSentences(append([]string{answer}, candidates.notes...)...)
 
@@ -1427,8 +1480,7 @@ func eventAnswer(personID string, archive *GLXFile, eventType, label string) (st
 // summary only needs the supporting values.
 func answerFromAssertions(relevant []proofAssertion, archive *GLXFile, topic, personID string) (string, bool) {
 	primaryVitalDate := (topic == topicBirth || topic == topicDeath) && hasPrimaryVitalDateAssertion(relevant, topic)
-	seen := make(map[string]bool)
-	var values []string
+	var answers vitalAnswers
 	for i := range relevant {
 		a := relevant[i].a
 		if relevant[i].synthetic || strings.EqualFold(a.Status, statusDisproven) {
@@ -1448,12 +1500,9 @@ func answerFromAssertions(relevant []proofAssertion, archive *GLXFile, topic, pe
 		if value != "" {
 			value = qualifyProxyVitalAnswer(topic, &relevant[i], value)
 		}
-		if value == "" || seen[value] {
-			continue
-		}
-		seen[value] = true
-		values = append(values, value)
+		answers.add(value, vitalAnswerDate(&relevant[i], field), vitalEventDate(&relevant[i], archive))
 	}
+	values := answers.values
 	if len(values) == 0 {
 		return "", false
 	}
