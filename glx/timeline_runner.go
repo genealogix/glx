@@ -19,6 +19,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	glxlib "github.com/genealogix/glx/go-glx"
 	"github.com/genealogix/glx/go-glx/glxdate"
@@ -484,6 +485,10 @@ func deduplicateEntries(direct, family []timelineEntry) []timelineEntry {
 	return result
 }
 
+// timelineDateColumnWidth is the narrowest date column the timeline prints,
+// wide enough for "September 30, 1850".
+const timelineDateColumnWidth = 18
+
 // sortTimelineEntries sorts entries chronologically, with undated entries last.
 func sortTimelineEntries(entries []timelineEntry) {
 	sort.SliceStable(entries, func(i, j int) bool {
@@ -603,6 +608,13 @@ func printTimeline(personID, personName string, entries []timelineEntry) {
 		maxLabel = 40
 	}
 
+	// The date column fits its longest date, so a calendar label such as
+	// "(Julian)" does not push its row out of line (#1374).
+	dateWidth := timelineDateColumnWidth
+	for i := range entries {
+		dateWidth = max(dateWidth, utf8.RuneCountInString(displayDate(entries[i].Date)))
+	}
+
 	var undated []timelineEntry
 
 	for i := range entries {
@@ -616,9 +628,9 @@ func printTimeline(personID, personName string, entries []timelineEntry) {
 		date := displayDate(e.Date)
 
 		if e.Detail != "" {
-			fmt.Printf("  %-18s  %-*s  %s\n", date, maxLabel, e.Label, e.Detail)
+			fmt.Printf("  %-*s  %-*s  %s\n", dateWidth, date, maxLabel, e.Label, e.Detail)
 		} else {
-			fmt.Printf("  %-18s  %-*s\n", date, maxLabel, e.Label)
+			fmt.Printf("  %-*s  %-*s\n", dateWidth, date, maxLabel, e.Label)
 		}
 	}
 
@@ -629,9 +641,9 @@ func printTimeline(personID, personName string, entries []timelineEntry) {
 			e := &undated[i]
 			date := displayDate(e.Date)
 			if e.Detail != "" {
-				fmt.Printf("  %-18s  %-*s  %s\n", date, maxLabel, e.Label, e.Detail)
+				fmt.Printf("  %-*s  %-*s  %s\n", dateWidth, date, maxLabel, e.Label, e.Detail)
 			} else {
-				fmt.Printf("  %-18s  %-*s\n", date, maxLabel, e.Label)
+				fmt.Printf("  %-*s  %-*s\n", dateWidth, date, maxLabel, e.Label)
 			}
 		}
 	}

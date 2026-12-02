@@ -150,7 +150,7 @@ func parentageLinkRelevant(pa *proofAssertion, personID string, links []ParentCh
 	}
 	// An assertion of the relationship's own type claims the relationship
 	// exists as recorded (#1548); any other property is context.
-	if pa.a.Property != "" && !relationshipTypeAssertion(pa.a, archive) {
+	if pa.a.Property != "" && !relationshipExistenceAssertion(pa.a, archive) {
 		return false
 	}
 	for _, link := range links {

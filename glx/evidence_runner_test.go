@@ -97,7 +97,7 @@ func TestPrintEvidenceText_Output(t *testing.T) {
 	report := mustCollectEvidence(brickwallArchive(), glxlib.EntityRef{Person: "person-jane-webb"}, "born_at")
 	streams, out, _ := TestIOStreams()
 
-	printEvidenceText(streams, &report)
+	printEvidenceText(streams, &report, "")
 	got := out.String()
 
 	for _, want := range []string{
@@ -116,7 +116,7 @@ func TestPrintEvidenceText_Output(t *testing.T) {
 
 func TestPrintEvidenceText_EmptyAndTie(t *testing.T) {
 	streams, out, _ := TestIOStreams()
-	printEvidenceText(streams, &EvidenceReport{Subject: "p", SubjectName: "Pat", SubjectType: "person", Property: "born_at"})
+	printEvidenceText(streams, &EvidenceReport{Subject: "p", SubjectName: "Pat", SubjectType: "person", Property: "born_at"}, "")
 	if !strings.Contains(out.String(), "No assertions found for born_at of Pat (p).") {
 		t.Errorf("empty output = %q", out.String())
 	}
@@ -129,7 +129,7 @@ func TestPrintEvidenceText_EmptyAndTie(t *testing.T) {
 			{Value: "A", Reports: 1, BestConfidence: "medium"},
 			{Value: "B", Reports: 1, BestConfidence: "medium"},
 		},
-	})
+	}, "")
 	if !strings.Contains(out.String(), "Best evidence: inconclusive") {
 		t.Errorf("tie output missing inconclusive notice: %q", out.String())
 	}
@@ -456,7 +456,7 @@ func TestPrintEvidenceText_EventSubjectHeader(t *testing.T) {
 	report := mustCollectEvidence(parishArchive(), glxlib.EntityRef{Event: "event-death-1807"}, "place")
 	streams, out, _ := TestIOStreams()
 
-	printEvidenceText(streams, &report)
+	printEvidenceText(streams, &report, "")
 
 	want := "Evidence for place of Death of Michael David Hollnagel (event-death-1807):"
 	if !strings.Contains(out.String(), want) {
