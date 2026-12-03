@@ -86,7 +86,7 @@ jobs:
           # fails a PR (e.g. a Dependabot installer bump) that lets them diverge,
           # and runs this step with these inputs, since this workflow runs only
           # on a tag push.
-          cosign-release: 'v3.1.4'
+          cosign-release: 'v3.1.5'
 
       # GoReleaser's `sboms:` stanza shells out to syft, which is not preinstalled
       # on ubuntu-latest. Without this step the release fails at the SBOM pipe
