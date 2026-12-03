@@ -1,0 +1,5 @@
+kind: Changed
+body: '**`glx mcp` moves to the MCP Go SDK v1.9.0, which changes some errors clients see** — An error returned by a handler without a JSON-RPC code now reaches the client as `-32603` (Internal error) instead of `0`; for example, reading `glx://archive/stats` on a malformed archive. A request sent before `initialize` is refused with `-32600` (Invalid Request) instead of `0`. The stdio transport''s existing 16 MiB frame cap now holds however the input is split across reads. The SDK''s `MCPGODEBUG` flags `nointernalerrorcode=1` and `nopreinitinvalidrequest=1` restore the old codes until SDK v1.11.0. The SDK''s license is unchanged, so the scoped license-metadata exception, `NOTICE` and `SECURITY-POSTURE.md` move to v1.9.0 as reviewed. The same change bumps the website''s `cross-spawn` 7.0.6 → 7.1.2 (lockfile only) for [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m), which was failing npm Audit (website) on `main`.'
+time: '2026-12-02T00:00:02Z'
+custom:
+  Issue: 'PR #1597'
