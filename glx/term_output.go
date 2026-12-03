@@ -35,7 +35,7 @@ import (
 
 // termPrintf is fmt.Printf with the output sanitized for the terminal.
 func termPrintf(format string, args ...any) {
-	fmt.Fprint(os.Stdout, sanitizeForTerminal(fmt.Sprintf(format, args...)))
+	fmt.Fprint(os.Stdout, sanitizedSprintf(format, args...))
 }
 
 // termPrintln is fmt.Println with the output sanitized for the terminal.
@@ -51,7 +51,7 @@ func termPrint(args ...any) {
 // termErrorf is fmt.Fprintf(os.Stderr, ...) with the output sanitized for
 // the terminal.
 func termErrorf(format string, args ...any) {
-	fmt.Fprint(os.Stderr, sanitizeForTerminal(fmt.Sprintf(format, args...)))
+	fmt.Fprint(os.Stderr, sanitizedSprintf(format, args...))
 }
 
 // termErrorln is fmt.Fprintln(os.Stderr, ...) with the output sanitized for

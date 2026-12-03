@@ -113,10 +113,14 @@ func TestRefuseSingleFileArchive(t *testing.T) {
 		assert.Contains(t, err.Error(), path)
 	})
 
-	t.Run("non-glx file", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "notes.txt")
-		require.NoError(t, os.WriteFile(path, []byte("x"), 0o644))
-		assert.NoError(t, refuseSingleFileArchive("add", path))
+	t.Run("single file under any name", func(t *testing.T) {
+		// readSingleFileArchive accepts any name, and a command that writes
+		// the multi-file layout can never write into a file.
+		path := filepath.Join(t.TempDir(), "family.yaml")
+		writeTestSingleFile(t, path)
+		err := refuseSingleFileArchive("add", path)
+		require.ErrorIs(t, err, ErrSingleFileArchiveUnsupported)
+		assert.Contains(t, err.Error(), "glx split "+path)
 	})
 
 	t.Run("multi-file archive", func(t *testing.T) {
@@ -186,6 +190,34 @@ func TestSingleFileArchiveInDir(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Join(dir, "media", "files"), 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "media", "media-a.glx"), []byte("media: {}\n"), 0o644))
 		assert.Empty(t, singleFileArchiveInDir(dir))
+	})
+
+	t.Run("other subdirectory holding glx files means multi-file layout", func(t *testing.T) {
+		// The loader reads every non-dot subdirectory, whatever its name.
+		dir := t.TempDir()
+		writeTestSingleFile(t, filepath.Join(dir, "family.glx"))
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "branch-smith", "deep"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "branch-smith", "deep", "persons.glx"), []byte("persons: {}\n"), 0o644))
+		assert.Empty(t, singleFileArchiveInDir(dir))
+		assert.NoError(t, refuseSingleFileArchive("add", dir))
+	})
+
+	t.Run("other subdirectory without glx files is still single-file", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "family.glx")
+		writeTestSingleFile(t, path)
+		require.NoError(t, os.Mkdir(filepath.Join(dir, "scans"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "scans", "page.jpg"), []byte("x"), 0o644))
+		assert.Equal(t, path, singleFileArchiveInDir(dir))
+	})
+
+	t.Run("glx files under a dot directory are not counted", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "family.glx")
+		writeTestSingleFile(t, path)
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "notes", ".drafts"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "notes", ".drafts", "x.glx"), []byte("persons: {}\n"), 0o644))
+		assert.Equal(t, path, singleFileArchiveInDir(dir))
 	})
 
 	t.Run("dot-prefixed sidecar is not counted", func(t *testing.T) {

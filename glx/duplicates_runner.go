@@ -22,10 +22,10 @@ import (
 	glxlib "github.com/genealogix/glx/go-glx"
 )
 
-// findDuplicates loads an archive and scans for potential duplicate persons.
 // errPersonNotInArchive reports a person filter that names no person.
 var errPersonNotInArchive = errors.New("not found in archive")
 
+// findDuplicates loads an archive and scans for potential duplicate persons.
 func findDuplicates(archivePath string, threshold float64, personFilter string, jsonOutput bool) error {
 	if threshold < 0.0 || threshold > 1.0 {
 		return fmt.Errorf("--threshold must be between 0.0 and 1.0, got %.2f", threshold)

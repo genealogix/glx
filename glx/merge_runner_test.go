@@ -738,3 +738,25 @@ func TestMergeArchives_PreviewNoDuplicates(t *testing.T) {
 	after := snapshotDir(t, destDir)
 	assert.Equal(t, before, after, "preview must not write any files")
 }
+
+func TestMergeArchives_RefusesSingleFileArchiveDirectory(t *testing.T) {
+	// A directory holding a single-file archive would get multi-file entity
+	// files beside the single file, which would silently lack them (#1356).
+	destDir := t.TempDir()
+	destFile := filepath.Join(destDir, "archive.glx")
+	writeTestSingleFile(t, destFile)
+	srcDir := t.TempDir()
+	writePersonFile(t, srcDir, "person-b", "Bertha")
+
+	err := mergeArchives(srcDir, destDir, false, 0.6)
+	require.ErrorIs(t, err, ErrSingleFileArchiveUnsupported)
+	assert.Contains(t, err.Error(), "glx merge")
+	_, statErr := os.Stat(filepath.Join(destDir, "persons"))
+	assert.True(t, os.IsNotExist(statErr), "nothing may be written beside the single file")
+
+	// Merging into the file itself is supported.
+	require.NoError(t, mergeArchives(srcDir, destFile, false, 0.6))
+	merged, err := readSingleFileArchive(destFile, false)
+	require.NoError(t, err)
+	assert.Contains(t, merged.Persons, "person-b")
+}

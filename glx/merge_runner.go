@@ -136,6 +136,12 @@ func mergeArchives(srcPath, destPath string, preview bool, threshold float64) er
 	destIsDir := destInfo.IsDir()
 
 	if destIsDir {
+		// A directory holding a single-file archive would get multi-file
+		// entity files written beside the single file, which silently lacks
+		// them (#1356). Merging into the .glx file itself is supported.
+		if err := refuseSingleFileArchive("merge", destPath); err != nil {
+			return err
+		}
 		loaded, dupes, files, loadErr := loadArchiveForWrite(destPath)
 		if loadErr != nil {
 			return fmt.Errorf("failed to load destination archive: %w", loadErr)

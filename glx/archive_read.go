@@ -77,14 +77,16 @@ func loadArchiveForRead(streams *IOStreams, path string) (*glxlib.GLXFile, error
 // and the named command can only write the multi-file layout (#1356). Both
 // ways of pointing at one are caught before anything is read or written:
 //
-//   - path is the .glx file itself, which previously failed with an OS
-//     "not a directory" error;
+//   - path is a regular file (the single file itself, under any name), which
+//     previously failed with an OS "not a directory" error: a command that
+//     writes the multi-file layout can never write into a file;
 //   - path is the directory `glx init --single-file` creates, which previously
 //     succeeded and wrote a multi-file entity beside the single file, leaving
 //     a mixed layout whose single file silently lacked the new entity.
 //
 // A directory counts as a single-file archive when its root holds exactly one
-// .glx file and none of the multi-file layout's directories exist. Both tests
+// .glx file and the loader would read no other: none of the multi-file
+// layout's directories exist, and no other subdirectory holds a .glx file. Both tests
 // follow the loader's rules (walkGLXFiles), so the refusal and the load agree
 // on what the archive is:
 //
@@ -92,6 +94,9 @@ func loadArchiveForRead(streams *IOStreams, path string) (*glxlib.GLXFile, error
 //   - a media/ directory holding only the binary store media/files/ is not
 //     multi-file layout: `glx import --format single` puts it beside the file;
 //   - dot-prefixed names (._archive.glx, .git/) are not archive content;
+//   - a subdirectory under any other name that holds a .glx file the loader
+//     reads (branch-smith/persons.glx) makes the archive multi-file, since the
+//     loader reads every non-dot subdirectory;
 //   - a root .glx entry that is a relative symlink to a regular file inside
 //     the archive counts, as the loader reads it; one that escapes does not.
 func refuseSingleFileArchive(command, path string) error {
@@ -101,7 +106,7 @@ func refuseSingleFileArchive(command, path string) error {
 		switch {
 		case info.IsDir():
 			singleFile = singleFileArchiveInDir(path)
-		case strings.EqualFold(filepath.Ext(path), ".glx"):
+		case info.Mode().IsRegular():
 			singleFile = path
 		}
 	}
@@ -137,7 +142,7 @@ func singleFileArchiveInDir(dir string) string {
 			continue
 		}
 		if info.IsDir() {
-			if isMultiFileLayoutDir(full, name) {
+			if isMultiFileLayoutDir(full, name) || dirHoldsLoadableGLX(dir, name) {
 				return ""
 			}
 
@@ -185,6 +190,21 @@ func isMultiFileLayoutDir(path, name string) bool {
 	}
 
 	return false
+}
+
+// errGLXFileFound stops dirHoldsLoadableGLX's walk at the first .glx file.
+var errGLXFileFound = errors.New("glx file found")
+
+// dirHoldsLoadableGLX reports whether the root subdirectory name holds a .glx
+// file the loader would read. It walks with the loader's own rules
+// (walkGLXFilesUnder: dot names skipped, symlink containment applied) and
+// stops at the first file without reading it.
+func dirHoldsLoadableGLX(root, name string) bool {
+	err := walkGLXFilesUnderReading(root, name,
+		func(*os.Root, string) ([]byte, error) { return nil, errGLXFileFound },
+		func(string, []byte, error) error { return errGLXFileFound })
+
+	return errors.Is(err, errGLXFileFound)
 }
 
 // rootEntryIsContained reports whether a root .glx entry is one the loader

@@ -60,7 +60,8 @@ func showAnalysis(archivePath, personFilter, checkFilter, format, country string
 
 	archive, err := loadArchiveForRead(SystemIOStreams(), archivePath)
 	if err != nil {
-		return fmt.Errorf("failed to load archive: %w", err)
+		// loadArchiveForRead already says what failed to load.
+		return err
 	}
 
 	result, err := buildAnalysisJSON(archive, personFilter, checkFilter, options...)
