@@ -48,15 +48,15 @@ glx add assertion [flags]
       --citation stringArray          Citation ID supporting the assertion (repeatable)
       --confidence string             Confidence level (vocabulary key in confidence_levels)
       --date string                   Date the property value applies to (temporal properties)
-      --dry-run                       Print what would be created without writing files
-      --force                         Overwrite an existing entity with the chosen ID
-  -h, --help                          help for assertion
+      --dry-run[=true|false]          Print what would be created without writing files
+      --force[=true|false]            Overwrite an existing entity with the chosen ID
+  -h, --help[=true|false]             help for assertion
       --id string                     Override the derived entity ID
       --media stringArray             Media ID supporting the assertion (repeatable)
       --note stringArray              Free-text note (repeatable)
       --participant string            Participant assertion in the form person-id:role (mutually exclusive with --property/--value)
       --property string               Property name (e.g. date, place, name)
-      --skip-validate                 Skip whole-archive validation after adding (vocab and reference checks still run)
+      --skip-validate[=true|false]    Skip whole-archive validation after adding (vocab and reference checks still run)
       --source stringArray            Source ID supporting the assertion (repeatable)
       --status string                 Assertion status (e.g. accepted, disputed)
       --subject-event string          Event ID this assertion is about
@@ -69,7 +69,7 @@ glx add assertion [flags]
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

@@ -53,18 +53,18 @@ glx households [person] [flags]
 ### Options
 
 ```
-  -a, --archive string   Archive path (directory or single file) (default ".")
-      --format string    Output format: text or json (default "text")
-  -h, --help             help for households
-      --neighbors        Show the page neighbors recorded on each census event
-      --place string     Only households at this place ID (includes descendant places)
-      --year int         Only households from this census year
+  -a, --archive string           Archive path (directory or single file) (default ".")
+      --format string            Output format: text or json (default "text")
+  -h, --help[=true|false]        help for households
+      --neighbors[=true|false]   Show the page neighbors recorded on each census event
+      --place string             Only households at this place ID (includes descendant places)
+      --year int                 Only households from this census year
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

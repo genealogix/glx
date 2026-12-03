@@ -37,14 +37,14 @@ glx cache build [archive-path] [flags]
 ### Options
 
 ```
-  -f, --force   Rebuild even if the cache is already fresh
-  -h, --help    help for build
+  -f, --force[=true|false]   Rebuild even if the cache is already fresh
+  -h, --help[=true|false]    help for build
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

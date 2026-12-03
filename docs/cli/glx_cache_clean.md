@@ -30,13 +30,13 @@ glx cache clean [archive-path] [flags]
 ### Options
 
 ```
-  -h, --help   help for clean
+  -h, --help[=true|false]   help for clean
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

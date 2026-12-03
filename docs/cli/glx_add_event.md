@@ -47,26 +47,26 @@ glx add event [flags]
 ### Options
 
 ```
-  -a, --archive string            Archive path (directory) (default ".")
-      --date string               Event date (GLX date string)
-      --dry-run                   Print what would be created without writing files
-      --force                     Overwrite an existing entity with the chosen ID
-  -h, --help                      help for event
-      --id string                 Override the derived entity ID
-      --note stringArray          Free-text note (repeatable)
-      --participant stringArray   Additional participant in the form person-id:role (repeatable)
-      --place string              Place ID for the event
-      --principal string          Person ID of the principal subject (shorthand for --participant PERSON-ID:principal)
-      --property stringArray      Event property in the form key=value; key from event_properties (repeatable)
-      --skip-validate             Skip whole-archive validation after adding (vocab and reference checks still run)
-      --title string              Optional human-readable title
-      --type string               Event type (required, vocabulary key in event_types)
+  -a, --archive string               Archive path (directory) (default ".")
+      --date string                  Event date (GLX date string)
+      --dry-run[=true|false]         Print what would be created without writing files
+      --force[=true|false]           Overwrite an existing entity with the chosen ID
+  -h, --help[=true|false]            help for event
+      --id string                    Override the derived entity ID
+      --note stringArray             Free-text note (repeatable)
+      --participant stringArray      Additional participant in the form person-id:role (repeatable)
+      --place string                 Place ID for the event
+      --principal string             Person ID of the principal subject (shorthand for --participant PERSON-ID:principal)
+      --property stringArray         Event property in the form key=value; key from event_properties (repeatable)
+      --skip-validate[=true|false]   Skip whole-archive validation after adding (vocab and reference checks still run)
+      --title string                 Optional human-readable title
+      --type string                  Event type (required, vocabulary key in event_types)
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

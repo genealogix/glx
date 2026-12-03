@@ -94,19 +94,19 @@ glx migrate <archive> [flags]
 ### Options
 
 ```
-      --confidence-disputed-to-status    Move legacy 'confidence: disputed' to 'status: disputed' (evidence quality vs conclusion state, #516)
-  -h, --help                             help for migrate
-      --media-description-to-property    Move legacy top-level media 'description' into 'properties.description' (#894)
-      --rename-gender-to-sex             Rename the legacy 'gender' person property to 'sex' (two-field-model split, #528)
-      --rename-ssn-to-national-id        Rename the legacy US-centric 'ssn' person property to 'national_id' (#532)
-      --source-description-to-property   Move legacy top-level source 'description' into 'properties.description' (#667)
-      --strip-event-title-year           Strip the stale '(YEAR)' suffix pre-#1026 imports appended to auto-generated event titles (#1032)
+      --confidence-disputed-to-status[=true|false]    Move legacy 'confidence: disputed' to 'status: disputed' (evidence quality vs conclusion state, #516)
+  -h, --help[=true|false]                             help for migrate
+      --media-description-to-property[=true|false]    Move legacy top-level media 'description' into 'properties.description' (#894)
+      --rename-gender-to-sex[=true|false]             Rename the legacy 'gender' person property to 'sex' (two-field-model split, #528)
+      --rename-ssn-to-national-id[=true|false]        Rename the legacy US-centric 'ssn' person property to 'national_id' (#532)
+      --source-description-to-property[=true|false]   Move legacy top-level source 'description' into 'properties.description' (#667)
+      --strip-event-title-year[=true|false]           Strip the stale '(YEAR)' suffix pre-#1026 imports appended to auto-generated event titles (#1032)
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

@@ -38,15 +38,15 @@ glx cite [citation-id] [flags]
 ### Options
 
 ```
-  -a, --archive string   Archive path (directory or single file) (default ".")
-  -h, --help             help for cite
-      --json             Output as JSON
+  -a, --archive string      Archive path (directory or single file) (default ".")
+  -h, --help[=true|false]   help for cite
+      --json[=true|false]   Output as JSON
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO

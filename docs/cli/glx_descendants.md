@@ -38,16 +38,16 @@ glx descendants <person-id> [flags]
 ### Options
 
 ```
-  -a, --archive string    Archive path (directory or single file) (default ".")
-  -g, --generations int   Maximum number of generations (0 for unlimited)
-  -h, --help              help for descendants
-      --json              Output as JSON
+  -a, --archive string      Archive path (directory or single file) (default ".")
+  -g, --generations int     Maximum number of generations (0 for unlimited)
+  -h, --help[=true|false]   help for descendants
+      --json[=true|false]   Output as JSON
 ```
 
 ### Options inherited from parent commands
 
 ```
-  -q, --quiet   Suppress non-error output (where supported)
+  -q, --quiet[=true|false]   Suppress non-error output (where supported)
 ```
 
 ### SEE ALSO
