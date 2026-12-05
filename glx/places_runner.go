@@ -194,7 +194,7 @@ func buildCanonicalPath(placeID string, places map[string]*glxlib.Place) string 
 // empty date follows the default parents.
 func buildCanonicalPathAt(placeID string, date glxlib.DateString, places map[string]*glxlib.Place) string {
 	var parts []string
-	for _, id := range (&glxlib.GLXFile{Places: places}).PlacePathAt(placeID, date) {
+	for _, id := range (&glxlib.GLXFile{Places: places}).PlaceLabelPathAt(placeID, date) {
 		if place := places[id]; place != nil {
 			if name := strings.TrimSpace(place.Name); name != "" {
 				parts = append(parts, name)
