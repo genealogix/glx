@@ -20,7 +20,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"sort"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -305,36 +304,9 @@ func withSearch(log *glxlib.ResearchLog, search *glxlib.Search) *glxlib.Research
 // files it touches, so its layout (single- or multi-entity) is kept.
 func planAddSearchWrite(files map[string][]byte, logID string, search *glxlib.Search) (fileOp, error) {
 	serializer := createSerializer(false, true, "  ")
-
-	relPaths := make([]string, 0, len(files))
-	for relPath := range files {
-		relPaths = append(relPaths, relPath)
-	}
-	sort.Strings(relPaths)
-
-	var (
-		found    []string
-		fragment *glxlib.GLXFile
-		oldData  []byte
-	)
-	for _, relPath := range relPaths {
-		data := files[relPath]
-		frag, err := serializer.DeserializeSingleFileBytes(data)
-		if err != nil {
-			return fileOp{}, fmt.Errorf("failed to parse %s: %w", relPath, err)
-		}
-		if _, ok := frag.ResearchLogs[logID]; !ok {
-			continue
-		}
-		found = append(found, relPath)
-		fragment, oldData = frag, data
-	}
-	switch len(found) {
-	case 0:
-		return fileOp{}, fmt.Errorf("%w: %s %q", ErrAddRefNotFound, glxlib.EntityTypeResearchLogs, logID)
-	case 1:
-	default:
-		return fileOp{}, fmt.Errorf("%w: %q is defined in %s", ErrAddSearchLogAmbiguous, logID, strings.Join(found, ", "))
+	relPath, fragment, oldData, err := findResearchLogFile(files, logID)
+	if err != nil {
+		return fileOp{}, err
 	}
 
 	current := fragment.ResearchLogs[logID]
@@ -342,7 +314,7 @@ func planAddSearchWrite(files map[string][]byte, logID string, search *glxlib.Se
 	want := withSearch(current, search)
 	fragment.ResearchLogs[logID] = want
 	if newData, ok := appendSearchPreservingLayout(serializer, oldData, logID, search, rollUpCitation, fragment); ok {
-		return fileOp{relPath: found[0], oldData: oldData, newData: newData}, nil
+		return fileOp{relPath: relPath, oldData: oldData, newData: newData}, nil
 	}
 
 	// The file has a shape the node-level edit does not handle (anchors,
@@ -350,10 +322,10 @@ func planAddSearchWrite(files map[string][]byte, logID string, search *glxlib.Se
 	// `glx rename` does for the files it touches.
 	newData, err := serializer.SerializeSingleFileBytes(fragment)
 	if err != nil {
-		return fileOp{}, fmt.Errorf("failed to serialize %s: %w", found[0], err)
+		return fileOp{}, fmt.Errorf("failed to serialize %s: %w", relPath, err)
 	}
 
-	return fileOp{relPath: found[0], oldData: oldData, newData: newData}, nil
+	return fileOp{relPath: relPath, oldData: oldData, newData: newData}, nil
 }
 
 // appendSearchPreservingLayout appends the search (and its citation roll-up)

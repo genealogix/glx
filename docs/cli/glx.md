@@ -56,6 +56,7 @@ Use GLX to initialize new archives, validate files, and ensure data quality.
 * [glx rename](glx_rename.md)	 - Rename an entity ID and update all references
 * [glx search](glx_search.md)	 - Full-text search across all entities
 * [glx serve](glx_serve.md)	 - Serve a local browser-based viewer for a GLX archive (prints a URL to open)
+* [glx set](glx_set.md)	 - Change fields of an existing entity
 * [glx split](glx_split.md)	 - Split a single-file GLX archive into multi-file format
 * [glx stats](glx_stats.md)	 - Show summary statistics for a GLX archive
 * [glx summary](glx_summary.md)	 - Show a comprehensive profile for a person
