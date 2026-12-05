@@ -404,6 +404,74 @@ func TestAddSearch_DryRunWritesNothing(t *testing.T) {
 	}
 }
 
+// --property on add research-log and add search stores each key as a string,
+// keeps the values through a read-back, and leaves the archive valid.
+func TestAddResearch_PropertyFlags(t *testing.T) {
+	dir := initArchiveDir(t)
+	io, _, _ := TestIOStreams()
+	if err := addResearchLog(io, &addResearchLogOptions{
+		ArchivePath: dir, OverrideID: "rl-1850", Objective: "Locate John Doe in 1850",
+		Properties: []string{"recheck_after=2027-06", "record_class=census"},
+	}); err != nil {
+		t.Fatalf("addResearchLog: %v", err)
+	}
+	if err := addSearch(io, &addSearchOptions{
+		ArchivePath: dir, Log: "rl-1850", Collection: "United States, Census, 1850",
+		Query: "John Doe", Result: "not_found",
+		Properties: []string{"method=index search, exact surname", "coverage=complete result set, 0 of 0"},
+	}); err != nil {
+		t.Fatalf("addSearch: %v", err)
+	}
+
+	log := readBackArchive(t, dir).ResearchLogs["rl-1850"]
+	wantLog := map[string]any{"recheck_after": "2027-06", "record_class": "census"}
+	if !reflect.DeepEqual(log.Properties, wantLog) {
+		t.Errorf("log properties: got %v, want %v", log.Properties, wantLog)
+	}
+	if len(log.Searches) != 1 {
+		t.Fatalf("searches: got %d, want 1", len(log.Searches))
+	}
+	wantSearch := map[string]any{"method": "index search, exact surname", "coverage": "complete result set, 0 of 0"}
+	if !reflect.DeepEqual(log.Searches[0].Properties, wantSearch) {
+		t.Errorf("search properties: got %v, want %v", log.Searches[0].Properties, wantSearch)
+	}
+}
+
+func TestAddResearch_PropertyFlagRejections(t *testing.T) {
+	dir := initArchiveDir(t)
+	writeAddTestFile(t, dir, "research_logs/rl-x.glx", "research_logs:\n  rl-x:\n    objective: x\n")
+
+	cases := []struct {
+		name  string
+		flags []string
+		want  error
+	}{
+		{"no equals", []string{"method"}, ErrAddPropertyFormat},
+		{"empty key", []string{"=x"}, ErrAddPropertyFormat},
+		{"empty value", []string{"method= "}, ErrAddPropertyFormat},
+		{"repeated key", []string{"method=a", "method=b"}, ErrAddPropertyRepeated},
+	}
+	for _, tc := range cases {
+		t.Run("search/"+tc.name, func(t *testing.T) {
+			io, _, _ := TestIOStreams()
+			err := addSearch(io, &addSearchOptions{ArchivePath: dir, Log: "rl-x", Query: "q", Properties: tc.flags})
+			if !errors.Is(err, tc.want) {
+				t.Errorf("got %v, want %v", err, tc.want)
+			}
+		})
+		t.Run("log/"+tc.name, func(t *testing.T) {
+			io, _, _ := TestIOStreams()
+			err := addResearchLog(io, &addResearchLogOptions{ArchivePath: dir, OverrideID: "rl-y", Objective: "y", Properties: tc.flags})
+			if !errors.Is(err, tc.want) {
+				t.Errorf("got %v, want %v", err, tc.want)
+			}
+		})
+	}
+	if _, ok := readBackArchive(t, dir).ResearchLogs["rl-y"]; ok {
+		t.Errorf("a rejected add research-log wrote rl-y")
+	}
+}
+
 func TestAddSearch_RejectsLogDefinedTwice(t *testing.T) {
 	files := map[string][]byte{
 		"a.glx": []byte("research_logs:\n  rl-x:\n    objective: a\n"),

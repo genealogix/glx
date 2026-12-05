@@ -407,7 +407,10 @@ At most one of --subject-person, --subject-event, --subject-relationship,
 --subject-place may be given. --status is validated against the
 research_log_status_types vocabulary. The derived ID is "research-log-" plus
 the --title, else the subject, else the --objective; --id overrides it.
-Repeated --citation IDs are included once, in the order first supplied.`,
+Repeated --citation IDs are included once, in the order first supplied.
+--property key=value (repeatable) sets the log's properties; there is no
+research-log property vocabulary in this revision, so any key is accepted
+and the value is stored as a string.`,
 	Example: `  # Open a log about a person
   glx add research-log --id rl-death --subject-person person-lewis-little \
     --objective "Verify the reported 1826 intestate death" --status in_progress \
@@ -415,7 +418,11 @@ Repeated --citation IDs are included once, in the order first supplied.`,
 
   # Log with a title, researcher and date
   glx add research-log --title "1860 census, Jane Webb" --researcher "I. Schepp" \
-    --date 2026-09-17 --status open --archive ./archive`,
+    --date 2026-09-17 --status open --archive ./archive
+
+  # Log with properties
+  glx add research-log --id rl-1850 --objective "Locate John Doe in the 1850 census" \
+    --property recheck_after=2027-06 --archive ./archive`,
 	Args: cobra.NoArgs,
 	RunE: runAddResearchLog,
 }
@@ -441,6 +448,10 @@ searched. --result is validated against the search_result_types vocabulary
 (found, not_found, inconclusive, partial, not_searched, ... plus any values
 the archive adds). --source, --repository and --citation must reference
 existing entities; a --citation is also added to the log's own citations list.
+--property key=value (repeatable) records metadata about this one attempt,
+such as how it was run or what it covered; there is no search property
+vocabulary in this revision, so any key is accepted and the value is stored
+as a string.
 
 Only the file that holds the log is rewritten; the rest of the archive is not
 touched. The log ID is printed to stdout.`,
@@ -456,7 +467,13 @@ touched. The log ID is printed to stdout.`,
 
   # Plan a search for later
   glx add search --log rl-death --collection "Rowan County, NC, Wills" \
-    --result not_searched --archive ./archive`,
+    --result not_searched --archive ./archive
+
+  # Record how a negative search was run and what it covered
+  glx add search --log rl-death --collection "Illinois, Deaths, 1916-1947" \
+    --query "Little" --result not_found \
+    --property method="index search, surname only" \
+    --property coverage="complete result set, 0 of 0" --archive ./archive`,
 	Args: cobra.NoArgs,
 	RunE: runAddSearch,
 }
@@ -631,6 +648,7 @@ func init() {
 	addResearchLogCmd.Flags().StringVar(&addResearchLogOpts.Researcher, "researcher", "", "Name or identifier of the researcher")
 	addResearchLogCmd.Flags().StringVar(&addResearchLogOpts.Conclusions, "conclusions", "", "Summary of findings")
 	addResearchLogCmd.Flags().StringArrayVar(&addResearchLogOpts.Citations, "citation", nil, "Citation ID produced by this log (repeatable)")
+	addResearchLogCmd.Flags().StringArrayVar(&addResearchLogOpts.Properties, "property", nil, "Log property in the form key=value (repeatable; keys are not validated)")
 
 	// search
 	addSearchCmd.Flags().StringVarP(&addSearchOpts.ArchivePath, "archive", "a", ".", "Archive path (directory)")
@@ -645,6 +663,7 @@ func init() {
 	addSearchCmd.Flags().StringVar(&addSearchOpts.Result, "result", "", "Outcome (vocabulary key in search_result_types)")
 	addSearchCmd.Flags().StringVar(&addSearchOpts.Citation, "citation", "", "Citation ID produced by the search")
 	addSearchCmd.Flags().StringVar(&addSearchOpts.Date, "date", "", "Date the search was performed (GLX date string)")
+	addSearchCmd.Flags().StringArrayVar(&addSearchOpts.Properties, "property", nil, "Search property in the form key=value (repeatable; keys are not validated)")
 	_ = addSearchCmd.MarkFlagRequired("log")
 
 	// study
