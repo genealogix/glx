@@ -14,37 +14,84 @@
 
 package glx
 
-import "sort"
-
 // FindPersonEvent finds the event of the given type where the specified person
 // is a principal participant (not a witness, informant, or other role).
 // When multiple matching events exist, returns the one with the lowest ID
 // for deterministic behavior. Returns ("", nil) if not found.
+//
+// Each call scans every event. A caller that looks up many persons should
+// build a PersonEventIndex once instead.
 func FindPersonEvent(archive *GLXFile, personID, eventType string) (string, *Event) {
 	if archive == nil {
 		return "", nil
 	}
 
-	// Sort event IDs for deterministic iteration order.
-	ids := make([]string, 0, len(archive.Events))
-	for id := range archive.Events {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-
-	for _, id := range ids {
-		event := archive.Events[id]
+	bestID := ""
+	var best *Event
+	for id, event := range archive.Events {
 		if event == nil || event.Type != eventType {
+			continue
+		}
+		if best != nil && id >= bestID {
 			continue
 		}
 		for _, p := range event.Participants {
 			if p.Person == personID && isPersonEventRole(event.Type, p.Role) {
-				return id, event
+				bestID, best = id, event
+				break
 			}
 		}
 	}
 
-	return "", nil
+	return bestID, best
+}
+
+type personEventKey struct {
+	person    string
+	eventType string
+}
+
+// PersonEventIndex answers FindPersonEvent for every person and event type
+// from one pass over the archive's events. It reflects the archive as it was
+// when built: rebuild it after adding, removing or changing events.
+type PersonEventIndex struct {
+	archive *GLXFile
+	ids     map[personEventKey]string
+}
+
+// NewPersonEventIndex indexes, for each person and event type, the event
+// FindPersonEvent would return.
+func NewPersonEventIndex(archive *GLXFile) *PersonEventIndex {
+	idx := &PersonEventIndex{archive: archive, ids: map[personEventKey]string{}}
+	if archive == nil {
+		return idx
+	}
+	for id, event := range archive.Events {
+		if event == nil {
+			continue
+		}
+		for _, p := range event.Participants {
+			if !isPersonEventRole(event.Type, p.Role) {
+				continue
+			}
+			key := personEventKey{p.Person, event.Type}
+			if have, ok := idx.ids[key]; !ok || id < have {
+				idx.ids[key] = id
+			}
+		}
+	}
+
+	return idx
+}
+
+// Find returns what FindPersonEvent(archive, personID, eventType) returns.
+func (idx *PersonEventIndex) Find(personID, eventType string) (string, *Event) {
+	id, ok := idx.ids[personEventKey{personID, eventType}]
+	if !ok {
+		return "", nil
+	}
+
+	return id, idx.archive.Events[id]
 }
 
 // isPersonEventRole reports whether a participant in role is the person whose
