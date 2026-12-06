@@ -46,6 +46,10 @@ func exportToGEDCOM(inputPath, outputPath, format string, verbose, privatizeLivi
 	if err != nil {
 		return err
 	}
+	// A proven or probable assertion of a property the person record lacks
+	// (an occupation recorded with glx add assertion) is exported like the
+	// property itself (#1511). Privacy runs after, so it covers these too.
+	glx = glxlib.WithConcludedPersonProperties(glx)
 
 	applyExportPrivacy(glx, privatizeLiving, verbose)
 

@@ -18,6 +18,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/genealogix/glx/go-glx/glxdate"
 )
 
 // Structural fields are denormalized copies. Once a field is asserted, only a
@@ -142,8 +144,7 @@ func vitalProofObservation(claim *proofAssertion) (kind, field string) {
 // A rite's recorded data can describe a bound without supplying evidence or
 // confidence. supportLevel continues to exclude every synthetic observation.
 func proxyVitalAnswer(relevant []proofAssertion, archive *GLXFile, topic string) (string, bool) {
-	seen := make(map[string]bool)
-	var values []string
+	var answers vitalAnswers
 	hasDate := false
 	for i := range relevant {
 		claim := &relevant[i]
@@ -161,19 +162,140 @@ func proxyVitalAnswer(relevant []proofAssertion, archive *GLXFile, topic string)
 		if field == conflictDateType {
 			hasDate = true
 		}
-		value = qualifyProxyVitalAnswer(topic, claim, value)
-		if seen[value] {
-			continue
-		}
-		seen[value] = true
-		values = append(values, value)
+		answers.add(qualifyProxyVitalAnswer(topic, claim, value), vitalAnswerDate(claim, field), vitalEventDate(claim, archive))
 	}
 	if !hasDate {
 		return "", false
 	}
+	values := answers.values
 	sort.Strings(values)
 
 	return strings.Join(values, "; ") + ".", true
+}
+
+// openVitalBound reports whether every date standing for a person's birth or
+// death is an open bound: BEF or AFT, or a range open at one end. Such a date
+// says the event happened before or after a day, not when it happened, so the
+// question is not answered by it (#1601). The bound is returned for the
+// summary. A rite's bound (born on or before the baptism) is reported by
+// proxyVitalProofGap instead.
+func openVitalBound(topic, personID string, archive *GLXFile, relevant []proofAssertion) (string, bool) {
+	if topic != topicBirth && topic != topicDeath {
+		return "", false
+	}
+	var dates []string
+	if id, event := proofPrimaryEvent(archive, personID, topic); event != nil && structuralVitalFieldAvailable(archive, personID, id, conflictDateType, string(event.Date)) {
+		dates = append(dates, string(event.Date))
+	} else {
+		for i := range relevant {
+			if primaryVitalDateAssertion(&relevant[i], topic) {
+				dates = append(dates, relevant[i].a.Value)
+			}
+		}
+	}
+	if len(dates) == 0 {
+		return "", false
+	}
+	for _, value := range dates {
+		if !openDateBound(value) {
+			return "", false
+		}
+	}
+	sort.Strings(dates)
+
+	return strings.Join(slices.Compact(dates), ", "), true
+}
+
+// openDateBound reports whether a date value bounds its event on one side
+// only: BEF 1765, AFT 1812-11-24, FROM 1800 or TO 1802.
+func openDateBound(value string) bool {
+	d, err := DateString(value).Parse()
+	if err != nil || d.IsZero() {
+		return false
+	}
+	q := d.Qualifier()
+
+	return q == glxdate.QualifierBefore || q == glxdate.QualifierAfter || d.IsOpenStart() || d.IsOpenEnded()
+}
+
+// answerBody strips a "Birth: " or "Death: " label from an answer.
+func answerBody(answer string) string {
+	for _, label := range []string{"Birth: ", "Death: "} {
+		if body, ok := strings.CutPrefix(answer, label); ok {
+			return body
+		}
+	}
+
+	return answer
+}
+
+// vitalAnswers collects the values a vital proof answer states, each once. Two
+// dates that name one day in two calendars (JULIAN 1645-10-12 and 1645-10-22)
+// are one value, stated in the calendar the event's own date is written in
+// (#1551).
+type vitalAnswers struct {
+	values []string
+	seen   map[string]bool
+	dates  []vitalAnswerDateIndex
+}
+
+type vitalAnswerDateIndex struct {
+	raw   string
+	index int
+}
+
+// add records value. rawDate is the asserted date behind it ("" for a value
+// that is not a date) and eventDate the date stored on the claim's event.
+func (l *vitalAnswers) add(value, rawDate, eventDate string) {
+	if value == "" {
+		return
+	}
+	if l.seen == nil {
+		l.seen = make(map[string]bool)
+	}
+	if rawDate != "" {
+		for i := range l.dates {
+			held := &l.dates[i]
+			if !calendarEquivalentDates(held.raw, rawDate) {
+				continue
+			}
+			if rawDate == eventDate && held.raw != eventDate && !l.seen[value] {
+				delete(l.seen, l.values[held.index])
+				l.values[held.index] = value
+				l.seen[value] = true
+				held.raw = rawDate
+			}
+
+			return
+		}
+	}
+	if l.seen[value] {
+		return
+	}
+	l.seen[value] = true
+	if rawDate != "" {
+		l.dates = append(l.dates, vitalAnswerDateIndex{raw: rawDate, index: len(l.values)})
+	}
+	l.values = append(l.values, value)
+}
+
+// vitalAnswerDate returns the raw date a claim asserts, or "" when the claim
+// is about another field.
+func vitalAnswerDate(claim *proofAssertion, field string) string {
+	if field != conflictDateType {
+		return ""
+	}
+
+	return claim.a.Value
+}
+
+// vitalEventDate returns the date stored on the event a claim is about.
+func vitalEventDate(claim *proofAssertion, archive *GLXFile) string {
+	if event := archive.Events[claim.a.Subject.Event]; event != nil {
+		return string(event.Date)
+	}
+
+	return ""
 }
 
 // Proof can describe recorded proxy fields without adding them to the public
