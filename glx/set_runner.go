@@ -108,7 +108,7 @@ func setResearchLog(io *IOStreams, opts *setResearchLogOptions) error {
 		return err
 	}
 	fragment.ResearchLogs[opts.ID] = change.apply(fragment.ResearchLogs[opts.ID])
-	serializer := createSerializer(false, true, "  ")
+	serializer := createSerializer(false, "  ")
 	newData, ok := setResearchLogPreservingLayout(serializer, oldData, change, fragment)
 	if !ok {
 		newData, err = serializer.SerializeSingleFileBytes(fragment)
@@ -222,7 +222,7 @@ func (c *setResearchLogChange) apply(log *glxlib.ResearchLog) *glxlib.ResearchLo
 // log, its parsed fragment and its bytes. A log defined in no file, or in
 // more than one, is an error.
 func findResearchLogFile(files map[string][]byte, logID string) (string, *glxlib.GLXFile, []byte, error) {
-	serializer := createSerializer(false, true, "  ")
+	serializer := createSerializer(false, "  ")
 	relPaths := slices.Sorted(maps.Keys(files))
 
 	var (
