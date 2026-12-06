@@ -103,6 +103,10 @@ var (
 	ErrAddPropertyFormat                   = errors.New("--property must be in the form key=value")
 	ErrAddPropertyUnknown                  = errors.New("property not defined in the vocabulary")
 	ErrAddPropertyRepeated                 = errors.New("property given more than once but is not multi-value")
+	ErrSetIDRequired                       = errors.New("an entity ID is required")
+	ErrSetNothingToChange                  = errors.New("nothing to change: give at least one field flag")
+	ErrSetPropertyNotSet                   = errors.New("--unset-property names a property the entity does not have")
+	ErrSetPropertySetAndUnset              = errors.New("property both set and unset")
 
 	// `glx evidence` errors
 	ErrEvidenceUnknownFormat = errors.New("unknown output format (must be 'text' or 'json')")
