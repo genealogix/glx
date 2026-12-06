@@ -9,7 +9,7 @@
 *.yaml text diff=yaml
 *.yml text diff=yaml
 *.json text
-*.glx text diff=yaml merge=glx
+*.glx text eol=lf diff=yaml merge=glx
 
 # Changelog entries are append-only under [Unreleased] between releases — take
 # both sides on conflict. `union` is a git built-in, so no per-clone `git
