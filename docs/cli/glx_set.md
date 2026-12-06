@@ -19,6 +19,7 @@ vocabulary and whole-archive validation as "glx add" runs before anything
 is written.
 
 Available subcommands:
+  set citation       Change a citation's transcription, locator, URL, dates, source, repository or notes
   set research-log   Change a research log's status, conclusions, properties or notes
 
 ### Options
@@ -36,5 +37,6 @@ Available subcommands:
 ### SEE ALSO
 
 * [glx](glx.md)	 - GENEALOGIX CLI - Manage and validate genealogy archives
+* [glx set citation](glx_set_citation.md)	 - Change a citation's transcription, locator, URL, dates, source, repository or notes
 * [glx set research-log](glx_set_research-log.md)	 - Change a research log's status, conclusions, properties or notes
 

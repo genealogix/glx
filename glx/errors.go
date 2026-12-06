@@ -107,6 +107,8 @@ var (
 	ErrSetNothingToChange                  = errors.New("nothing to change: give at least one field flag")
 	ErrSetPropertyNotSet                   = errors.New("--unset-property names a property the entity does not have")
 	ErrSetPropertySetAndUnset              = errors.New("property both set and unset")
+	ErrSetFieldNotSet                      = errors.New("flag removes a field the entity does not have")
+	ErrSetEntityAmbiguous                  = errors.New("entity is defined in more than one file")
 
 	// `glx evidence` errors
 	ErrEvidenceUnknownFormat = errors.New("unknown output format (must be 'text' or 'json')")

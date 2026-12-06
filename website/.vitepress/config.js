@@ -403,6 +403,7 @@ const config = {
             { text: 'glx add search', link: '/cli/glx_add_search' },
             { text: 'glx add study', link: '/cli/glx_add_study' },
             { text: 'glx set', link: '/cli/glx_set' },
+            { text: 'glx set citation', link: '/cli/glx_set_citation' },
             { text: 'glx set research-log', link: '/cli/glx_set_research-log' },
             { text: 'glx census', link: '/cli/glx_census' },
             { text: 'glx census add', link: '/cli/glx_census_add' },
