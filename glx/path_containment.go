@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 )
 
 // ErrPathEscapesDir is returned when a path that must stay inside a base
@@ -166,7 +167,15 @@ func walkGLXFilesUnderRootReading(root *os.Root, rootDir, start string, readFile
 		resolvedRoot = rootDir
 	}
 
-	return fs.WalkDir(root.FS(), start, func(entryPath string, d fs.DirEntry, walkErr error) error {
+	// The walk lists the archive's files first and reads them afterwards, in
+	// parallel. A large archive is tens of thousands of small files, and read
+	// one at a time the per-file open cost dominates every command that loads
+	// it (on Windows about a second for 15,000 files, against a quarter of a
+	// second to parse them). visit still sees every file in walk order, and a
+	// walk error is still returned after the files listed before it were
+	// visited, so callers observe exactly what the sequential walk gave them.
+	var paths []string
+	walkErr := fs.WalkDir(root.FS(), start, func(entryPath string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -183,22 +192,82 @@ func walkGLXFilesUnderRootReading(root *os.Root, rootDir, start string, readFile
 		if d.Type()&fs.ModeSymlink != 0 && symlinkTargetIsExcluded(resolvedRoot, entryPath) {
 			return nil
 		}
+		paths = append(paths, entryPath)
 
-		data, readErr := readFile(root, entryPath)
-		if readErr == nil && runtime.GOOS == goosWindows {
-			// On Windows, Git stores symlinks as text files containing the
-			// target path. Detect these and read the actual target file. A
-			// placeholder pointing into a dot-prefixed directory is skipped
-			// outright, matching the real-symlink case above.
+		return nil
+	})
+
+	results := readWalkedFiles(root, paths, readFile)
+	for i, entryPath := range paths {
+		if results[i].excluded {
+			continue
+		}
+		if err := visit(filepath.FromSlash(entryPath), results[i].data, results[i].err); err != nil {
+			return err
+		}
+	}
+
+	return walkErr
+}
+
+// walkedFile is one file's read result in walkGLXFilesUnderRootReading.
+type walkedFile struct {
+	data     []byte
+	err      error
+	excluded bool
+}
+
+// maxWalkReaders caps the goroutines reading archive files at once: enough to
+// hide the per-file open latency, few enough not to exhaust file handles.
+const maxWalkReaders = 16
+
+// readWalkedFiles reads paths through root with a bounded pool of goroutines
+// (os.Root is safe for concurrent use) and returns the results in the order of
+// paths. On Windows, Git symlink placeholders are resolved as each file is
+// read: Git stores a symlink as a text file holding the target path, so the
+// target is read instead, and a placeholder pointing into a dot-prefixed
+// directory is marked excluded, matching the real-symlink case.
+func readWalkedFiles(root *os.Root, paths []string, readFile func(*os.Root, string) ([]byte, error)) []walkedFile {
+	results := make([]walkedFile, len(paths))
+	read := func(i int) {
+		data, err := readFile(root, paths[i])
+		if err == nil && runtime.GOOS == goosWindows {
 			var excluded bool
-			data, excluded = resolveSymlinkPlaceholder(root, entryPath, data)
+			data, excluded = resolveSymlinkPlaceholder(root, paths[i], data)
 			if excluded {
-				return nil
+				results[i] = walkedFile{excluded: true}
+
+				return
 			}
 		}
+		results[i] = walkedFile{data: data, err: err}
+	}
 
-		return visit(filepath.FromSlash(entryPath), data, readErr)
-	})
+	workers := min(maxWalkReaders, runtime.GOMAXPROCS(0)*2, len(paths))
+	if workers <= 1 {
+		for i := range paths {
+			read(i)
+		}
+
+		return results
+	}
+
+	next := make(chan int)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			for i := range next {
+				read(i)
+			}
+		})
+	}
+	for i := range paths {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+
+	return results
 }
 
 // symlinkTargetIsExcluded reports whether the symlink at entryRel (slash
