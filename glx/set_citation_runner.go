@@ -134,7 +134,7 @@ func setCitation(io *IOStreams, opts *setCitationOptions) error {
 		return err
 	}
 	fragment.Citations[opts.ID] = change.apply(fragment.Citations[opts.ID])
-	serializer := createSerializer(false, true, "  ")
+	serializer := createSerializer(false, "  ")
 	newData, ok := setCitationPreservingLayout(serializer, oldData, change, fragment)
 	if !ok {
 		newData, err = serializer.SerializeSingleFileBytes(fragment)

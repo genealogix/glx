@@ -108,7 +108,7 @@ func setResearchLog(io *IOStreams, opts *setResearchLogOptions) error {
 		return err
 	}
 	fragment.ResearchLogs[opts.ID] = change.apply(fragment.ResearchLogs[opts.ID])
-	serializer := createSerializer(false, true, "  ")
+	serializer := createSerializer(false, "  ")
 	newData, ok := setResearchLogPreservingLayout(serializer, oldData, change, fragment)
 	if !ok {
 		newData, err = serializer.SerializeSingleFileBytes(fragment)
@@ -237,7 +237,7 @@ func findResearchLogFile(files map[string][]byte, logID string) (string, *glxlib
 func findEntityFile(files map[string][]byte, entityType glxlib.EntityType, id string, ambiguous error,
 	has func(*glxlib.GLXFile) bool,
 ) (string, *glxlib.GLXFile, []byte, error) {
-	serializer := createSerializer(false, true, "  ")
+	serializer := createSerializer(false, "  ")
 	relPaths := slices.Sorted(maps.Keys(files))
 
 	var (
