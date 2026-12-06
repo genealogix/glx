@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -229,8 +230,10 @@ const maxWalkReaders = 16
 // directory is marked excluded, matching the real-symlink case.
 func readWalkedFiles(root *os.Root, paths []string, readFile func(*os.Root, string) ([]byte, error)) []walkedFile {
 	results := make([]walkedFile, len(paths))
+	dirs := newDirRoots(root)
+	defer dirs.close()
 	read := func(i int) {
-		data, err := readFile(root, paths[i])
+		data, err := dirs.read(readFile, paths[i])
 		if err == nil && runtime.GOOS == goosWindows {
 			var excluded bool
 			data, excluded = resolveSymlinkPlaceholder(root, paths[i], data)
@@ -268,6 +271,55 @@ func readWalkedFiles(root *os.Root, paths []string, readFile func(*os.Root, stri
 	wg.Wait()
 
 	return results
+}
+
+// dirRoots opens each directory of the walk as its own os.Root once, so a
+// read opens only the file instead of every directory on its path again.
+// Containment is unchanged: a sub-root is opened through root, and a read that
+// fails through a sub-root (or a directory that cannot be opened as one) is
+// made again through root, so errors and symlink handling are exactly those of
+// reading through root.
+type dirRoots struct {
+	root *os.Root
+	mu   sync.Mutex
+	subs map[string]*os.Root
+}
+
+func newDirRoots(root *os.Root) *dirRoots {
+	return &dirRoots{root: root, subs: map[string]*os.Root{}}
+}
+
+func (d *dirRoots) read(readFile func(*os.Root, string) ([]byte, error), rel string) ([]byte, error) {
+	dir, base := path.Split(rel)
+	if dir != "" {
+		if sub := d.sub(strings.TrimSuffix(dir, "/")); sub != nil {
+			if data, err := readFile(sub, base); err == nil {
+				return data, nil
+			}
+		}
+	}
+
+	return readFile(d.root, rel)
+}
+
+func (d *dirRoots) sub(dir string) *os.Root {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	sub, ok := d.subs[dir]
+	if !ok {
+		sub, _ = d.root.OpenRoot(dir)
+		d.subs[dir] = sub
+	}
+
+	return sub
+}
+
+func (d *dirRoots) close() {
+	for _, sub := range d.subs {
+		if sub != nil {
+			_ = sub.Close()
+		}
+	}
 }
 
 // symlinkTargetIsExcluded reports whether the symlink at entryRel (slash

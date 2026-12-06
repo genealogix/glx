@@ -17,6 +17,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -272,4 +273,69 @@ func TestWalkGLXFiles_VisitErrorStopsTheWalk(t *testing.T) {
 	})
 	require.ErrorIs(t, err, stop)
 	assert.Equal(t, 3, visited)
+}
+
+// A symlink in one directory pointing into a sibling directory is inside the
+// archive but outside its own directory's sub-root; it must still be read.
+func TestWalkGLXFiles_SymlinkIntoSiblingDirectoryIsRead(t *testing.T) {
+	dir := t.TempDir()
+	for _, sub := range []string{"persons", "events"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "events", "e.glx"), []byte("events: {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("..", "events", "e.glx"), filepath.Join(dir, "persons", "link.glx")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	got := map[string]string{}
+	err := walkGLXFilesUnder(dir, ".", func(path string, data []byte, readErr error) error {
+		if readErr != nil {
+			return readErr
+		}
+		got[filepath.ToSlash(path)] = string(data)
+
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["persons/link.glx"] != "events: {}\n" {
+		t.Fatalf("link read as %q (all: %v)", got["persons/link.glx"], got)
+	}
+}
+
+func TestDirRoots_ReadsNestedFilesAndClosesSubRoots(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "a", "b"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"top.glx", "a/one.glx", "a/b/two.glx"} {
+		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(f)), []byte(f), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+
+	d := newDirRoots(root)
+	for _, f := range []string{"top.glx", "a/one.glx", "a/b/two.glx", "a/one.glx"} {
+		data, err := d.read((*os.Root).ReadFile, f)
+		if err != nil || string(data) != f {
+			t.Fatalf("%s: %q, %v", f, data, err)
+		}
+	}
+	if _, err := d.read((*os.Root).ReadFile, "a/missing.glx"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("missing file: %v", err)
+	}
+	if len(d.subs) != 2 {
+		t.Fatalf("opened %d sub-roots, want 2 (a, a/b)", len(d.subs))
+	}
+	d.close()
 }
