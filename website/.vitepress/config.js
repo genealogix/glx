@@ -384,7 +384,7 @@ const config = {
             { text: 'glx serve', link: '/cli/glx_serve' },
             { text: 'glx mcp', link: '/cli/glx_mcp' },
             { text: 'glx mcp serve', link: '/cli/glx_mcp_serve' },
-            { text: 'MCP research guide', link: '/mcp' }
+            { text: 'MCP research guide', link: '/docs/mcp' }
           ]
         },
         {
