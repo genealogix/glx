@@ -529,7 +529,7 @@ func finalizeAdd(io *IOStreams, opts *addCommonOptions, ctx *addContext, entityT
 	}
 
 	if opts.Force && opts.OverrideID != "" && entityIDExists(ctx.archive, entityType, entityID) {
-		// Replace the selected entity in its original file, preserving neighbours
+		// Replace the selected entity in its original file, preserving neighbors
 		// and refusing a stale snapshot or an unsupported filesystem entry.
 		added := installPartial(ctx.archive, partial)
 		err := writeArchiveInPlace(opts.ArchivePath, ctx.files, ctx.archive, rewriteChanged)
@@ -706,12 +706,30 @@ func addPlace(io *IOStreams, opts *addPlaceOptions) error {
 		return err
 	}
 
-	place := &glxlib.Place{
-		Name:      strings.TrimSpace(opts.Name),
-		ParentID:  opts.Parent,
-		Type:      opts.Type,
-		Latitude:  opts.Latitude,
-		Longitude: opts.Longitude,
+	place := &glxlib.Place{}
+	if previous := ctx.archive.Places[id]; previous != nil && opts.Force && opts.OverrideID != "" {
+		// The flags cannot express a parent history or arbitrary place
+		// properties. Retain the loaded values rather than rebuilding a
+		// reduced place and silently discarding known dated information.
+		*place = *previous
+		if opts.Parent != "" && previous.HasTemporalParent() {
+			return fmt.Errorf("%w: %s; edit the place YAML to preserve its dated parents", ErrAddTemporalParentReplace, id)
+		}
+	}
+	if opts.Name != "" {
+		place.Name = strings.TrimSpace(opts.Name)
+	}
+	if opts.Parent != "" {
+		place.ParentID = opts.Parent
+	}
+	if opts.Type != "" {
+		place.Type = opts.Type
+	}
+	if opts.Latitude != nil {
+		place.Latitude = opts.Latitude
+	}
+	if opts.Longitude != nil {
+		place.Longitude = opts.Longitude
 	}
 	if len(opts.Notes) > 0 {
 		place.Notes = glxlib.NoteList(opts.Notes)

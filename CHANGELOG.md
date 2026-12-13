@@ -132,6 +132,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ### Fixed
 
+- **Forced place edits preserve dated information** — `glx add place --id … --force` retains omitted fields, including parent history and temporal properties. A scalar `--parent` replacement of an existing dated history is explicitly refused; dated parents still require YAML editing. (#1565)
+
 - **New entity files never replace an occupied destination** — `glx add`, census additions and link publication fail safely on a file collision. New files are staged completely before publication; filesystems without hard-link support refuse publication. Explicit forced adds update the selected entity in its original archive file. (#1521)
 
 - **`glx add` refuses a single-file archive instead of failing or splitting it** — `--archive archive.glx` failed with `open archive.glx: not a directory`, and `--archive` set to the directory `glx init --single-file` creates wrote the new entity as a multi-file `persons/<id>.glx` beside `archive.glx`, which then silently lacked it. Every `glx add` subcommand, `glx link` and `glx census add` now refuse both before reading or writing anything, `--dry-run` included, and say to convert with `glx split`; the single file is recognized under any name, not only `*.glx`. `glx merge` refuses such a directory as its destination for the same reason (merging into the `.glx` file itself still works). A directory whose other subdirectories hold `.glx` files is a multi-file archive and is not refused. (#1356)
