@@ -263,6 +263,40 @@ func writeFilesToDir(rootDir string, files map[string][]byte) error {
 	return nil
 }
 
+// atomicCreateFile publishes a complete new file without replacing any existing
+// directory entry. A hard link from a staged file provides both guarantees;
+// filesystems without hard links fail explicitly, with no overwriting fallback.
+func atomicCreateFile(path string, data []byte, perm os.FileMode) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".glx-tmp-*")
+	if err != nil {
+		return fmt.Errorf("creating temp file: %w", err)
+	}
+	tmpPath := tmp.Name()
+	defer trackTemp(tmpPath)()
+	defer func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+	}()
+
+	if _, err := tmp.Write(data); err != nil {
+		return fmt.Errorf("writing temp file: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		return fmt.Errorf("syncing temp file: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("closing temp file: %w", err)
+	}
+	if err := os.Chmod(tmpPath, perm); err != nil {
+		return fmt.Errorf("setting file permissions: %w", err)
+	}
+	if err := os.Link(tmpPath, path); err != nil {
+		return fmt.Errorf("publishing new file (requires hard-link support): %w", err)
+	}
+
+	return nil
+}
+
 // atomicWriteFile writes data to a file atomically using a temp file + rename.
 // The target file either has the old content or the new content, never a partial
 // write. The temp file is created in the same directory to ensure same-filesystem

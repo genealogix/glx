@@ -327,3 +327,33 @@ func TestAdd_SourcePublicationKindsRespectArchiveVocabulary(t *testing.T) {
 	}
 	assertTreeUnchanged(t, before, archive)
 }
+
+func TestAdd_OccupiedDestinationIsPreserved(t *testing.T) {
+	archive := copyExample(t, "basic-family")
+	path := filepath.Join(archive, "places", "place-occupied.glx")
+	// A valid archive fragment with no matching entity still occupies the path.
+	require.NoError(t, os.WriteFile(path, []byte("# keep this file\n{}\n"), 0o644))
+	before := snapshotTree(t, archive)
+	res := runGLX(t, archive, "add", "place", "--name", "Occupied")
+	assertExitWithStderr(t, res, "destination occupied")
+	assert.Empty(t, res.stdout)
+	assertTreeUnchanged(t, before, archive)
+}
+
+func TestAdd_ForceKeepsOriginalLayout(t *testing.T) {
+	archive := copyExample(t, "basic-family")
+	path := filepath.Join(archive, "places", "custom.glx")
+	require.NoError(t, os.WriteFile(path, []byte("places:\n  place-one:\n    name: One\n  place-two:\n    name: Two\n"), 0o600))
+	before := snapshotTree(t, archive)
+	res := runGLX(t, archive, "add", "place", "--id", "place-one", "--name", "Updated", "--force")
+	require.Equal(t, 0, res.exitCode, res.stderr)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "name: Updated")
+	assert.Contains(t, string(data), "name: Two")
+	diff := diffTrees(before, snapshotTree(t, archive))
+	assert.Equal(t, []string{"places/custom.glx"}, diff.changed)
+	assert.Empty(t, diff.created)
+	assert.Empty(t, diff.removed)
+	assertArchiveValid(t, archive)
+}

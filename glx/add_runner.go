@@ -19,6 +19,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"sort"
 	"strconv"
@@ -52,6 +53,7 @@ type addCommonOptions struct {
 // passed to the entity-specific build step.
 type addContext struct {
 	archive *glxlib.GLXFile
+	files   map[string][]byte
 }
 
 // loadAddContext loads the archive and surfaces any duplicate-ID warnings
@@ -60,7 +62,7 @@ func loadAddContext(io *IOStreams, archivePath string) (*addContext, error) {
 	if err := refuseSingleFileArchive("add", archivePath); err != nil {
 		return nil, err
 	}
-	archive, duplicates, err := LoadArchiveWithOptions(archivePath, false)
+	archive, duplicates, files, err := loadArchiveForWrite(archivePath)
 	if err != nil {
 		return nil, fmt.Errorf("loading archive: %w", err)
 	}
@@ -68,7 +70,7 @@ func loadAddContext(io *IOStreams, archivePath string) (*addContext, error) {
 		io.Errorf("Warning: %s\n", d)
 	}
 
-	return &addContext{archive: archive}, nil
+	return &addContext{archive: archive, files: files}, nil
 }
 
 // validEntityIDPattern matches the GLX entity-ID grammar: must start with an
@@ -526,7 +528,20 @@ func finalizeAdd(io *IOStreams, opts *addCommonOptions, ctx *addContext, entityT
 		return nil
 	}
 
-	if _, err := writePartialArchive(opts.ArchivePath, partial); err != nil {
+	if opts.Force && opts.OverrideID != "" && entityIDExists(ctx.archive, entityType, entityID) {
+		// Replace the selected entity in its original file, preserving neighbours
+		// and refusing a stale snapshot or an unsupported filesystem entry.
+		added := installPartial(ctx.archive, partial)
+		err := writeArchiveInPlace(opts.ArchivePath, ctx.files, ctx.archive, rewriteChanged)
+		uninstallPartial(ctx.archive, added)
+		if err != nil {
+			return err
+		}
+	} else if _, err := writePartialArchive(opts.ArchivePath, partial); err != nil {
+		if errors.Is(err, os.ErrExist) || errors.Is(err, ErrRenameTargetFileExists) {
+			return fmt.Errorf("%w: %s (destination occupied; reload the archive and retry): %w", ErrAddEntityExists, entityID, err)
+		}
+
 		return err
 	}
 
