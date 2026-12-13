@@ -1,6 +1,6 @@
 module github.com/genealogix/glx
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/brianvoe/gofakeit/v7 v7.18.11
