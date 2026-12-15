@@ -10,6 +10,8 @@ A group photo can depict several people. A scan can contain multiple passages wo
 
 Add a repeatable, structured `media.properties.regions` property. The property's value comes from an archive-owned `media_region_types` vocabulary. Start with `face`, `text`, and `artifact`. The property uses existing `value` / `fields` syntax; typed nested references, bounds and kind-specific constraints would need implementation. Do not change the meaning of `subjects` or `crop`.
 
+V1 adds a **new top-level vocabulary collection**, `media_region_types`. It is not recognized by current GLX readers. Like other [archive-owned vocabularies](https://genealogix.io/specification/4-entity-types/vocabularies), it can be declared in any archive `.glx` file; `vocabularies/media-region-types.glx` is the suggested path, not part of resolution. Future schema, loader, standard template, init/import, and split/join support must register and preserve the collection. If an archive defines it, its definitions replace the standard set as a whole. Readers that cannot act on a kind should still round-trip its value and fields; validation reports a kind missing from the resolved vocabulary.
+
 | Field | Meaning |
 | --- | --- |
 | `id` | Required, stable ID unique within the media entity; references use the media ID and region ID together. Never use array position as identity. |
@@ -19,9 +21,9 @@ Add a repeatable, structured `media.properties.regions` property. The property's
 | `text` | Optional literal transcription for `text`; preserve the reading as recorded, not a corrected genealogy fact. |
 | `label` | Optional short display label, especially for `artifact`. |
 
-V1 should standardize still-image rectangles first. Interpret pixels after applying the source's EXIF orientation, before viewport transforms, resizing, or display crops. Future selectors for multipage documents, polygons or audiovisual time ranges should extend that model rather than reinterpret existing coordinates. Unknown vocabulary values should be preservable without silently doing kind-specific actions.
+V1 uses a single coordinate frame for still images: the full decoded raster after applying EXIF orientation exactly once (including mirrored orientations), before viewport transforms, resizing, or display crops. If no orientation is declared, use the decoded raster as stored. The proposed `media.properties.region_basis` stores the **post-orientation** width and height, independent of any existing media dimension properties. Validate `0 ≤ x < x + width ≤ basis.width` and the corresponding inequality for y and height. Future selectors for multipage documents, polygons or audiovisual time ranges should extend that model rather than reinterpret existing coordinates. Unknown vocabulary values should be preservable without silently doing kind-specific actions.
 
-Use the Media `hash` to pin the file revision, with dimensions for validation. If the file is unavailable, tags remain readable and editable as metadata, but bounds can't be verified from the bytes. If a replacement changes the hash, don't silently carry the boxes forward: report them as stale until reviewed or explicitly transformed. Thumbnails and cropped views are derivatives. A NAS resolver or deployment-specific mount can supply media bytes without changing the tags or committing machine paths, credentials, or master scans. No resolver is introduced here.
+Every nonempty region set has one `region_basis`, shared by all its regions. Its `hash` is the checksum of the original encoded bytes the boxes were drawn against, not the pixels after decoding. This binding does not change when the Media `hash` changes. If the two hashes differ, the regions are stale even when the replacement is the same size. If the file is unavailable, readers can check internal bounds against the declared basis but cannot verify the hash or dimensions from the bytes. Keep stale or unverified regions readable; do not project them onto replacement pixels or use them for recognition. Reconfirm or remap the whole set and update its basis atomically, or remove the stale regions before changing the basis. Thumbnails and cropped views are derivatives. A NAS resolver or deployment-specific mount can supply media bytes without changing the tags or committing machine paths, credentials, or master scans. No resolver is introduced here.
 
 ## Public-domain examples
 
@@ -38,6 +40,13 @@ U.S. Congress, 1919. [National Archives, NAID 596314](https://docsteach.org/docu
 The following is **proposed syntax**, not a fixture for today's validator. Person records are omitted here.
 
 ```yaml
+media_region_types:
+  face:
+    label: Face
+  text:
+    label: Text
+  artifact:
+    label: Artifact
 media:
   media-antietam:
     title: Lincoln and McClellan at Antietam
@@ -45,8 +54,10 @@ media:
     mime_type: image/jpeg
     hash: sha256:66c60f9c77ff056b8b95e7fb810f60813cd522d9dbba7bf49a1532a479cbf230
     properties:
-      width: 1024
-      height: 837
+      region_basis:
+        hash: sha256:66c60f9c77ff056b8b95e7fb810f60813cd522d9dbba7bf49a1532a479cbf230
+        width: 1024
+        height: 837
       regions:
         - value: face
           fields:
@@ -78,8 +89,10 @@ media:
     mime_type: image/jpeg
     hash: sha256:11abfa2b56372c75767e4b47f5c54c6e84974f50d853f706c9d1b84a58334e57
     properties:
-      width: 500
-      height: 747
+      region_basis:
+        hash: sha256:11abfa2b56372c75767e4b47f5c54c6e84974f50d853f706c9d1b84a58334e57
+        width: 500
+        height: 747
       regions:
         - value: text
           fields:
@@ -102,10 +115,14 @@ A tag can be manually drawn without identifying the person. An accepted identifi
 Expose the same operations and validation in both entry points. Proposed names are illustrative.
 
 - `media_region_list` / `media_region_get`: list by media, page or tag kind; allow an indexed reverse lookup by person. Return selectors and metadata by default, not image bytes or vectors.
-- `media_region_add` / `media_region_update` / `media_region_remove`: address a stable media/region ID pair. Accept an expected media hash and record revision so a stale edit can't label the wrong pixels or overwrite somebody else's change. Make retries idempotent. Use explicit field changes; do not replace a whole array for a single edit.
+- `media_region_add` / `media_region_update` / `media_region_remove`: address a stable media/region ID pair. Accept an expected annotation basis hash, current media hash, and record revision so a stale edit can't label the wrong pixels or overwrite somebody else's change. Ordinary edits must not silently rebind a stale set. Make retries idempotent. Use explicit field changes; do not replace a whole array for a single edit.
 - Permit an agent to add an unidentified region or propose an identity for review. Do not turn recognition suggestions into confirmed person associations by default. Preview batch writes and any affected citations or assertions before applying them.
 
-Test duplicate IDs, missing Person references, out-of-bounds boxes, EXIF rotation, stale edits, missing media, and lossless round trips of supported and unknown kinds. Also test that two independent edits on one photo do not overwrite each other. No CLI or MCP implementation is proposed in this PR.
+Test duplicate IDs, missing Person references, out-of-bounds boxes, all eight EXIF orientations, same-dimension replacements that update only the Media hash, stale edits, missing media, and lossless round trips of supported and unknown kinds. Also test that two independent edits on one photo do not overwrite each other. No CLI or MCP implementation is proposed in this PR.
+
+## IPTC/XMP interoperability
+
+The [IPTC Image Region standard](https://iptc.org/std/photometadata/specification/IPTC-PhotoMetadata-2025.1.html#region-boundary-structure) measures boxes on the stored raster, before EXIF orientation. A future adapter must transform all four half-open rectangle corners into GLX’s oriented frame on import and apply the inverse on export. For a stored 400 × 300 image and IPTC box `(40, 60, 80, 30)`, EXIF 6 gives GLX `(210, 40, 30, 80)`; EXIF 7 gives `(210, 280, 30, 80)`. Both use a 300 × 400 basis. Adapters should not treat sidecar labels as verified GLX person references, or export private biometric templates.
 
 ## GEDCOM 7 interoperability
 
@@ -114,5 +131,5 @@ Test duplicate IDs, missing Person references, out-of-bounds boxes, EXIF rotatio
 ## Questions for review
 
 1. Is a repeatable structured media property the right API for V1, or do region-level citations and concurrent editing justify first-class region IDs outside the property?
-2. Should all tagged media require a stored hash and reference dimensions, or should missing values be warnings for older archives?
+2. Is a single basis per media entity sufficient, or is there a concrete use case for regions drawn against different revisions?
 3. Should multipage support wait until a portable page coordinate system is specified?
