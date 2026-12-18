@@ -22,6 +22,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v3"
+
+	glxlib "github.com/genealogix/glx/go-glx"
 )
 
 // TestAdd_ProgressLineIsSingular pins the user-facing shape of the "Adding"
@@ -326,4 +329,79 @@ func TestAdd_SourcePublicationKindsRespectArchiveVocabulary(t *testing.T) {
 		assert.Contains(t, res.stderr, "standard source type missing from this archive's vocabularies/source-types.glx")
 	}
 	assertTreeUnchanged(t, before, archive)
+}
+
+func TestAdd_OccupiedDestinationIsPreserved(t *testing.T) {
+	archive := copyExample(t, "basic-family")
+	path := filepath.Join(archive, "places", "place-occupied.glx")
+	// A valid archive fragment with no matching entity still occupies the path.
+	require.NoError(t, os.WriteFile(path, []byte("# keep this file\n{}\n"), 0o644))
+	before := snapshotTree(t, archive)
+	res := runGLX(t, archive, "add", "place", "--name", "Occupied")
+	assertExitWithStderr(t, res, "destination occupied")
+	assert.Empty(t, res.stdout)
+	assertTreeUnchanged(t, before, archive)
+}
+
+func TestAdd_ForceKeepsOriginalLayout(t *testing.T) {
+	archive := copyExample(t, "basic-family")
+	path := filepath.Join(archive, "places", "custom.glx")
+	require.NoError(t, os.WriteFile(path, []byte("places:\n  place-one:\n    name: One\n  place-two:\n    name: Two\n"), 0o600))
+	before := snapshotTree(t, archive)
+	res := runGLX(t, archive, "add", "place", "--id", "place-one", "--name", "Updated", "--force")
+	require.Equal(t, 0, res.exitCode, res.stderr)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "name: Updated")
+	assert.Contains(t, string(data), "name: Two")
+	diff := diffTrees(before, snapshotTree(t, archive))
+	assert.Equal(t, []string{"places/custom.glx"}, diff.changed)
+	assert.Empty(t, diff.created)
+	assert.Empty(t, diff.removed)
+	assertArchiveValid(t, archive)
+}
+
+func TestAdd_PlaceForcePreservesDatedValues(t *testing.T) {
+	archive := temporalParentArchive(t)
+	path := filepath.Join(archive, "places", "place-springfield.glx")
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	data = append(data, []byte("    properties:\n      population:\n        - {value: 100, date: '1815'}\n    latitude: 39.8\n    longitude: -89.6\n")...)
+	require.NoError(t, os.WriteFile(path, data, 0o600))
+	var original glxlib.GLXFile
+	require.NoError(t, yaml.Unmarshal(data, &original))
+	before := snapshotTree(t, archive)
+
+	res := runGLX(t, archive, "add", "place", "--id", "place-springfield", "--force", "--name", "Updated Springfield", "--note", "Seat moved")
+	require.Equal(t, 0, res.exitCode, res.stderr)
+	assert.Equal(t, "place-springfield\n", res.stdout)
+	data, err = os.ReadFile(path)
+	require.NoError(t, err)
+	var updated glxlib.GLXFile
+	require.NoError(t, yaml.Unmarshal(data, &updated))
+	previous, current := original.Places["place-springfield"], updated.Places["place-springfield"]
+	assert.Equal(t, "Updated Springfield", current.Name)
+	assert.Equal(t, previous.ParentHistory, current.ParentHistory)
+	assert.Equal(t, previous.Properties, current.Properties)
+	assert.Equal(t, previous.Type, current.Type)
+	assert.Equal(t, previous.Latitude, current.Latitude)
+	assert.Equal(t, previous.Longitude, current.Longitude)
+	assert.Equal(t, glxlib.NoteList{"Seat moved"}, current.Notes)
+	diff := diffTrees(before, snapshotTree(t, archive))
+	assert.Equal(t, []string{"places/place-springfield.glx"}, diff.changed)
+	assert.Empty(t, diff.created)
+	assert.Empty(t, diff.removed)
+	assertArchiveValid(t, archive)
+}
+
+func TestAdd_PlaceForceRefusesDatedParentReplacement(t *testing.T) {
+	archive := temporalParentArchive(t)
+	before := snapshotTree(t, archive)
+	args := []string{"add", "place", "--id", "place-springfield", "--force", "--name", "Updated Springfield", "--parent", "place-illinois"}
+	for _, extra := range [][]string{nil, {"--dry-run"}, {"--skip-validate"}} {
+		res := runGLX(t, archive, append(args, extra...)...)
+		assertExitWithStderr(t, res, "--parent cannot replace a dated parent history")
+		assert.Empty(t, res.stdout)
+		assertTreeUnchanged(t, before, archive)
+	}
 }

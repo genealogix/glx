@@ -137,8 +137,12 @@ var addPlaceCmd = &cobra.Command{
 	Short: "Create a place entity",
 	Long: `Create a Place entity in the archive.
 
---name is required (or --id). --parent must reference an existing place.
---type is validated against the place_types vocabulary.`,
+--name is required (or --id). --parent accepts a single existing place ID.
+--type is validated against the place_types vocabulary.
+
+With --id and --force, omitted fields retain their existing values, including
+properties and dated parent histories. --parent cannot replace a dated parent
+history; edit the place YAML to change those dates and parent references.`,
 	Example: `  # Top-level place (country)
   glx add place --name "Germany" --type country --archive ./archive
 

@@ -21,8 +21,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	glxlib "github.com/genealogix/glx/go-glx"
 )
@@ -1877,5 +1881,89 @@ func TestAdd_RelationshipRefusesRecordedLinks(t *testing.T) {
 	}
 	if !strings.Contains(errOut.String(), "person-hans to person-ann in rel-family") {
 		t.Errorf("expected a recorded-link warning on stderr, got %q", errOut.String())
+	}
+}
+
+func TestFinalizeAdd_RefusesOccupiedDestination(t *testing.T) {
+	for _, force := range []bool{false, true} {
+		t.Run(strconv.FormatBool(force), func(t *testing.T) {
+			dir := initArchiveDir(t)
+			streams, out, _ := TestIOStreams()
+			streams.Out = io.Discard
+			loaded, err := loadAddContext(streams, dir)
+			require.NoError(t, err)
+			partial := &glxlib.GLXFile{Places: map[string]*glxlib.Place{"place-new": {Name: "New"}}}
+			// An occupied destination is supplied directly to the writer; no
+			// concurrent process or timing-dependent reproduction is needed.
+			path := filepath.Join(dir, "places", "place-new.glx")
+			require.NoError(t, os.MkdirAll(filepath.Dir(path), dirPermissions))
+			require.NoError(t, os.WriteFile(path, []byte("original"), filePermissions))
+			err = finalizeAdd(streams, &addCommonOptions{ArchivePath: dir, OverrideID: "place-new", Force: force}, loaded, glxlib.EntityTypePlaces, "place-new", partial)
+			require.ErrorIs(t, err, ErrAddEntityExists)
+			data, err := os.ReadFile(path)
+			require.NoError(t, err)
+			assert.Equal(t, "original", string(data))
+			assert.Empty(t, out.String(), "a failed add must not echo an ID")
+		})
+	}
+}
+
+func TestFinalizeAdd_ForceRefusesChangedFile(t *testing.T) {
+	dir := initArchiveDir(t)
+	streams, _, _ := TestIOStreams()
+	require.NoError(t, addPlace(streams, &addPlaceOptions{ArchivePath: dir, OverrideID: "place-x", Name: "Original"}))
+	loaded, err := loadAddContext(streams, dir)
+	require.NoError(t, err)
+	path := filepath.Join(dir, "places", "place-x.glx")
+	changed := []byte("places:\n  place-x:\n    name: Changed\n")
+	require.NoError(t, os.WriteFile(path, changed, filePermissions))
+	partial := &glxlib.GLXFile{Places: map[string]*glxlib.Place{"place-x": {Name: "Replacement"}}}
+	err = finalizeAdd(streams, &addCommonOptions{ArchivePath: dir, OverrideID: "place-x", Force: true}, loaded, glxlib.EntityTypePlaces, "place-x", partial)
+	require.ErrorIs(t, err, ErrRenameFileChanged)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, changed, data)
+}
+
+func TestAdd_PlaceForcePreservesDatedValues(t *testing.T) {
+	dir := initArchiveDir(t)
+	streams, _, _ := TestIOStreams()
+	original := temporalParentArchive()
+	original.Places["place-wayne-in"].Properties = map[string]any{
+		"population": []any{map[string]any{"value": 100, "date": "1814"}},
+	}
+	require.NoError(t, writeMultiFileArchive(dir, original, false))
+	before := readBackArchive(t, dir).Places["place-wayne-in"]
+	err := addPlace(streams, &addPlaceOptions{
+		ArchivePath: dir, OverrideID: "place-wayne-in", Force: true, Notes: []string{"Updated description"},
+		Name: "Updated County",
+	})
+	require.NoError(t, err)
+	after := readBackArchive(t, dir).Places["place-wayne-in"]
+	assert.Equal(t, "Updated County", after.Name)
+	assert.Equal(t, before.ParentHistory, after.ParentHistory)
+	assert.Equal(t, before.Properties, after.Properties)
+	assert.Equal(t, before.Type, after.Type)
+	assert.Equal(t, before.EffectiveParentID(), after.EffectiveParentID())
+	assert.Equal(t, glxlib.NoteList{"Updated description"}, after.Notes)
+}
+
+func TestAdd_PlaceForceRefusesTemporalParentReplacement(t *testing.T) {
+	for _, dryRun := range []bool{false, true} {
+		t.Run(strconv.FormatBool(dryRun), func(t *testing.T) {
+			dir := initArchiveDir(t)
+			streams, _, _ := TestIOStreams()
+			require.NoError(t, writeMultiFileArchive(dir, temporalParentArchive(), false))
+			before, err := collectGLXFilesFromDir(dir)
+			require.NoError(t, err)
+			err = addPlace(streams, &addPlaceOptions{
+				ArchivePath: dir, OverrideID: "place-wayne-in", Force: true, DryRun: dryRun, SkipValidate: true,
+				Name: "Updated County", Parent: "place-indiana",
+			})
+			require.ErrorIs(t, err, ErrAddTemporalParentReplace)
+			after, err := collectGLXFilesFromDir(dir)
+			require.NoError(t, err)
+			assert.Equal(t, before, after)
+		})
 	}
 }

@@ -247,3 +247,61 @@ func TestEnsureGLXExtension_CaseInsensitive(t *testing.T) {
 	assert.Equal(t, "ARCHIVE.GLX", ensureGLXExtension("ARCHIVE.GLX"))
 	assert.Equal(t, "archive.glx", ensureGLXExtension("archive"))
 }
+
+// These are sequential checks of the publication contract, independent of
+// scheduling: the first publication wins and later attempts leave it intact.
+func TestAtomicCreateFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "entity.glx")
+	require.NoError(t, atomicCreateFile(path, []byte("first"), 0o600))
+	require.ErrorIs(t, atomicCreateFile(path, []byte("second"), filePermissions), os.ErrExist)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "first", string(data))
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	}
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	require.Len(t, entries, 1, "temporary files must be cleaned on success and refusal")
+}
+
+func TestAtomicCreateFile_RefusesOccupiedEntries(t *testing.T) {
+	for _, kind := range []string{"directory", "symlink", "dangling symlink"} {
+		t.Run(kind, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "entity.glx")
+			target := filepath.Join(dir, "target")
+			if kind == "directory" {
+				require.NoError(t, os.Mkdir(path, dirPermissions))
+			} else {
+				if kind == "symlink" {
+					require.NoError(t, os.WriteFile(target, []byte("original"), filePermissions))
+				}
+				if err := os.Symlink(target, path); err != nil {
+					t.Skipf("symlinks unavailable: %v", err)
+				}
+			}
+			require.Error(t, atomicCreateFile(path, []byte("replacement"), filePermissions))
+			if kind == "directory" {
+				assert.DirExists(t, path)
+			} else {
+				link, err := os.Readlink(path)
+				require.NoError(t, err)
+				assert.Equal(t, target, link)
+				data, err := os.ReadFile(target)
+				if kind == "symlink" {
+					require.NoError(t, err)
+					assert.Equal(t, "original", string(data))
+				} else {
+					require.ErrorIs(t, err, os.ErrNotExist)
+				}
+			}
+			temps, err := filepath.Glob(filepath.Join(dir, ".glx-tmp-*"))
+			require.NoError(t, err)
+			assert.Empty(t, temps)
+		})
+	}
+}
