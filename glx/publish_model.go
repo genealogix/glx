@@ -835,7 +835,7 @@ func placeFullNameAt(placeID string, date glxlib.DateString, archive *glxlib.GLX
 		return ""
 	}
 	var parts []string
-	for _, id := range archive.PlacePathAt(placeID, date) {
+	for _, id := range archive.PlaceLabelPathAt(placeID, date) {
 		name := id
 		if place := archive.Places[id]; place != nil && place.Name != "" {
 			name = place.Name

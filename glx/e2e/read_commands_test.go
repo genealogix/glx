@@ -157,7 +157,7 @@ func TestReadCommands_ArgumentCountIsEnforced(t *testing.T) {
 		{[]string{"timeline"}, "accepts 1 arg(s), received 0"},
 		{[]string{"vitals", "a", "b"}, "accepts 1 arg(s), received 2"},
 		{[]string{"proof"}, "accepts 1 arg(s), received 0"},
-		{[]string{"evidence", readPerson}, "accepts 2 arg(s), received 1"},
+		{[]string{"evidence"}, "accepts between 1 and 2 arg(s), received 0"},
 		{[]string{"path", readPerson}, "accepts 2 arg(s), received 1"},
 		{[]string{"search"}, "accepts 1 arg(s), received 0"},
 		{[]string{"query"}, "accepts 1 arg(s), received 0"},

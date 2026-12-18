@@ -33,6 +33,8 @@ func showVitals(archivePath, personQuery string, jsonOutput ...bool) error {
 	if err != nil {
 		return err
 	}
+	// A proven sex assertion fills a person record that lacks one (#1511).
+	archive = glxlib.WithConcludedPersonProperties(archive)
 	if explorationJSONEnabled(jsonOutput) {
 		return printExplorationJSON(buildVitalsJSON(archive, personQuery))
 	}
@@ -138,6 +140,7 @@ func collectVitals(personID string, person *glxlib.Person, archive *glxlib.GLXFi
 		burial = findEventByType(personID, "cremation", eventIDs, archive)
 	}
 	vitals = append(vitals, vitalRecord{"Burial", displayOrDash(burial)})
+	fillDerivedVitals(vitals, personID, archive)
 
 	return vitals
 }

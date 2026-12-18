@@ -94,7 +94,7 @@ func buildPlaceString(placeID string, date DateString, expCtx *ExportContext) st
 		return ""
 	}
 
-	path, cycle := expCtx.GLX.placePathProjection(placeID, date)
+	path, cycle := expCtx.GLX.placeLabelProjection(placeID, date)
 	if cycle {
 		expCtx.addExportWarning(EntityTypePlaces, placeID, "circular place reference detected")
 	}

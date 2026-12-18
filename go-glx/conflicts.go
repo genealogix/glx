@@ -201,9 +201,9 @@ func compareValues(left, right FactValue, def *PropertyDefinition, places map[st
 			if ad.Equal(bd) {
 				return VerdictAgree
 			}
-			if ad.Calendar() != bd.Calendar() || ad.CalendarName() != bd.CalendarName() {
+			if !sameCalendar(ad, bd) {
 				x, y = ad.ChronologyBounds(opts.approximationWidth()), bd.ChronologyBounds(opts.approximationWidth())
-				if x.Known && y.Known && !x.Uncertain && !y.Uncertain && x.Outer == y.Outer {
+				if calendarEquivalent(x, y) {
 					return VerdictAgree
 				}
 			}
@@ -222,6 +222,60 @@ func compareValues(left, right FactValue, def *PropertyDefinition, places map[st
 	}
 
 	return VerdictDefinite
+}
+
+// sameCalendar reports whether two dates are written in one calendar.
+func sameCalendar(a, b glxdate.Date) bool {
+	return a.Calendar() == b.Calendar() && a.CalendarName() == b.CalendarName()
+}
+
+// calendarEquivalent reports whether two chronology bounds (see
+// glxdate.Date.ChronologyBounds) describe exactly the same days, so that two
+// dates written in different calendars are one date: JULIAN 1645-10-12 and
+// 1645-10-22.
+func calendarEquivalent(x, y glxdate.Bounds) bool {
+	return x.Known && y.Known && !x.Uncertain && !y.Uncertain && x.Outer == y.Outer
+}
+
+// calendarEquivalentDates reports whether two date values written in different
+// calendars name the same day, month or year: JULIAN 1645-10-12 and 1645-10-22.
+// Equal strings, unparseable values and two values in one calendar are not
+// calendar equivalents (#1551).
+func calendarEquivalentDates(a, b string) bool {
+	ad, errA := glxdate.Parse(a)
+	bd, errB := glxdate.Parse(b)
+	if errA != nil || errB != nil || sameCalendar(ad, bd) {
+		return false
+	}
+
+	return calendarEquivalent(ad.ChronologyBounds(0), bd.ChronologyBounds(0))
+}
+
+// DateValueWithin reports whether the date value narrow lies wholly inside the
+// date value broad without being the same date: 1697-07-17 within
+// BEF 1697-07-18, or BET 1676-11-12 AND 1676-11-26 within 1676. Such a pair is
+// a refinement, not two rival answers (#1485, #1590). Dates in different
+// calendars are compared on one day axis. An unparseable value, a value with
+// no known period, or a reversed range is never within another.
+func DateValueWithin(narrow, broad string, opts ComparisonOptions) bool {
+	nd, errN := glxdate.Parse(narrow)
+	bd, errB := glxdate.Parse(broad)
+	if errN != nil || errB != nil || nd.Equal(bd) {
+		return false
+	}
+	width := opts.approximationWidth()
+	x, y := nd.ValueBounds(width), bd.ValueBounds(width)
+	if !sameCalendar(nd, bd) {
+		x, y = nd.ChronologyBounds(width), bd.ChronologyBounds(width)
+		if calendarEquivalent(x, y) {
+			return false
+		}
+	}
+	if !x.Known || !y.Known || x.Reversed || y.Reversed || x.Outer == y.Outer {
+		return false
+	}
+
+	return y.Outer.Contains(x.Outer)
 }
 
 func comparePlaceValues(left, right FactValue, def *PropertyDefinition, places map[string]*Place) Verdict {

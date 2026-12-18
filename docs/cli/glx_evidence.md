@@ -18,8 +18,22 @@ it lays out the conflicting answers so you can weigh them. For each value it
 shows the supporting reports (citation and source), counts them, and reports the
 best confidence. Time-varying properties show dated history, with undated claims
 in their own section. Best evidence is chosen only among claims whose periods
-could overlap. Disproven claims are excluded. Other properties highlight the
-best-supported value, or note when the leading values tie.
+could overlap. Other properties highlight the best-supported value, or note when
+the leading values tie.
+
+Disproven claims never count as support. They are listed in their own
+"Disproven" section, with their citations and notes, so the report shows what
+was looked at and set aside.
+
+A date that lies wholly inside another recorded value (1697-07-17 inside
+BEF 1697-07-18, or a fortnight inside its year) agrees with it: it is listed
+under the broader value as lying within it, not as a rival. Citations of the
+same source at the same locator are readings of one record and count as one
+report, shown as "1 report (3 readings)".
+
+Leave out the property, or give "participants", to see the participation and
+existence claims on an event or relationship: every participant assertion,
+grouped by person and role, with its citations.
 
 All comparisons use the same rules as analyze, proof and merge-persons: precision
 and place-hierarchy refinements agree; approximate date values use ±2 years by
@@ -38,7 +52,7 @@ Place, person, and event reference values resolve to the referenced entity's
 name.
 
 ```
-glx evidence <subject> <property> [flags]
+glx evidence <subject> [property] [flags]
 ```
 
 ### Examples
@@ -46,6 +60,9 @@ glx evidence <subject> <property> [flags]
 ```
   # All recorded values for a birthplace property, by ID
   glx evidence person-jane-webb born_at
+
+  # Who is asserted to have taken part in a baptism, and on what evidence
+  glx evidence event-baptism-1641 participants
 
   # The contested date of an event
   glx evidence event-death-1807 date

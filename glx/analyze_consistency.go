@@ -56,6 +56,7 @@ func consistencyChecks() []func(*glxlib.GLXFile) []AnalysisIssue {
 		checkParentYoungerThanChild,
 		checkEventAfterDeath,
 		checkVitalChronology,
+		checkAgeAtEvent,
 		checkImplausibleLifespan,
 		checkMarriageBeforeBirth,
 		checkDuplicateSiblingNames,

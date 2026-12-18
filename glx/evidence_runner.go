@@ -40,10 +40,25 @@ func showEvidence(io *IOStreams, archivePath, subjectQuery, property, format str
 	if err != nil {
 		return err
 	}
+	var hint string
+	if !evidenceFound(&report) && property != "" {
+		participation, err := glxlib.BuildEvidenceReport(archive, subject, "", comparisonOptions(options))
+		if err != nil {
+			return err
+		}
+		switch {
+		case isParticipationAlias(property):
+			// "participants" names the participation view unless an assertion
+			// really carries a property of that name (#1494).
+			report = participation
+		case evidenceFound(&participation):
+			hint = participationHint(subject.ID(), &participation)
+		}
+	}
 
 	switch format {
 	case "", "text":
-		printEvidenceText(io, &report)
+		printEvidenceText(io, &report, hint)
 
 		return nil
 	case "json":
@@ -51,6 +66,40 @@ func showEvidence(io *IOStreams, archivePath, subjectQuery, property, format str
 	default:
 		return fmt.Errorf("%w: %q", ErrEvidenceUnknownFormat, format)
 	}
+}
+
+// participationAliases name the participation-and-existence view, which is
+// the report for an empty property (#1494).
+var participationAliases = []string{participationAliasParticipant, "participants", "participation"}
+
+// participationAliasParticipant is the singular alias, which is also the
+// spelling most users try first.
+const participationAliasParticipant = "participant"
+
+// isParticipationAlias reports whether property names the participation view.
+func isParticipationAlias(property string) bool {
+	for _, alias := range participationAliases {
+		if strings.EqualFold(property, alias) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// evidenceFound reports whether a report holds any claim, disproven or not.
+func evidenceFound(r *EvidenceReport) bool {
+	return len(r.Groups) > 0 || len(r.Undated) > 0 || len(r.Disproven) > 0
+}
+
+// participationHint points from a property with no assertions to the
+// participant claims recorded on the same subject, so "No assertions found"
+// is not read as "nothing is known about this subject".
+func participationHint(subjectID string, participation *EvidenceReport) string {
+	claims := len(participation.Groups) + len(participation.Undated) + len(participation.Disproven)
+
+	return fmt.Sprintf("The subject has %d participation or existence %s; see them with: glx evidence %s participants",
+		claims, pluralize(claims, "claim", "claims"), subjectID)
 }
 
 // findEvidenceSubject resolves the subject argument of `glx evidence` to any
@@ -115,22 +164,30 @@ func findEvidenceSubject(archive *glxlib.GLXFile, query string) (glxlib.EntityRe
 	)
 }
 
-// printEvidenceText renders the human-readable report.
-func printEvidenceText(io *IOStreams, r *EvidenceReport) {
+// printEvidenceText renders the human-readable report. hint, when not empty,
+// follows a report that found nothing (see participationHint).
+func printEvidenceText(io *IOStreams, r *EvidenceReport, hint string) {
 	property := r.Property
 	if property == "" {
 		property = "participation and existence"
 	}
 	if len(r.Groups) == 0 && len(r.Undated) == 0 {
+		if len(r.Disproven) > 0 {
+			io.Printf("No supported value for %s of %s (%s).\n", property, r.SubjectName, r.Subject)
+			printDisprovenEvidence(io, r)
+
+			return
+		}
 		io.Printf("No assertions found for %s of %s (%s).\n", property, r.SubjectName, r.Subject)
+		if hint != "" {
+			io.Println(hint)
+		}
 
 		return
 	}
 
 	io.Printf("Evidence for %s of %s (%s):\n", property, r.SubjectName, r.Subject)
-	io.Printf("%d %s across %d %s\n\n",
-		r.TotalReports, pluralize(r.TotalReports, "report", "reports"),
-		len(r.Groups)+len(r.Undated), pluralize(len(r.Groups)+len(r.Undated), "value", "values"))
+	io.Printf("%d %s across %s\n\n", r.TotalReports, pluralize(r.TotalReports, "report", "reports"), evidenceClaimCount(r))
 
 	if r.Temporal {
 		io.Println("Dated history:")
@@ -148,11 +205,56 @@ func printEvidenceText(io *IOStreams, r *EvidenceReport) {
 		}
 		io.Printf("  %s conflict: %s / %s\n", c.Verdict, c.Values[0].Value, c.Values[1].Value)
 	}
-	if r.Temporal || r.Property == "" {
-		return
+	if !r.Temporal && r.Property != "" {
+		printBestEvidence(io, r)
+	}
+	if len(r.Disproven) > 0 {
+		io.Println("")
+		printDisprovenEvidence(io, r)
+	}
+}
+
+// evidenceClaimCount states how many claims the report holds. A participation
+// report counts participants, since several participants are not rival
+// answers; a property report counts values (#1494).
+func evidenceClaimCount(r *EvidenceReport) string {
+	groups := append(append([]EvidenceGroup(nil), r.Groups...), r.Undated...)
+	if r.Property != "" {
+		return fmt.Sprintf("%d %s", len(groups), pluralize(len(groups), "value", "values"))
+	}
+	people := make(map[string]bool)
+	existence := 0
+	for i := range groups {
+		if groups[i].ParticipantPerson != "" {
+			people[groups[i].ParticipantPerson] = true
+		} else {
+			existence++
+		}
+	}
+	participants := len(people)
+	var parts []string
+	if participants > 0 || existence == 0 {
+		parts = append(parts, fmt.Sprintf("%d %s", participants, pluralize(participants, "participant", "participants")))
+	}
+	if existence > 0 {
+		parts = append(parts, fmt.Sprintf("%d existence %s", existence, pluralize(existence, "claim", "claims")))
 	}
 
-	printBestEvidence(io, r)
+	return strings.Join(parts, " and ")
+}
+
+// printDisprovenEvidence lists the disproven claims: each value with its
+// citations and the notes saying why it was set aside (#1502).
+func printDisprovenEvidence(io *IOStreams, r *EvidenceReport) {
+	io.Printf("Disproven (%d):\n", len(r.Disproven))
+	for i := range r.Disproven {
+		g := &r.Disproven[i]
+		io.Printf("  %s — %s\n", g.Value, evidenceReportCount(g))
+		printEvidenceItems(io, g.Items)
+		for _, note := range g.Notes {
+			io.Printf("    Note: %s\n", note)
+		}
+	}
 }
 
 func evidenceDisputeLabel(report *EvidenceReport, conflict EvidenceConflict) string {
@@ -175,7 +277,20 @@ func evidenceDisputeLabel(report *EvidenceReport, conflict EvidenceConflict) str
 // printBestEvidence prints the closing best-evidence line (or a tie notice).
 // bestEvidence guarantees the winner is Groups[0] (or "" for a tie), so there
 // is no need to search for the matching group.
+//
+// When every other value lies within the leading one, there is nothing to
+// choose between: the values agree, and the line says so instead (#1485,
+// #1590).
 func printBestEvidence(io *IOStreams, r *EvidenceReport) {
+	if refinedOnly(r.Groups) {
+		for i := range r.Groups {
+			if g := &r.Groups[i]; g.Within != "" {
+				io.Printf("  No rival values: %s lies within %s\n", g.Value, g.Within)
+			}
+		}
+
+		return
+	}
 	if r.BestEvidence == "" {
 		io.Println("  Best evidence: inconclusive — leading values tie on report count and confidence")
 
@@ -215,19 +330,54 @@ func printEvidenceGroups(io *IOStreams, groups []EvidenceGroup) {
 		if g.Date != "" {
 			io.Printf("  %s\n", g.Date)
 		}
-		io.Printf("  %s — %d %s, best confidence: %s\n", g.Value, g.Reports, pluralize(g.Reports, "report", "reports"), displayOrDash(g.BestConfidence))
-		for _, item := range g.Items {
-			reference := item.CitationID
-			if reference == "" {
-				reference = item.MediaID
-			}
-			io.Printf("    %-32s %-30s %s\n", displayOrDash(reference), item.Source, displayOrDash(item.Confidence))
+		io.Printf("  %s — %s, best confidence: %s\n", g.Value, evidenceReportCount(g), displayOrDash(g.BestConfidence))
+		printEvidenceItems(io, g.Items)
+		if g.Within != "" {
+			io.Printf("    lies within %s\n", g.Within)
 		}
 		if g.BestEvidence != "" {
 			io.Printf("    Best evidence among overlapping claims: %s\n", g.BestEvidence)
 		}
 		io.Println("")
 	}
+}
+
+// printEvidenceItems lists a group's reports, one line per citation, media
+// object or source.
+func printEvidenceItems(io *IOStreams, items []EvidenceItem) {
+	for _, item := range items {
+		reference := item.CitationID
+		if reference == "" {
+			reference = item.MediaID
+		}
+		io.Printf("    %-32s %-30s %s\n", displayOrDash(reference), item.Source, displayOrDash(item.Confidence))
+	}
+}
+
+// evidenceReportCount states a group's report count, with the number of
+// readings when several citations are readings of one record (#1549).
+func evidenceReportCount(g *EvidenceGroup) string {
+	count := fmt.Sprintf("%d %s", g.Reports, pluralize(g.Reports, "report", "reports"))
+	if g.Readings > 0 {
+		count += fmt.Sprintf(" (%d readings)", g.Readings)
+	}
+
+	return count
+}
+
+// refinedOnly reports whether the groups hold one broader value and only
+// refinements of it.
+func refinedOnly(groups []EvidenceGroup) bool {
+	roots, refinements := 0, 0
+	for i := range groups {
+		if groups[i].Within == "" {
+			roots++
+		} else {
+			refinements++
+		}
+	}
+
+	return roots == 1 && refinements > 0
 }
 
 type (
