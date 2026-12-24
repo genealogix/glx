@@ -23,10 +23,10 @@ test('reviewed MCP module and upstream notice pass the guard', () => {
 })
 
 for (const [name, changed] of [
-  ['SDK upgrade', { goMod: files.goMod.replace(`${modulePath} v1.9.0`, `${modulePath} v1.10.0`) }],
-  ['removed requirement', { goMod: files.goMod.replace(`${modulePath} v1.9.0`, '') }],
+  ['SDK upgrade', { goMod: files.goMod.replace(`${modulePath} v1.9.1`, `${modulePath} v1.10.0`) }],
+  ['removed requirement', { goMod: files.goMod.replace(`${modulePath} v1.9.1`, '') }],
   ['replacement', { goMod: `${files.goMod}\nreplace ${modulePath} => ./unreviewed-sdk\n` }],
-  ['changed checksum', { goSum: files.goSum.replace('h1:XVjBrIMg82x7ff2bqwSPgRThLp4TC1lGTX74Ofaie1g=', 'h1:unreviewed') }],
+  ['changed checksum', { goSum: files.goSum.replace('h1:rNIV7/c0NLIZpknHmxmdQsl8APoJOUpH/L+vf0NChvI=', 'h1:unreviewed') }],
   ['another SDK version', { goSum: `${files.goSum}${modulePath} v1.10.0 h1:unreviewed\n` }],
   ['second module requirement', { otherManifests: [{ name: 'ci-tools/go.mod', contents: `require ${modulePath} v1.10.0` }] }],
   ['second module checksum', { otherManifests: [{ name: 'future/go.sum', contents: `${modulePath} v1.10.0 h1:unreviewed` }] }],
@@ -36,7 +36,7 @@ for (const [name, changed] of [
   ['case-variant SDK requirement', { goMod: `${files.goMod}\nrequire github.com/ModelContextProtocol/go-sdk v1.10.0\n` }],
   ['case-variant secondary module', { otherManifests: [{ name: 'other/go.mod', contents: 'require github.com/ModelContextProtocol/go-sdk v1.10.0' }] }],
   ['duplicate notice', { notice: files.notice + files.notice }],
-  ['orphaned notice end', { notice: `END UPSTREAM LICENSE: ${modulePath} v1.9.0\n${files.notice}` }],
+  ['orphaned notice end', { notice: `END UPSTREAM LICENSE: ${modulePath} v1.9.1\n${files.notice}` }],
   ['removed notice', { notice: '' }],
   ['changed license text', { notice: files.notice.replace('Documentation contributions (excluding specifications)', 'Documentation contributions') }],
 ]) {
@@ -51,7 +51,7 @@ test('workflow runs the guard before its package-scoped exception', () => {
   const guard = workflow.indexOf('run: node scripts/check-mcp-license-exception.mjs')
   const action = workflow.indexOf('uses: actions/dependency-review-action@')
   assert.ok(guard >= 0 && action > guard)
-  assert.match(workflow, /allow-dependencies-licenses: pkg:golang\/github\.com\/modelcontextprotocol\/go-sdk@1\.9\.0/)
+  assert.match(workflow, /allow-dependencies-licenses: pkg:golang\/github\.com\/modelcontextprotocol\/go-sdk@1\.9\.1/)
   assert.match(workflow, /vulnerability-check: true/)
   assert.match(workflow, /license-check: true/)
 })
