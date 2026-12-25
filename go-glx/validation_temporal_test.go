@@ -394,7 +394,7 @@ func TestValidateDeathBeforeBirth(t *testing.T) {
 		},
 	}
 	result := &ValidationResult{}
-	glx.validateDeathBeforeBirth(result)
+	glx.validateDeathBeforeBirth(result, NewPersonEventIndex(glx))
 
 	if len(result.Warnings) != 1 {
 		t.Fatalf("Expected 1 warning, got %d", len(result.Warnings))
@@ -421,7 +421,7 @@ func TestValidateDeathBeforeBirth_NoWarningWhenValid(t *testing.T) {
 		},
 	}
 	result := &ValidationResult{}
-	glx.validateDeathBeforeBirth(result)
+	glx.validateDeathBeforeBirth(result, NewPersonEventIndex(glx))
 
 	if len(result.Warnings) != 0 {
 		t.Errorf("Expected 0 warnings, got %d", len(result.Warnings))
@@ -435,7 +435,7 @@ func TestValidateDeathBeforeBirth_NilPerson(t *testing.T) {
 		},
 	}
 	result := &ValidationResult{}
-	glx.validateDeathBeforeBirth(result)
+	glx.validateDeathBeforeBirth(result, NewPersonEventIndex(glx))
 
 	if len(result.Warnings) != 0 {
 		t.Errorf("Expected 0 warnings for nil person, got %d", len(result.Warnings))
@@ -469,7 +469,7 @@ func TestValidateParentChildAges(t *testing.T) {
 		},
 	}
 	result := &ValidationResult{}
-	glx.validateParentChildAges(result)
+	glx.validateParentChildAges(result, NewPersonEventIndex(glx))
 
 	if len(result.Warnings) != 1 {
 		t.Fatalf("Expected 1 warning, got %d", len(result.Warnings))
@@ -489,7 +489,7 @@ func TestValidateParentChildAges_NilRelationship(t *testing.T) {
 		},
 	}
 	result := &ValidationResult{}
-	glx.validateParentChildAges(result)
+	glx.validateParentChildAges(result, NewPersonEventIndex(glx))
 
 	if len(result.Warnings) != 0 {
 		t.Errorf("Expected 0 warnings for nil relationship, got %d", len(result.Warnings))
@@ -516,7 +516,7 @@ func TestValidateMarriageBeforeBirth(t *testing.T) {
 		},
 	}
 	result := &ValidationResult{}
-	glx.validateMarriageBeforeBirth(result)
+	glx.validateMarriageBeforeBirth(result, NewPersonEventIndex(glx))
 
 	if len(result.Warnings) != 1 {
 		t.Fatalf("Expected 1 warning, got %d", len(result.Warnings))
@@ -533,7 +533,7 @@ func TestValidateMarriageBeforeBirth_NilEvent(t *testing.T) {
 		},
 	}
 	result := &ValidationResult{}
-	glx.validateMarriageBeforeBirth(result)
+	glx.validateMarriageBeforeBirth(result, NewPersonEventIndex(glx))
 
 	if len(result.Warnings) != 0 {
 		t.Errorf("Expected 0 warnings for nil event, got %d", len(result.Warnings))
