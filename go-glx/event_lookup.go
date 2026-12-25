@@ -38,6 +38,7 @@ func FindPersonEvent(archive *GLXFile, personID, eventType string) (string, *Eve
 		for _, p := range event.Participants {
 			if p.Person == personID && isPersonEventRole(event.Type, p.Role) {
 				bestID, best = id, event
+
 				break
 			}
 		}
