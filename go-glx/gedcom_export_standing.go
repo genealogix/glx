@@ -18,6 +18,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // GEDCOM has no assertion status, so a source, participant or parent the
@@ -40,7 +42,8 @@ func assertionStandingLabel(a *Assertion) string {
 	if status == "" {
 		return "Confidence: " + confidence
 	}
-	label := strings.ToUpper(status[:1]) + status[1:]
+	first, size := utf8.DecodeRuneInString(status)
+	label := string(unicode.ToUpper(first)) + status[size:]
 	if confidence != "" {
 		label += " (confidence: " + confidence + ")"
 	}
@@ -130,23 +133,13 @@ func eventParticipationNotes(eventID string, expCtx *ExportContext) []*GEDCOMRec
 // PEDI, STAT and NOTE but no SOUR in both GEDCOM 5.5.1 (CHILD_TO_FAMILY_LINK)
 // and 7.0, so the citations are named in the text.
 func parentageStandingRecords(childID string, family *ExportFamily, relIDs []string, expCtx *ExportContext) []*GEDCOMRecord {
-	var notes []*GEDCOMRecord
+	notes := make([]*GEDCOMRecord, 0, len(relIDs))
 	disputed := false
 	for _, relID := range relIDs {
-		parentIDs, childIDs := extractParentChildIDs(expCtx.GLX.Relationships[relID])
-		if !slices.Contains(childIDs, childID) {
-			continue
-		}
 		// Weigh each parent alone: proof of one says nothing about the other.
 		var unsettled []*Assertion
 		openParents := make(map[*Assertion][]string)
-		for _, parentID := range parentIDs {
-			if parentID != family.HusbandID && parentID != family.WifeID {
-				continue
-			}
-			if expCtx.standings.Link(relID, parentID, childID) == RelationshipStandingDisproven {
-				continue
-			}
+		for _, parentID := range parentsLinkedInFamily(relID, childID, family, expCtx) {
 			for _, a := range unsettledAssertions(expCtx.standings.LinkAssertions(relID, parentID, childID)) {
 				if len(openParents[a]) == 0 {
 					unsettled = append(unsettled, a)
@@ -173,6 +166,30 @@ func parentageStandingRecords(childID string, family *ExportFamily, relIDs []str
 	}
 
 	return append([]*GEDCOMRecord{{Tag: GedcomTagStat, Value: status}}, notes...)
+}
+
+// parentsLinkedInFamily returns the parents through whom a relationship places
+// the child in the family, or nil when it places the child elsewhere: a couple
+// who share only one parent with this family are the child's other FAMC. A FAM
+// holds two parents, so two matches are enough.
+func parentsLinkedInFamily(relID, childID string, family *ExportFamily, expCtx *ExportContext) []string {
+	parentIDs, _ := extractParentChildIDs(expCtx.GLX.Relationships[relID])
+	linked := 0
+	var inFamily []string
+	for _, parentID := range parentIDs {
+		if expCtx.standings.Link(relID, parentID, childID) == RelationshipStandingDisproven {
+			continue
+		}
+		linked++
+		if parentID == family.HusbandID || parentID == family.WifeID {
+			inFamily = append(inFamily, parentID)
+		}
+	}
+	if len(inFamily) < min(linked, 2) {
+		return nil
+	}
+
+	return inFamily
 }
 
 // assertionCitedTitles names an assertion's sources and citations as

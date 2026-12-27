@@ -97,3 +97,29 @@ func TestParentageStandingRecords_EachParentOnItsOwn(t *testing.T) {
 	assert.NotContains(t, export(map[string]*Assertion{"a-1": about("p-c", "proven"), "a-2": about("p-m", "speculative")}),
 		"child of", "proof of the child's place settles both links")
 }
+
+// A child of two couples who share a parent has two FAMC links, and a dispute
+// about one couple must not mark the other.
+func TestParentageStandingRecords_CouplesSharingAParent(t *testing.T) {
+	named := func(name string) *Person { return &Person{Properties: map[string]any{"name": name}} }
+	couple := func(father string) *Relationship {
+		return &Relationship{Type: "parent_child", Participants: []Participant{
+			{Person: father, Role: "parent"}, {Person: "p-m", Role: "parent"}, {Person: "p-c", Role: "child"},
+		}}
+	}
+	data, _, err := ExportGEDCOM(&GLXFile{
+		Persons:       map[string]*Person{"p-c": named("Child"), "p-f1": named("Father One"), "p-f2": named("Father Two"), "p-m": named("Mother")},
+		Relationships: map[string]*Relationship{"rel-1": couple("p-f1"), "rel-2": couple("p-f2")},
+		Assertions: map[string]*Assertion{
+			"a-1": {Subject: EntityRef{Relationship: "rel-1"}, Status: "proven"},
+			"a-2": {Subject: EntityRef{Relationship: "rel-2"}, Status: "disputed"},
+		},
+	}, GEDCOM551, nil)
+	require.NoError(t, err)
+
+	assert.Contains(t, string(data), "1 FAMC @F1@\n1 FAMC @F2@\n2 STAT challenged\n2 NOTE Disputed: child of Father Two and Mother\n")
+}
+
+func TestAssertionStandingLabel(t *testing.T) {
+	assert.Equal(t, "Ébauche (confidence: low)", assertionStandingLabel(&Assertion{Status: "ébauche", Confidence: "low"}))
+}
