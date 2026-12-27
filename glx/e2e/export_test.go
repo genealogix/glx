@@ -297,3 +297,65 @@ func TestExport_Errors(t *testing.T) {
 	}
 	assert.Empty(t, names, "a failed export must not leave output behind: %s", strings.Join(names, ", "))
 }
+
+// TestExport_UnsettledClaimsSaySo guards #1501 and #1576: GEDCOM has no
+// assertion status, so rejected sources, inferred participants and speculative
+// parents carry a NOTE instead of reading as fact.
+func TestExport_UnsettledClaimsSaySo(t *testing.T) {
+	archive := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		res := runGLX(t, archive, args...)
+		require.Zero(t, res.exitCode, res.stderr)
+	}
+	run("init", "--no-git")
+	run("add", "person", "--id", "p-f", "--given", "Hans", "--surname", "Pusch", "--sex", "male")
+	run("add", "person", "--id", "p-m", "--given", "Catharina", "--surname", "Roth", "--sex", "female")
+	run("add", "person", "--id", "p-c", "--given", "Anna", "--surname", "Pusch", "--sex", "female")
+	run("add", "source", "--id", "s-reg", "--title", "Parish register")
+	run("add", "source", "--id", "s-trans", "--title", "Transcription")
+	run("add", "citation", "--id", "c-reg", "--source", "s-reg", "--locator", "p. 30")
+	run("add", "citation", "--id", "c-trans", "--source", "s-trans", "--locator", "row 12")
+	run("add", "event", "--id", "ev-b", "--type", "birth", "--date", "1700-03-04", "--principal", "p-c")
+	run("add", "assertion", "--id", "a-1", "--subject-event", "ev-b", "--property", "date", "--value", "1700-03-04", "--status", "proven", "--citation", "c-reg")
+	run("add", "assertion", "--id", "a-2", "--subject-event", "ev-b", "--property", "date", "--value", "1700-02-14",
+		"--confidence", "low", "--status", "disproven", "--citation", "c-trans", "--note", "Wrong: a Wednesday")
+	run("add", "event", "--id", "ev-bur", "--type", "burial", "--date", "1701", "--principal", "p-c")
+	run("add", "assertion", "--id", "a-3", "--subject-event", "ev-bur", "--participant", "p-c:principal",
+		"--confidence", "medium", "--status", "probable", "--citation", "c-reg", "--note", "Entry names only the father")
+	run("add", "relationship", "--id", "rel-pc", "--type", "parent_child", "--parent", "p-f", "--parent", "p-m", "--child", "p-c")
+	link := func(status string) {
+		run("add", "assertion", "--id", "a-4", "--force", "--subject-relationship", "rel-pc", "--participant", "p-c:child",
+			"--confidence", "medium", "--status", status, "--citation", "c-reg", "--note", "Two men of that name")
+	}
+
+	for format, challenged := range map[string]string{"551": "2 STAT challenged", "70": "2 STAT CHALLENGED"} {
+		t.Run(format, func(t *testing.T) {
+			export := func() string {
+				t.Helper()
+				out := filepath.Join(t.TempDir(), "out.ged")
+				run("export", "-o", out, "--format", format)
+				data, err := os.ReadFile(out)
+				require.NoError(t, err)
+
+				return string(data)
+			}
+
+			link("speculative")
+			out := export()
+			assert.Contains(t, out, "2 SOUR @S1@\n3 PAGE p. 30\n2 SOUR @S2@\n3 PAGE row 12\n"+
+				"3 NOTE Disproven (confidence: low): gives date 1700-02-14. Wrong: a Wednesday\n")
+			assert.Contains(t, out, "2 NOTE Probable (confidence: medium): Anna Pusch in this event as principal. Entry names only the father\n")
+			assert.Contains(t, out, "1 FAMC @F1@\n2 NOTE Speculative (confidence: medium): child of Hans Pusch and Catharina Roth. Two men of that name\n"+
+				"3 CONT Cited: Parish register, p. 30\n")
+			assert.NotContains(t, out, "2 STAT")
+
+			link("disputed")
+			assert.Contains(t, export(), "1 FAMC @F1@\n"+challenged+"\n2 NOTE Disputed")
+
+			link("proven")
+			out = export()
+			assert.Contains(t, out, "1 FAMC @F1@\n0 ", "a proven link carries no note")
+		})
+	}
+}

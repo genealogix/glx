@@ -131,11 +131,14 @@ func exportAssertionSourceRefs(assertions []*Assertion, expCtx *ExportContext, r
 }
 
 // assertionSourceRefs builds the SOUR subrecords carried by a set of assertions,
-// from their direct sources first and then their citations.
+// from their direct sources first and then their citations. A source whose
+// assertion is disproven or hypothetical carries a NOTE saying so, because a
+// bare SOUR reads as support for the exported value.
 func assertionSourceRefs(assertions []*Assertion, expCtx *ExportContext) []*GEDCOMRecord {
 	var records []*GEDCOMRecord
 
 	for _, assertion := range assertions {
+		first := len(records)
 		// Direct sources
 		for _, sourceID := range assertion.Sources {
 			if sourceXRef := expCtx.SourceXRefMap[sourceID]; sourceXRef != "" {
@@ -155,6 +158,12 @@ func assertionSourceRefs(assertions []*Assertion, expCtx *ExportContext) []*GEDC
 
 			if sourceXRef := expCtx.SourceXRefMap[citation.SourceID]; sourceXRef != "" {
 				records = append(records, exportCitationAsSOUR(citationID, citation, sourceXRef, expCtx))
+			}
+		}
+
+		if note := rivalClaimNote(assertion); note != nil {
+			for _, record := range records[first:] {
+				record.SubRecords = append(record.SubRecords, note)
 			}
 		}
 	}
@@ -278,6 +287,7 @@ func exportPerson(personID string, person *Person, expCtx *ExportContext) *GEDCO
 					{Tag: GedcomTagPedi, Value: famcRef.Pedigree},
 				}
 			}
+			famcRecord.SubRecords = append(famcRecord.SubRecords, famcRef.Standing...)
 			record.SubRecords = append(record.SubRecords, famcRecord)
 		}
 	}
@@ -973,6 +983,7 @@ func appendUniqueSourceRefs(record *GEDCOMRecord, refs []*GEDCOMRecord) {
 func exportEventEvidenceRefs(eventID string, event *Event, expCtx *ExportContext, record *GEDCOMRecord) {
 	refs := eventSourceRefs(event, expCtx)
 	refs = append(refs, eventAssertionSourceRefs(eventID, expCtx)...)
+	record.SubRecords = append(record.SubRecords, eventParticipationNotes(eventID, expCtx)...)
 	appendUniqueSourceRefs(record, refs)
 }
 
