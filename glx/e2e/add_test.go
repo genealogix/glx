@@ -327,3 +327,30 @@ func TestAdd_SourcePublicationKindsRespectArchiveVocabulary(t *testing.T) {
 	}
 	assertTreeUnchanged(t, before, archive)
 }
+
+// TestAddEvent_RepeatedPrincipal guards #1634: each --principal adds a
+// participant, where only the last one used to be written.
+func TestAddEvent_RepeatedPrincipal(t *testing.T) {
+	archive := t.TempDir()
+	require.Zero(t, runGLX(t, archive, "init", "--no-git").exitCode)
+	for _, id := range []string{"p-a", "p-b"} {
+		require.Zero(t, runGLX(t, archive, "add", "person", "--id", id, "--given", id).exitCode)
+	}
+
+	res := runGLX(t, archive, "add", "event", "--type", "marriage", "--date", "1572-11-10",
+		"--principal", "p-a", "--principal", "", "--principal", "p-b", "--participant", "p-a:principal")
+
+	require.Zero(t, res.exitCode, res.stderr)
+	id := strings.TrimSpace(res.stdout)
+	assert.Equal(t, "event-marriage-p-a", id, "the ID is derived from the first principal")
+	data, err := os.ReadFile(filepath.Join(archive, "events", id+".glx"))
+	require.NoError(t, err)
+	assert.Equal(t, 2, strings.Count(string(data), "person: "), string(data))
+	assert.Contains(t, string(data), "- person: p-a\n        role: principal\n      - person: p-b\n        role: principal")
+	assertArchiveValid(t, archive)
+
+	missing := runGLX(t, archive, "add", "event", "--type", "marriage", "--principal", "p-a", "--principal", "p-none")
+	assertExitWithStderr(t, missing, "p-none")
+	none := runGLX(t, archive, "add", "event", "--type", "marriage", "--principal", "")
+	assert.NotZero(t, none.exitCode)
+}

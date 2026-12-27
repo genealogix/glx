@@ -570,7 +570,7 @@ func TestAddEvent_PropertyFlags(t *testing.T) {
 		ArchivePath: dir,
 		Type:        "death",
 		Date:        "1826",
-		Principal:   "person-lewis-little",
+		Principals:  []string{"person-lewis-little"},
 		Properties:  []string{"event_subtype=intestate", "description=Died at home, aged 60=ish"},
 	})
 	if err != nil {
