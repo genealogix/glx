@@ -257,3 +257,24 @@ func TestPossibleDuplicateLinks(t *testing.T) {
 	require.NoError(t, AddPossibleDuplicateLinks(nil, nil))
 	require.ErrorIs(t, AddPossibleDuplicateLinks(nil, links), ErrNilArchive)
 }
+
+func TestPossibleDuplicateLinks_BaptismAndBurialPlaces(t *testing.T) {
+	archive := func(person, place string) *GLXFile {
+		return &GLXFile{
+			Persons: map[string]*Person{person: mergeTestPerson("Hal Brook")},
+			Places:  map[string]*Place{"place-" + person: {Name: place}},
+			Events: map[string]*Event{
+				"event-1-" + person: mergeTestEvent(EventTypeBaptism, "1850", "place-"+person, person),
+				"event-2-" + person: mergeTestEvent(EventTypeBurial, "1901", "place-"+person, person),
+			},
+		}
+	}
+
+	links, err := FindPossibleDuplicateLinks(archive("person-1", "Hull"), archive("person-2", "Boston"))
+	require.NoError(t, err)
+	assert.Empty(t, links, "the places disagree")
+
+	links, err = FindPossibleDuplicateLinks(archive("person-1", "Hull"), archive("person-2", "Hull, Yorkshire"))
+	require.NoError(t, err)
+	assert.Len(t, links, 1)
+}

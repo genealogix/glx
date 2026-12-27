@@ -297,13 +297,17 @@ func FindPossibleDuplicateLinks(dest, other *GLXFile) ([]PossibleDuplicateLink, 
 	if err != nil {
 		return nil, err
 	}
+	if len(found.Pairs) == 0 {
+		return nil, nil
+	}
+	destPlaces, otherPlaces := newVitalPlaceNames(dest), newVitalPlaceNames(other)
 	ids := newMergeIDAllocator(dest, other)
 	links := make([]PossibleDuplicateLink, 0, len(found.Pairs))
 	for _, pair := range found.Pairs {
 		if dest.Persons[pair.PersonB] != nil {
 			continue // the merge keeps dest's person under this ID
 		}
-		score, evidence, yearAgrees := possibleDuplicateEvidence(dest, other, pair)
+		score, evidence, yearAgrees := possibleDuplicateEvidence(destPlaces, otherPlaces, pair)
 		if score < possibleDuplicateScore || !yearAgrees {
 			continue
 		}
@@ -321,7 +325,7 @@ func FindPossibleDuplicateLinks(dest, other *GLXFile) ([]PossibleDuplicateLink, 
 
 // possibleDuplicateEvidence scores a pair on names, dates and places alone,
 // and describes what agrees.
-func possibleDuplicateEvidence(dest, other *GLXFile, pair DuplicatePair) (score float64, evidence string, yearAgrees bool) {
+func possibleDuplicateEvidence(dest, other *vitalPlaceNames, pair DuplicatePair) (score float64, evidence string, yearAgrees bool) {
 	var sum, weight float64
 	var agreeing []string
 	for _, signal := range pair.Signals {
@@ -329,9 +333,9 @@ func possibleDuplicateEvidence(dest, other *GLXFile, pair DuplicatePair) (score 
 		case signalSharedRelationships, signalSharedEvents:
 			continue
 		case signalBirthPlace:
-			comparePlaceNames(&signal, eventPlaceName(dest, pair.PersonA, EventTypeBirth), eventPlaceName(other, pair.PersonB, EventTypeBirth))
+			comparePlaceNames(&signal, dest.birth(pair.PersonA), other.birth(pair.PersonB))
 		case signalDeathPlace:
-			comparePlaceNames(&signal, eventPlaceName(dest, pair.PersonA, EventTypeDeath), eventPlaceName(other, pair.PersonB, EventTypeDeath))
+			comparePlaceNames(&signal, dest.death(pair.PersonA), other.death(pair.PersonB))
 		}
 		if !signal.HasData {
 			continue
@@ -360,14 +364,33 @@ func comparePlaceNames(signal *DuplicateSignal, a, b string) {
 	}
 }
 
-// eventPlaceName returns the name of the place of a person's event, without
-// the jurisdictions some archives write after a comma.
-func eventPlaceName(archive *GLXFile, personID, eventType string) string {
-	_, event := FindPersonEvent(archive, personID, eventType)
-	if event == nil || archive.Places[event.PlaceID] == nil {
+// vitalPlaceNames looks up where people were born and died. It reads the events
+// the duplicate score uses, so a baptism stands in for a birth that is not
+// recorded and a burial for a death.
+type vitalPlaceNames struct {
+	places map[string]*Place
+	events *duplicateIndex
+}
+
+func newVitalPlaceNames(archive *GLXFile) *vitalPlaceNames {
+	return &vitalPlaceNames{places: archive.Places, events: buildDuplicateIndex(archive)}
+}
+
+func (names *vitalPlaceNames) birth(personID string) string {
+	return names.of(names.events.personBirthEvent[personID])
+}
+
+func (names *vitalPlaceNames) death(personID string) string {
+	return names.of(names.events.personDeathEvent[personID])
+}
+
+// of returns the name of an event's place, without the jurisdictions some
+// archives write after a comma.
+func (names *vitalPlaceNames) of(event *Event) string {
+	if event == nil || names.places[event.PlaceID] == nil {
 		return ""
 	}
-	name, _, _ := strings.Cut(archive.Places[event.PlaceID].Name, ",")
+	name, _, _ := strings.Cut(names.places[event.PlaceID].Name, ",")
 
 	return strings.TrimSpace(name)
 }
