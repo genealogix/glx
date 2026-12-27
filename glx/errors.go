@@ -190,3 +190,7 @@ var (
 
 // ErrAmbiguousMediaFilesDirs marks multiple conventional binary directories.
 var ErrAmbiguousMediaFilesDirs = errors.New("ambiguous media/files directory spellings")
+
+// ErrMergeIDCollision refuses a merge that would attach new source entities to
+// a destination entity that only shares its ID with the one they refer to.
+var ErrMergeIDCollision = errors.New("merge refused: the archives use the same IDs for different entities")

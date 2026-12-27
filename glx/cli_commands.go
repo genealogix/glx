@@ -2212,6 +2212,7 @@ var (
 	mergeInto      string
 	mergePreview   bool
 	mergeThreshold float64
+	mergeSameIDs   bool
 )
 
 var mergeCmd = &cobra.Command{
@@ -2221,6 +2222,13 @@ var mergeCmd = &cobra.Command{
 into the destination. Duplicate or conflicting items (entities,
 vocabularies, property definitions, and metadata) are reported and skipped
 (the destination version is kept).
+
+The merge is refused when the archives use one ID for entities that differ and
+something new in the source refers to it, because the new entity would be
+attached to the destination's version: two GEDCOM imports both start at
+person-1, for example. Rename one side with ` + "`glx rename`" + `, or pass --same-ids
+when each ID is the same entity in both archives, as in two copies of one
+archive that were edited separately.
 
 For multi-file archives, media binaries referenced by source Media entities
 are copied from the source's media/files/ into the destination's
@@ -2255,10 +2263,11 @@ func init() {
 	mergeCmd.Flags().StringVar(&mergeInto, "into", ".", "Destination archive path")
 	mergeCmd.Flags().BoolVar(&mergePreview, "preview", false, "Show detailed merge preview with duplicate detection")
 	mergeCmd.Flags().Float64Var(&mergeThreshold, "threshold", defaultMergeThreshold, "Similarity threshold for duplicate detection in preview (0.0-1.0)")
+	mergeCmd.Flags().BoolVar(&mergeSameIDs, "same-ids", false, "Treat an ID both archives define differently as the same entity")
 }
 
 func runMerge(_ *cobra.Command, args []string) error {
-	return mergeArchives(args[0], mergeInto, mergePreview, mergeThreshold)
+	return mergeArchives(args[0], mergeInto, mergeOptions{Preview: mergePreview, Threshold: mergeThreshold, SameIDs: mergeSameIDs})
 }
 
 // ============================================================================

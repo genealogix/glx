@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	glxlib "github.com/genealogix/glx/go-glx"
 )
@@ -109,10 +110,19 @@ func entityCounts(g *glxlib.GLXFile) counts {
 	}
 }
 
+// mergeOptions holds the flags of `glx merge`.
+type mergeOptions struct {
+	Preview   bool
+	Threshold float64
+	// SameIDs says that an ID both archives define differently is still the
+	// same entity, so new source entities may attach to the destination's.
+	SameIDs bool
+}
+
 // mergeArchives loads two archives, merges src into dest, and saves.
 //
 //nolint:gocognit,gocyclo // top-level orchestrator: load + path-resolve + preview branch + merge + media plan + save
-func mergeArchives(srcPath, destPath string, preview bool, threshold float64) error {
+func mergeArchives(srcPath, destPath string, opts mergeOptions) error {
 	// Resolve to absolute paths so "." is reported, and compared by the media
 	// planner, as the directory it names.
 	var err error
@@ -189,10 +199,10 @@ func mergeArchives(srcPath, destPath string, preview bool, threshold float64) er
 	// collapse the dest/src distinction the label needs.
 	var dupResult *glxlib.DuplicateResult
 	var origDestPersonIDs map[string]struct{}
-	if preview {
+	if opts.Preview {
 		var dupErr error
 		dupResult, dupErr = glxlib.FindCrossArchiveDuplicates(dest, src, glxlib.DuplicateOptions{
-			Threshold: threshold,
+			Threshold: opts.Threshold,
 		})
 		if dupErr != nil {
 			return fmt.Errorf("failed to detect cross-archive duplicates: %w", dupErr)
@@ -200,6 +210,21 @@ func mergeArchives(srcPath, destPath string, preview bool, threshold float64) er
 		origDestPersonIDs = make(map[string]struct{}, len(dest.Persons))
 		for id := range dest.Persons {
 			origDestPersonIDs[id] = struct{}{}
+		}
+	}
+
+	// An ID the archives use for different entities would attach the source's
+	// new entities to the destination's (#1668). Look before the merge mixes them.
+	var collisions []glxlib.MergeIDCollision
+	if !opts.SameIDs {
+		collisions, err = glxlib.FindMergeIDCollisions(dest, src)
+		if err != nil {
+			return fmt.Errorf("comparing entity IDs: %w", err)
+		}
+		if len(collisions) > 0 && !opts.Preview {
+			printMergeCollisions(collisions)
+
+			return ErrMergeIDCollision
 		}
 	}
 
@@ -237,17 +262,21 @@ func mergeArchives(srcPath, destPath string, preview bool, threshold float64) er
 	printMergeReport(result)
 
 	// Show cross-archive duplicates in preview mode
-	if preview && dupResult != nil {
+	if opts.Preview && dupResult != nil {
 		printCrossArchiveDuplicates(dupResult, dest, src, origDestPersonIDs)
 	}
 
-	if preview {
+	if opts.Preview {
 		if result.MediaFilesPlanned > 0 {
 			termPrintf("\n  Would copy %d media file(s) into %s", result.MediaFilesPlanned, glxlib.MediaFilesDir)
 			if result.MediaFilesRenamed > 0 {
 				termPrintf(" (%d renamed to avoid name collisions)", result.MediaFilesRenamed)
 			}
 			termPrintln("")
+		}
+		if len(collisions) > 0 {
+			printMergeCollisions(collisions)
+			termErrorln("Without --same-ids this merge would be refused.")
 		}
 		termPrintln("\n(preview — no files written)")
 
@@ -344,6 +373,22 @@ func warnOrphanSourceMedia(srcPath string, src *glxlib.GLXFile) {
 		"Warning: source has %d file(s) under %s; single-file destination cannot hold binaries, so they will not be copied. Merged Media URIs may dangle.\n",
 		len(entries), glxlib.MediaFilesDir,
 	)
+}
+
+// printMergeCollisions names the IDs that stop a merge and what refers to them.
+func printMergeCollisions(collisions []glxlib.MergeIDCollision) {
+	termErrorf("%d ID(s) name different entities in the two archives, and new source entities refer to them:\n", len(collisions))
+	for _, collision := range collisions {
+		const shown = 3
+		referrers := collision.Referrers
+		more := ""
+		if len(referrers) > shown {
+			more = fmt.Sprintf(" and %d more", len(referrers)-shown)
+			referrers = referrers[:shown]
+		}
+		termErrorf("  %s[%s] (referred to by %s%s)\n", collision.EntityType, collision.ID, strings.Join(referrers, ", "), more)
+	}
+	termErrorln("If they are different, rename one side with `glx rename <id> <new-id>`. If each ID is the same entity in both archives, pass --same-ids.")
 }
 
 func printMergeReport(result *mergeResult) {

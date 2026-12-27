@@ -231,3 +231,48 @@ func TestMerge_IdenticalEntitiesAreQuiet(t *testing.T) {
 	assert.Contains(t, merged.stdout, "1 identical entities skipped")
 	assertArchiveValid(t, dest)
 }
+
+// TestMerge_RefusesReusedIDs guards #1668: two GEDCOM imports both start at
+// person-1, and the merge used to give one family's child the other's person
+// as a parent.
+func TestMerge_RefusesReusedIDs(t *testing.T) {
+	const header = "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n"
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "a.ged"), []byte(header+"0 @I1@ INDI\n1 NAME Eve /Reed/\n0 TRLR\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "b.ged"), []byte(header+
+		"0 @I1@ INDI\n1 NAME Ada /Finch/\n1 FAMS @F1@\n0 @I2@ INDI\n1 NAME Bea /Brook/\n1 FAMC @F1@\n"+
+		"0 @F1@ FAM\n1 WIFE @I1@\n1 CHIL @I2@\n0 TRLR\n"), 0o600))
+	for _, name := range []string{"a", "b"} {
+		res := runGLX(t, root, "import", name+".ged", "-o", name)
+		require.Zero(t, res.exitCode, res.stderr)
+	}
+	dest := filepath.Join(root, "a")
+	before := snapshotTree(t, dest)
+
+	refused := runGLX(t, root, "merge", "b", "--into", "a")
+	assertExitWithStderr(t, refused, "merge refused")
+	assert.Contains(t, refused.stderr, "persons[person-1]")
+	assert.Contains(t, refused.stderr, "glx rename")
+	assertTreeUnchanged(t, before, dest)
+
+	preview := runGLX(t, root, "merge", "b", "--into", "a", "--preview")
+	require.Zero(t, preview.exitCode, preview.stderr)
+	assert.Contains(t, preview.stderr, "would be refused")
+	assertTreeUnchanged(t, before, dest)
+
+	// The explicit decision that the IDs match restores the old behavior.
+	sameDest := filepath.Join(root, "same")
+	require.NoError(t, os.CopyFS(sameDest, os.DirFS(dest)))
+	same := runGLX(t, root, "merge", "b", "--into", sameDest, "--same-ids")
+	require.Zero(t, same.exitCode, same.stderr)
+
+	// Renaming one side keeps both families intact.
+	renamed := runGLX(t, root, "rename", "person-1", "eve-reed", "-a", "a")
+	require.Zero(t, renamed.exitCode, renamed.stderr)
+	merged := runGLX(t, root, "merge", "b", "--into", "a")
+	require.Zero(t, merged.exitCode, merged.stderr)
+	ancestors := runGLX(t, root, "ancestors", "person-2", "-a", "a")
+	require.Zero(t, ancestors.exitCode, ancestors.stderr)
+	assert.Contains(t, ancestors.stdout, "Ada Finch")
+	assert.NotContains(t, ancestors.stdout, "Eve Reed")
+}

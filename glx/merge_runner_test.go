@@ -168,7 +168,7 @@ func TestMergeArchives_DiskRoundTrip(t *testing.T) {
 	require.NoError(t, writeFilesToDir(srcDir, srcFiles))
 
 	// Merge via CLI function
-	err = mergeArchives(srcDir, destDir, false, 0.6)
+	err = mergeArchives(srcDir, destDir, mergeOptions{Threshold: 0.6})
 	require.NoError(t, err)
 
 	// Reload and verify no duplicates
@@ -209,7 +209,7 @@ func TestMergeArchives_PreviewLeavesFilesystemUnchanged(t *testing.T) {
 	before := snapshotDir(t, destDir)
 	require.NotEmpty(t, before, "destination should have files before merge")
 
-	err = mergeArchives(srcDir, destDir, true, 0.6)
+	err = mergeArchives(srcDir, destDir, mergeOptions{Preview: true, Threshold: 0.6})
 	require.NoError(t, err)
 
 	after := snapshotDir(t, destDir)
@@ -270,7 +270,7 @@ func TestMergeArchives_DotDestination(t *testing.T) {
 	// chdir into dest and merge with ".". t.Chdir restores the original cwd
 	// via t.Cleanup automatically.
 	t.Chdir(destDir)
-	err = mergeArchives(srcDir, ".", false, 0.6)
+	err = mergeArchives(srcDir, ".", mergeOptions{Threshold: 0.6})
 	require.NoError(t, err)
 
 	// Verify merge result (use absolute destDir since cwd may have changed)
@@ -323,7 +323,7 @@ func TestMergeArchives_PreviewShowsDuplicates(t *testing.T) {
 		stdoutCaptureMu.Unlock()
 	})
 
-	err = mergeArchives(srcDir, destDir, true, 0.2)
+	err = mergeArchives(srcDir, destDir, mergeOptions{Preview: true, Threshold: 0.2})
 
 	_ = w.Close()
 	os.Stdout = oldStdout
@@ -400,7 +400,7 @@ func TestMergeArchives_CopiesSourceMediaBinariesAndPreservesDestBinaries(t *test
 	require.NoError(t, os.WriteFile(filepath.Join(srcMediaFiles, "photo.jpg"), []byte("SRC-PHOTO"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(srcMediaFiles, "letter.txt"), []byte("SRC-LETTER"), 0o644))
 
-	require.NoError(t, mergeArchives(srcDir, destDir, false, 0.6))
+	require.NoError(t, mergeArchives(srcDir, destDir, mergeOptions{Threshold: 0.6}))
 
 	// Dest's own binaries must still be there
 	got, err := os.ReadFile(filepath.Join(destMediaFiles, "photo.jpg"))
@@ -481,7 +481,7 @@ func TestMergeArchives_CaseVariantMediaDirectories(t *testing.T) {
 				require.NoError(t, os.WriteFile(filepath.Join(file.dir, file.name), []byte(file.content), filePermissions))
 			}
 
-			require.NoError(t, mergeArchives(srcDir, destDir, false, 0.6))
+			require.NoError(t, mergeArchives(srcDir, destDir, mergeOptions{Threshold: 0.6}))
 			actualDir := filepath.Join(destDir, tc.destinationFiles)
 			for name, want := range map[string]string{
 				"photo.jpg": "DEST", "photo-2.jpg": "SOURCE", "same.jpg": "SAME", "unique.jpg": "UNIQUE",
@@ -539,7 +539,7 @@ func TestMergeArchives_RejectsAmbiguousMediaDirectoriesBeforeWriting(t *testing.
 			require.NoError(t, os.WriteFile(filepath.Join(ambiguousDir, "MEDIA", "files", "other.jpg"), []byte("other"), filePermissions))
 			before := snapshotDir(t, destDir)
 
-			err := mergeArchives(srcDir, destDir, false, 0.6)
+			err := mergeArchives(srcDir, destDir, mergeOptions{Threshold: 0.6})
 			require.ErrorIs(t, err, ErrAmbiguousMediaFilesDirs)
 			require.Equal(t, before, snapshotDir(t, destDir))
 			require.NoDirExists(t, destDir+".bak")
@@ -584,7 +584,7 @@ func TestMergeArchives_SkipsBinaryWhenMediaEntityConflicts(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(srcDir, "media", "files"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(srcDir, "media", "files", "src-only.jpg"), []byte("SRC"), 0o644))
 
-	require.NoError(t, mergeArchives(srcDir, destDir, false, 0.6))
+	require.NoError(t, mergeArchives(srcDir, destDir, mergeOptions{Threshold: 0.6}))
 
 	// src-only.jpg must NOT have been copied — its Media entity didn't survive
 	_, err = os.Stat(filepath.Join(destDir, "media", "files", "src-only.jpg"))
@@ -675,7 +675,7 @@ func TestMergeArchives_PreviewReportsPlannedMediaCopies_Helper(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, destInfo.IsDir())
 
-	err = mergeArchives(srcDir, destDir, true, 0.6)
+	err = mergeArchives(srcDir, destDir, mergeOptions{Preview: true, Threshold: 0.6})
 	require.NoError(t, err)
 }
 
@@ -723,7 +723,7 @@ func TestMergeArchives_PreviewNoDuplicates(t *testing.T) {
 		stdoutCaptureMu.Unlock()
 	}()
 
-	err = mergeArchives(srcDir, destDir, true, 0.8)
+	err = mergeArchives(srcDir, destDir, mergeOptions{Preview: true, Threshold: 0.8})
 
 	require.NoError(t, w.Close())
 	wClosed = true
@@ -748,14 +748,14 @@ func TestMergeArchives_RefusesSingleFileArchiveDirectory(t *testing.T) {
 	srcDir := t.TempDir()
 	writePersonFile(t, srcDir, "person-b", "Bertha")
 
-	err := mergeArchives(srcDir, destDir, false, 0.6)
+	err := mergeArchives(srcDir, destDir, mergeOptions{Threshold: 0.6})
 	require.ErrorIs(t, err, ErrSingleFileArchiveUnsupported)
 	assert.Contains(t, err.Error(), "glx merge")
 	_, statErr := os.Stat(filepath.Join(destDir, "persons"))
 	assert.True(t, os.IsNotExist(statErr), "nothing may be written beside the single file")
 
 	// Merging into the file itself is supported.
-	require.NoError(t, mergeArchives(srcDir, destFile, false, 0.6))
+	require.NoError(t, mergeArchives(srcDir, destFile, mergeOptions{Threshold: 0.6}))
 	merged, err := readSingleFileArchive(destFile, false)
 	require.NoError(t, err)
 	assert.Contains(t, merged.Persons, "person-b")
