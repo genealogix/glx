@@ -15,7 +15,6 @@
 package glx
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -356,7 +355,7 @@ func TestBuildCensusEntities_Assertions(t *testing.T) {
 	assert.GreaterOrEqual(t, len(result.Assertions), 6)
 
 	// Check birth year assertion
-	birthAssertion := result.Assertions["assertion-person-daniel-lane-birth-year-1860"]
+	birthAssertion := censusAssertion(result, result.NewPersonIDs[0], "date")
 	require.NotNil(t, birthAssertion, "should have birth year assertion")
 	assert.Equal(t, "date", birthAssertion.Property)
 	assert.Equal(t, "ABT 1830", birthAssertion.Value)
@@ -364,14 +363,14 @@ func TestBuildCensusEntities_Assertions(t *testing.T) {
 	assert.Contains(t, birthAssertion.Notes.String(), "age 30")
 
 	// Check sex assertion
-	sexAssertion := result.Assertions["assertion-person-daniel-lane-sex-1860"]
+	sexAssertion := censusAssertion(result, result.NewPersonIDs[0], PersonPropertySex)
 	require.NotNil(t, sexAssertion, "should have sex assertion")
 	assert.Equal(t, PersonPropertySex, sexAssertion.Property)
 	assert.Equal(t, "male", sexAssertion.Value)
 	assert.Equal(t, ConfidenceLevelHigh, sexAssertion.Confidence)
 
 	// Check occupation assertion
-	occAssertion := result.Assertions["assertion-person-daniel-lane-occupation-1860"]
+	occAssertion := censusAssertion(result, result.NewPersonIDs[0], PersonPropertyOccupation)
 	require.NotNil(t, occAssertion, "should have occupation assertion")
 	assert.Equal(t, "occupation", occAssertion.Property)
 	assert.Equal(t, "Farmer", occAssertion.Value)
@@ -379,13 +378,13 @@ func TestBuildCensusEntities_Assertions(t *testing.T) {
 	assert.Equal(t, DateString("1860"), occAssertion.Date)
 
 	// Check residence assertion
-	resAssertion := result.Assertions["assertion-person-daniel-lane-residence-1860"]
+	resAssertion := censusAssertion(result, result.NewPersonIDs[0], PersonPropertyResidence)
 	require.NotNil(t, resAssertion, "should have residence assertion")
 	assert.Equal(t, PersonPropertyResidence, resAssertion.Property)
 	assert.Equal(t, ConfidenceLevelHigh, resAssertion.Confidence)
 
 	// Check custom property (race) assertion
-	raceAssertion := result.Assertions["assertion-person-daniel-lane-race-1860"]
+	raceAssertion := censusAssertion(result, result.NewPersonIDs[0], "race")
 	require.NotNil(t, raceAssertion, "should have race assertion")
 	assert.Equal(t, "race", raceAssertion.Property)
 	assert.Equal(t, "white", raceAssertion.Value)
@@ -420,7 +419,7 @@ func TestBuildCensusEntities_MemberWithExplicitPersonID(t *testing.T) {
 
 	// Birth assertion should target a birth event, not a person property.
 	// Assertion ID uses the resolved personID slug.
-	birthAssertion := result.Assertions["assertion-person-d-lane-birth-year-1860"]
+	birthAssertion := censusAssertion(result, "person-d-lane", "date")
 	require.NotNil(t, birthAssertion)
 	assert.NotEmpty(t, birthAssertion.Subject.Event,
 		"birth assertion should target a birth event")
@@ -510,7 +509,7 @@ func TestBuildCensusEntities_NameMatchUsesResolvedIDInAssertions(t *testing.T) {
 
 	// Birth assertion should target a birth event (created by census), not a person property.
 	// Assertion IDs use the resolved personID slug for uniqueness.
-	birthAssertion := result.Assertions["assertion-person-abc123-birth-year-1860"]
+	birthAssertion := censusAssertion(result, "person-abc123", "date")
 	require.NotNil(t, birthAssertion)
 	assert.NotEmpty(t, birthAssertion.Subject.Event,
 		"birth assertion should target a birth event")
@@ -518,7 +517,7 @@ func TestBuildCensusEntities_NameMatchUsesResolvedIDInAssertions(t *testing.T) {
 		"birth assertion should not target person directly")
 	assert.Equal(t, "date", birthAssertion.Property)
 
-	resAssertion := result.Assertions["assertion-person-abc123-residence-1860"]
+	resAssertion := censusAssertion(result, "person-abc123", PersonPropertyResidence)
 	require.NotNil(t, resAssertion)
 	assert.Equal(t, "person-abc123", resAssertion.Subject.Person)
 }
@@ -676,12 +675,12 @@ func TestBuildCensusEntities_NoAgeSkipsBirthYearAssertion(t *testing.T) {
 	require.NoError(t, err)
 
 	// Should NOT have a birth year assertion
-	_, hasBirth := result.Assertions["assertion-person-daniel-lane-birth-year-1860"]
-	assert.False(t, hasBirth, "should not have birth year assertion without age")
+	birth := censusAssertion(result, result.NewPersonIDs[0], "date")
+	assert.Nil(t, birth, "should not have birth year assertion without age")
 
 	// Should still have residence assertion
-	_, hasResidence := result.Assertions["assertion-person-daniel-lane-residence-1860"]
-	assert.True(t, hasResidence, "should have residence assertion regardless")
+	residence := censusAssertion(result, result.NewPersonIDs[0], PersonPropertyResidence)
+	assert.NotNil(t, residence, "should have residence assertion regardless")
 }
 
 func TestBuildCensusEntities_NilTemplate(t *testing.T) {
@@ -739,13 +738,12 @@ func TestBuildCensusEntities_PersonIDCollisionWithExisting(t *testing.T) {
 		},
 	}
 
-	result, err := BuildCensusEntities(tpl, existing)
+	result, err := BuildCensusEntitiesWithOptions(tpl, existing, CensusOptions{IDs: nameIDs{}})
 	require.NoError(t, err)
 
 	// Should create a new person with a disambiguated ID
 	assert.Len(t, result.Persons, 1)
-	assert.Len(t, result.NewPersonIDs, 1)
-	assert.NotEqual(t, "person-john-smith", result.NewPersonIDs[0],
+	assert.Equal(t, []string{"person-john-smith-2"}, result.NewPersonIDs,
 		"should not reuse existing person ID for a different individual")
 }
 
@@ -772,30 +770,67 @@ func TestBuildCensusEntities_ResolveBirthplaceFromExisting(t *testing.T) {
 	require.NoError(t, err)
 
 	// Birthplace assertion should reference the existing place ID
-	bpAssertion := result.Assertions["assertion-person-daniel-lane-birthplace-1860"]
+	bpAssertion := censusAssertion(result, result.NewPersonIDs[0], "place")
 	require.NotNil(t, bpAssertion)
 	assert.Equal(t, "place-virginia", bpAssertion.Value,
 		"should resolve birthplace against existing archive places")
 }
 
-func TestUniquePersonID_LongBaseID(t *testing.T) {
-	// When baseID > 64 chars and truncated candidate collides, the suffix must
-	// be preserved to avoid an infinite loop.
-	longBase := EntityIDPrefixPerson + strings.Repeat("a", 60) // 67 chars total
-	truncated := Slugify(longBase, WithSlugMaxLength(MaxEntityIDLength))
-	existing := &GLXFile{
-		Persons: map[string]*Person{
-			truncated: {Properties: map[string]any{PersonPropertyName: "Collider"}},
+func TestBuildCensusEntities_HexIDs(t *testing.T) {
+	tpl := &CensusTemplate{
+		Census: CensusData{
+			Year:     1860,
+			Location: CensusLocation{Place: "Marion County, Florida"},
+			Household: CensusHousehold{
+				Members: []CensusHouseholdMember{{Name: "Daniel Lane", Age: new(30)}},
+			},
 		},
 	}
-	result := &CensusResult{
-		Persons: make(map[string]*Person),
+	first, err := BuildCensusEntities(tpl, nil)
+	require.NoError(t, err)
+	assert.Regexp(t, `^person-[0-9a-f]{8}$`, first.NewPersonIDs[0])
+	assert.Regexp(t, `^place-[0-9a-f]{8}$`, first.PlaceID)
+	assert.Regexp(t, `^source-[0-9a-f]{8}$`, first.SourceID)
+	assert.Regexp(t, `^citation-[0-9a-f]{8}$`, first.CitationID)
+	assert.Regexp(t, `^event-[0-9a-f]{8}$`, first.EventID)
+	assert.Len(t, first.Event, 2, "the census and the birth")
+	for id := range first.Assertions {
+		assert.Regexp(t, `^assertion-[0-9a-f]{8}$`, id)
 	}
 
-	id := uniquePersonID(longBase, existing, result)
-	assert.NotEqual(t, truncated, id, "should disambiguate from colliding ID")
-	assert.LessOrEqual(t, len(id), MaxEntityIDLength, "result must fit MaxEntityIDLength")
-	assert.Contains(t, id, "-2", "should have suffix")
+	second, err := BuildCensusEntities(tpl, nil)
+	require.NoError(t, err)
+	assert.NotEqual(t, first.NewPersonIDs, second.NewPersonIDs, "two branches must not give the same ID to different people")
+}
+
+func TestBuildCensusEntitiesWithOptions_FailingGenerator(t *testing.T) {
+	tpl := &CensusTemplate{
+		Census: CensusData{
+			Year:      1860,
+			Location:  CensusLocation{Place: "Marion County, Florida"},
+			Household: CensusHousehold{Members: []CensusHouseholdMember{{Name: "Daniel Lane"}}},
+		},
+	}
+	_, err := BuildCensusEntitiesWithOptions(tpl, nil, CensusOptions{IDs: NewHexIDGenerator(failingReader{})})
+	require.ErrorIs(t, err, errNoRandom)
+}
+
+// censusAssertion returns the assertion about property whose subject is the
+// person or the person's birth event, or nil.
+func censusAssertion(result *CensusResult, personID, property string) *Assertion {
+	for _, a := range result.Assertions {
+		if a.Property != property {
+			continue
+		}
+		if a.Subject.Person == personID {
+			return a
+		}
+		if event := result.Event[a.Subject.Event]; event != nil && event.Participants[0].Person == personID {
+			return a
+		}
+	}
+
+	return nil
 }
 
 func TestFindOrCreateBirthEvent_DeduplicatesAcrossBatch(t *testing.T) {
@@ -804,15 +839,16 @@ func TestFindOrCreateBirthEvent_DeduplicatesAcrossBatch(t *testing.T) {
 		Event:      map[string]*Event{},
 		Assertions: map[string]*Assertion{},
 		Persons:    map[string]*Person{},
+		ids:        NewEntityIDAllocator(nil, existing),
 	}
 
 	// First call creates a birth event.
-	id1 := findOrCreateBirthEvent("person-dan", "dan", existing, result)
+	id1 := findOrCreateBirthEvent("person-dan", existing, result)
 	assert.NotEmpty(t, id1)
 	assert.Len(t, result.Event, 1)
 
 	// Second call for the same person reuses the existing batch event.
-	id2 := findOrCreateBirthEvent("person-dan", "dan", existing, result)
+	id2 := findOrCreateBirthEvent("person-dan", existing, result)
 	assert.Equal(t, id1, id2, "should reuse birth event from current batch")
 	assert.Len(t, result.Event, 1, "should not create a duplicate birth event")
 }
@@ -835,15 +871,7 @@ func TestFindOrCreateBirthEvent_ReusesExistingArchiveEvent(t *testing.T) {
 		Persons:    map[string]*Person{},
 	}
 
-	id := findOrCreateBirthEvent("person-dan", "dan", existing, result)
+	id := findOrCreateBirthEvent("person-dan", existing, result)
 	assert.Equal(t, "event-birth-dan", id, "should reuse archive birth event")
 	assert.Empty(t, result.Event, "should not create new event when archive has one")
-}
-
-func TestCensusSlugIDWithHousehold(t *testing.T) {
-	loc := CensusLocation{Place: "Marion County, Florida"}
-	id := censusSlugIDWithHousehold("event", 1860, loc, "Lane")
-	assert.Contains(t, id, "lane")
-	assert.Contains(t, id, "1860")
-	assert.LessOrEqual(t, len(id), 64)
 }

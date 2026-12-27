@@ -343,6 +343,11 @@ The imported archive will include:
 - All repositories and media
 - Evidence-based assertions
 
+Each record gets an ID such as person-a3f8d2c1, whose 8 hex characters are
+derived from the contents of the file. Importing the same file again gives the
+same IDs. A changed file gets all new IDs, so import a newer export of a tree
+into a new folder.
+
 Output formats:
 - multi: Multi-file directory structure (default, one file per entity)
 - single: Single YAML file
@@ -1543,6 +1548,10 @@ not name with named: false. Such members get role household_member and a
 low-confidence residence assertion, and are treated as found in that census
 by analyze, coverage, and households. household.neighbors records nearby
 households on the page (name, person, position, page, line).
+
+Each new record gets an ID such as person-a3f8d2c1, with 8 random hex
+characters. Use --verbose to list the IDs of the new persons. A preview with
+--dry-run shows example IDs; the real run picks others.
 
 Use --dry-run to preview what would be generated without writing files.`,
 	Example: `  # Import a census template

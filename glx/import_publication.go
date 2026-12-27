@@ -143,6 +143,7 @@ func publishMultiFileImportArchive(glx *glxlib.GLXFile, outputPath string, valid
 	if err != nil {
 		return formatValidationError(err, showFirstErrors)
 	}
+	warnOfOtherPersons(outputPath, files, out)
 	if err := os.MkdirAll(outputPath, dirPermissions); err != nil {
 		return fmt.Errorf("creating archive directory: %w", err)
 	}
@@ -427,4 +428,34 @@ func writeImportFilesToDir(rootDir string, files map[string][]byte) error {
 	}
 
 	return nil
+}
+
+// warnOfOtherPersons warns when the archive the import writes to already has
+// people the import does not write. Imported IDs come from the contents of
+// the GEDCOM file, so a newer export of the same tree does not replace the
+// people of the older one; it is added beside them.
+func warnOfOtherPersons(outputPath string, files map[string][]byte, out io.Writer) {
+	entries, err := os.ReadDir(filepath.Join(outputPath, "persons"))
+	if err != nil {
+		return // a new archive
+	}
+	others := 0
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), FileExtGLX) {
+			continue
+		}
+		if _, written := files["persons/"+entry.Name()]; !written {
+			others++
+		}
+	}
+	if others == 0 {
+		return
+	}
+	noun := "people"
+	if others == 1 {
+		noun = "person"
+	}
+	_, _ = fmt.Fprintf(out, "Warning: %s already has %d %s that did not come from this file. They are kept, and the imported people "+
+		"are added beside them. To replace an older export of the same tree, import into a new folder instead.\n",
+		sanitizeForTerminal(outputPath), others, noun)
 }

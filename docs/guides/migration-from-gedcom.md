@@ -58,6 +58,16 @@ glx import family.ged -o family-archive/
 glx import family.ged -o family.glx --format single
 ```
 
+### Entity IDs
+
+Every imported record gets an ID made of its type and 8 hex characters, such as `person-a3f8d2c1`. The characters are derived from the contents of the GEDCOM file and the order of its records, so:
+
+- Importing the same file again gives the same IDs.
+- Two different files give different IDs, so their archives can be merged without `person-…` in one standing for somebody else in the other.
+- A file that changed in any way, such as a newer export of the same tree, gets all new IDs. Import it into a new folder. Importing it into the folder of the older export keeps the older people and adds the new ones beside them, and `glx import` warns when that happens.
+
+IDs in an archive you already have do not change.
+
 ### CLI Flags
 
 | Flag | Short | Default | Description |
@@ -377,19 +387,19 @@ GEDCOM stores places as flat, comma-separated strings (specific to general). The
 
 ```yaml
 places:
-  place-3:
+  place-c40a91e7:
     name: "England"
     type: country
 
-  place-2:
+  place-5b7d02f3:
     name: "Yorkshire"
     type: county
-    parent: place-3
+    parent: place-c40a91e7
 
-  place-1:
+  place-e18f6a2c:
     name: "Leeds"
     type: city
-    parent: place-2
+    parent: place-5b7d02f3
 ```
 
 Place types are inferred from hierarchy depth (city, county, state, country) and keyword detection (cemetery, church, hospital, etc.). Coordinates from `MAP`/`LATI`/`LONG` subrecords are preserved.
@@ -443,24 +453,24 @@ GEDCOM attaches source citations directly to facts. The importer expands these i
 
 ```yaml
 sources:
-  source-1:
+  source-9d3c71b0:
     title: "Birth Certificate"
     type: vital_record
 
 citations:
-  citation-1:
-    source: source-1
+  citation-27ae84d5:
+    source: source-9d3c71b0
     properties:
       locator: "Page 23"
       text_from_source: "Born January 15, 1850"
 
 assertions:
-  assertion-1:
+  assertion-f06b19c8:
     subject:
-      event: event-person-1-birth
+      event: event-a3f8d2c1
     property: date
     value: "1850-01-15"
-    citations: [citation-1]
+    citations: [citation-27ae84d5]
 ```
 
 ::: tip Assertions require citations

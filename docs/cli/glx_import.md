@@ -25,6 +25,11 @@ The imported archive will include:
 - All repositories and media
 - Evidence-based assertions
 
+Each record gets an ID such as person-a3f8d2c1, whose 8 hex characters are
+derived from the contents of the file. Importing the same file again gives the
+same IDs. A changed file gets all new IDs, so import a newer export of a tree
+into a new folder.
+
 Output formats:
 - multi: Multi-file directory structure (default, one file per entity)
 - single: Single YAML file

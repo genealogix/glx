@@ -15,68 +15,28 @@
 package glx
 
 import (
-	"strconv"
+	"math/rand/v2"
 )
 
-// generatePersonID generates an auto-incremented person ID
-func generatePersonID(conv *ConversionContext) string {
-	conv.PersonCounter++
+// newID returns the ID for an entity the import creates. entity may still be
+// incomplete (see IDGenerator). The conversion functions have no use for a
+// failure in the middle of a record, so the first one is kept in conv.idErr,
+// which fails the import when the conversion ends.
+func (conv *ConversionContext) newID(entityType EntityType, entity any) string {
+	if conv.ids == nil {
+		conv.ids = NewEntityIDAllocator(fileIDGenerator([32]byte{}), conv.GLX)
+	}
+	id, err := conv.ids.NewID(entityType, entity)
+	if err != nil && conv.idErr == nil {
+		conv.idErr = err
+	}
 
-	return EntityIDPrefixPerson + strconv.Itoa(conv.PersonCounter)
+	return id
 }
 
-// generateEventID generates an auto-incremented event ID
-func generateEventID(conv *ConversionContext) string {
-	conv.EventCounter++
-
-	return EntityIDPrefixEvent + strconv.Itoa(conv.EventCounter)
-}
-
-// generateRelationshipID generates an auto-incremented relationship ID
-func generateRelationshipID(conv *ConversionContext) string {
-	conv.RelationshipCounter++
-
-	return EntityIDPrefixRelationship + strconv.Itoa(conv.RelationshipCounter)
-}
-
-// generatePlaceID generates an auto-incremented place ID
-func generatePlaceID(conv *ConversionContext) string {
-	conv.PlaceCounter++
-
-	return EntityIDPrefixPlace + strconv.Itoa(conv.PlaceCounter)
-}
-
-// generateSourceID generates an auto-incremented source ID
-func generateSourceID(conv *ConversionContext) string {
-	conv.SourceCounter++
-
-	return EntityIDPrefixSource + strconv.Itoa(conv.SourceCounter)
-}
-
-// generateRepositoryID generates an auto-incremented repository ID
-func generateRepositoryID(conv *ConversionContext) string {
-	conv.RepositoryCounter++
-
-	return EntityIDPrefixRepository + strconv.Itoa(conv.RepositoryCounter)
-}
-
-// generateMediaID generates an auto-incremented media ID
-func generateMediaID(conv *ConversionContext) string {
-	conv.MediaCounter++
-
-	return EntityIDPrefixMedia + strconv.Itoa(conv.MediaCounter)
-}
-
-// generateCitationID generates an auto-incremented citation ID
-func generateCitationID(conv *ConversionContext) string {
-	conv.CitationCounter++
-
-	return EntityIDPrefixCitation + strconv.Itoa(conv.CitationCounter)
-}
-
-// generateAssertionID generates an auto-incremented assertion ID
-func generateAssertionID(conv *ConversionContext) string {
-	conv.AssertionCounter++
-
-	return EntityIDPrefixAssertion + strconv.Itoa(conv.AssertionCounter)
+// fileIDGenerator returns the importer's default generator: hex IDs that
+// depend only on fileHash, the SHA-256 of the imported file, so importing the
+// same file again gives the same IDs and another file gives different ones.
+func fileIDGenerator(fileHash [32]byte) *HexIDGenerator {
+	return NewHexIDGenerator(rand.NewChaCha8(fileHash)) //nolint:gosec // repeatable IDs, not secrets
 }

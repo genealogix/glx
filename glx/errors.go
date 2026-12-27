@@ -54,7 +54,6 @@ var (
 	ErrLinkSourceRequired         = errors.New("exactly one of --source or --create-source is required")
 	ErrLinkSourceConflict         = errors.New("--source and --create-source are mutually exclusive")
 	ErrLinkSourceNotFound         = errors.New("--source not found in archive")
-	ErrLinkSourceIDExhausted      = errors.New("could not derive a unique source ID within the attempt limit")
 	ErrGEDZIPNilBundle            = glxlib.ErrGEDZIPNilBundle
 	ErrGEDZIPMissingGedcom        = glxlib.ErrGEDZIPMissingGedcom
 	ErrGEDZIPMultipleGedcom       = glxlib.ErrGEDZIPMultipleGedcom
@@ -76,7 +75,6 @@ var (
 	ErrAddInvalidID                        = errors.New("entity ID is not a safe filename")
 	ErrAddVocabKeyUnknown                  = errors.New("value not present in vocabulary")
 	ErrAddRefNotFound                      = errors.New("referenced entity does not exist in the archive")
-	ErrAddIDExhausted                      = errors.New("could not derive a unique entity ID within the attempt limit")
 	ErrAddParticipantFormat                = errors.New("--participant must be in the form person-id:role")
 	ErrAddExternalIDFormat                 = errors.New("--external-id must be in the form type:value")
 	ErrAddSubjectRequired                  = errors.New("exactly one of --subject-person, --subject-event, --subject-relationship, --subject-place is required")
