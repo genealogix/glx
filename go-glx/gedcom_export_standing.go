@@ -137,7 +137,9 @@ func parentageStandingRecords(childID string, family *ExportFamily, relIDs []str
 		if !slices.Contains(childIDs, childID) {
 			continue
 		}
-		var linked, names []string
+		// Weigh each parent alone: proof of one says nothing about the other.
+		var unsettled []*Assertion
+		openParents := make(map[*Assertion][]string)
 		for _, parentID := range parentIDs {
 			if parentID != family.HusbandID && parentID != family.WifeID {
 				continue
@@ -145,18 +147,16 @@ func parentageStandingRecords(childID string, family *ExportFamily, relIDs []str
 			if expCtx.standings.Link(relID, parentID, childID) == RelationshipStandingDisproven {
 				continue
 			}
-			linked = append(linked, parentID)
-			names = append(names, PersonDisplayName(expCtx.GLX.Persons[parentID]))
-		}
-		if len(linked) == 0 {
-			continue
-		}
-		for _, a := range unsettledAssertions(expCtx.standings.LinkAssertions(relID, append(linked, childID)...)) {
-			disputed = disputed || strings.EqualFold(strings.TrimSpace(a.Status), standingStatusDisputed)
-			subject := strings.Join(names, " and ")
-			if a.Participant != nil && slices.Contains(linked, a.Participant.Person) {
-				subject = PersonDisplayName(expCtx.GLX.Persons[a.Participant.Person])
+			for _, a := range unsettledAssertions(expCtx.standings.LinkAssertions(relID, parentID, childID)) {
+				if len(openParents[a]) == 0 {
+					unsettled = append(unsettled, a)
+				}
+				openParents[a] = append(openParents[a], PersonDisplayName(expCtx.GLX.Persons[parentID]))
 			}
+		}
+		for _, a := range unsettled {
+			disputed = disputed || strings.EqualFold(strings.TrimSpace(a.Status), standingStatusDisputed)
+			subject := strings.Join(openParents[a], " and ")
 			text := withAssertionNotes(assertionStandingLabel(a)+": child of "+subject, a)
 			if cited := assertionCitedTitles(a, expCtx); len(cited) > 0 {
 				text += "\nCited: " + strings.Join(cited, "; ")
@@ -195,9 +195,10 @@ func assertionCitedTitles(a *Assertion, expCtx *ExportContext) []string {
 	for _, sourceID := range a.Sources {
 		add(sourceID, "")
 	}
+	locatorKey := citationPropertyKey(citationPropertyKeysByTag(expCtx.GLX), GedcomTagPage, "locator")
 	for _, citationID := range a.Citations {
 		if citation := expCtx.GLX.Citations[citationID]; citation != nil {
-			locator, _ := getStringProperty(citation.Properties, "locator")
+			locator, _ := getStringProperty(citation.Properties, locatorKey)
 			add(citation.SourceID, locator)
 		}
 	}

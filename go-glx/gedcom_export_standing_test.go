@@ -64,3 +64,36 @@ func TestExportGEDCOM_UnsettledClaims(t *testing.T) {
 	assert.Contains(t, export(GEDCOM70, "disputed"), "2 STAT CHALLENGED\n2 NOTE Disputed")
 	assert.NotContains(t, export(GEDCOM70, "proven"), "child of")
 }
+
+func TestParentageStandingRecords_EachParentOnItsOwn(t *testing.T) {
+	named := func(name string) *Person { return &Person{Properties: map[string]any{"name": name}} }
+	about := func(person, status string) *Assertion {
+		return &Assertion{Subject: EntityRef{Relationship: "rel"}, Participant: &Participant{Person: person}, Status: status, Citations: []string{"c"}}
+	}
+	export := func(assertions map[string]*Assertion) string {
+		t.Helper()
+		archive := &GLXFile{
+			Persons:   map[string]*Person{"p-c": named("Anna Pusch"), "p-f": named("Hans Pusch"), "p-m": named("Catharina Roth")},
+			Sources:   map[string]*Source{"s": {Title: "Register"}},
+			Citations: map[string]*Citation{"c": {SourceID: "s", Properties: map[string]any{"folio": "p. 30"}}},
+			Relationships: map[string]*Relationship{"rel": {Type: "parent_child", Participants: []Participant{
+				{Person: "p-f", Role: "parent"}, {Person: "p-m", Role: "parent"}, {Person: "p-c", Role: "child"},
+			}}},
+			Assertions: assertions,
+		}
+		require.NoError(t, LoadStandardVocabulariesIntoGLX(archive))
+		archive.CitationProperties = map[string]*PropertyDefinition{"folio": {GEDCOM: "PAGE"}}
+		data, _, err := ExportGEDCOM(archive, GEDCOM551, nil)
+		require.NoError(t, err)
+
+		return string(data)
+	}
+
+	assert.Contains(t, export(map[string]*Assertion{"a-1": about("p-f", "disputed"), "a-2": about("p-m", "proven")}),
+		"2 STAT challenged\n2 NOTE Disputed: child of Hans Pusch\n3 CONT Cited: Register, p. 30\n",
+		"proof of the mother does not settle the father, and the locator follows the vocabulary")
+	assert.Contains(t, export(map[string]*Assertion{"a-1": about("p-c", "speculative"), "a-2": about("p-m", "proven")}),
+		"2 NOTE Speculative: child of Hans Pusch\n", "a claim about the child still leaves the unproven parent open")
+	assert.NotContains(t, export(map[string]*Assertion{"a-1": about("p-c", "proven"), "a-2": about("p-m", "speculative")}),
+		"child of", "proof of the child's place settles both links")
+}
