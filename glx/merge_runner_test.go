@@ -760,3 +760,35 @@ func TestMergeArchives_RefusesSingleFileArchiveDirectory(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, merged.Persons, "person-b")
 }
+
+func TestMergeArchives_RefusesIDsNamingDifferentEntities(t *testing.T) {
+	write := func(archive *glxlib.GLXFile) string {
+		t.Helper()
+		dir := t.TempDir()
+		require.NoError(t, glxlib.LoadStandardVocabulariesIntoGLX(archive))
+		serializer := glxlib.NewSerializer(&glxlib.SerializerOptions{Validate: false})
+		files, err := serializer.SerializeMultiFileToMap(archive)
+		require.NoError(t, err)
+		require.NoError(t, writeFilesToDir(dir, files))
+
+		return dir
+	}
+	named := func(name string) *glxlib.Person { return &glxlib.Person{Properties: map[string]any{"name": name}} }
+	source := &glxlib.GLXFile{
+		Persons: map[string]*glxlib.Person{"person-1": named("Ada Finch")},
+		Events:  map[string]*glxlib.Event{},
+	}
+	for _, id := range []string{"event-1", "event-2", "event-3", "event-4"} {
+		source.Events[id] = &glxlib.Event{Type: "residence", Participants: []glxlib.Participant{{Person: "person-1", Role: "principal"}}}
+	}
+	srcDir := write(source)
+	destDir := write(&glxlib.GLXFile{Persons: map[string]*glxlib.Person{"person-1": named("Eve Reed")}})
+	before := snapshotDir(t, destDir)
+
+	require.ErrorIs(t, mergeArchives(srcDir, destDir, mergeOptions{Threshold: 0.6}), ErrMergeIDCollision)
+	require.NoError(t, mergeArchives(srcDir, destDir, mergeOptions{Threshold: 0.6, Preview: true}), "a preview reports the collision")
+	assert.Equal(t, before, snapshotDir(t, destDir), "neither run writes")
+
+	require.NoError(t, mergeArchives(srcDir, destDir, mergeOptions{Threshold: 0.6, SameIDs: true}))
+	assert.NotEqual(t, before, snapshotDir(t, destDir))
+}
