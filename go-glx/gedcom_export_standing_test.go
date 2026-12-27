@@ -1,0 +1,67 @@
+// Copyright 2025 Oracynth, Inc.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+
+package glx
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestExportGEDCOM_UnsettledClaims(t *testing.T) {
+	named := func(name string) *Person { return &Person{Properties: map[string]any{"name": name}} }
+	archive := func(linkStatus string) *GLXFile {
+		return &GLXFile{
+			Persons:   map[string]*Person{"p-c": named("Anna Pusch"), "p-f": named("Hans Pusch"), "p-m": named("Catharina Roth")},
+			Sources:   map[string]*Source{"s-reg": {Title: "Parish register"}, "s-tree": {Title: "Family tree"}},
+			Citations: map[string]*Citation{"c-reg": {SourceID: "s-reg", Properties: map[string]any{"locator": "p. 30"}}},
+			Events: map[string]*Event{
+				"ev-b": {Type: "birth", Date: "1700-03-04", Participants: []Participant{{Person: "p-c", Role: "principal"}}},
+			},
+			Relationships: map[string]*Relationship{"rel-pc": {Type: "parent_child", Participants: []Participant{
+				{Person: "p-f", Role: "parent"}, {Person: "p-m", Role: "parent"}, {Person: "p-c", Role: "child"},
+			}}},
+			Assertions: map[string]*Assertion{
+				"a-1": {Subject: EntityRef{Event: "ev-b"}, Property: "date", Value: "1700-03-04", Status: "proven", Citations: []string{"c-reg"}},
+				"a-2": {Subject: EntityRef{Event: "ev-b"}, Property: "date", Value: "1700-02-14", Status: "disproven", Sources: []string{"s-tree"}, Notes: NoteList{"A Wednesday"}},
+				"a-3": {Subject: EntityRef{Event: "ev-b"}, Participant: &Participant{Person: "p-c"}, Confidence: "low", Citations: []string{"c-reg"}},
+				"a-4": {
+					Subject: EntityRef{Relationship: "rel-pc"}, Participant: &Participant{Person: "p-f", Role: "parent"},
+					Status: linkStatus, Confidence: "medium", Citations: []string{"c-reg"}, Sources: []string{"s-tree"}, Notes: NoteList{"Two men of that name"},
+				},
+			},
+		}
+	}
+	export := func(version GEDCOMVersion, linkStatus string) string {
+		t.Helper()
+		data, _, err := ExportGEDCOM(archive(linkStatus), version, nil)
+		require.NoError(t, err)
+
+		return string(data)
+	}
+
+	out := export(GEDCOM551, "speculative")
+	assert.Contains(t, out, "3 NOTE Disproven: gives date 1700-02-14. A Wednesday\n")
+	assert.Contains(t, out, "2 NOTE Confidence: low: Anna Pusch in this event\n")
+	assert.Contains(t, out, "2 NOTE Speculative (confidence: medium): child of Hans Pusch. Two men of that name\n"+
+		"3 CONT Cited: Family tree; Parish register, p. 30\n", "names only the parent the assertion is about")
+	assert.NotContains(t, out, " STAT ")
+
+	assert.Contains(t, export(GEDCOM551, "disputed"), "2 STAT challenged\n2 NOTE Disputed")
+	assert.Contains(t, export(GEDCOM70, "disputed"), "2 STAT CHALLENGED\n2 NOTE Disputed")
+	assert.NotContains(t, export(GEDCOM70, "proven"), "child of")
+}
