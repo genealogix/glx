@@ -744,6 +744,37 @@ func TestAdd_AssertionParticipantPayload(t *testing.T) {
 	}
 }
 
+// An assertion with evidence and no payload says its subject exists (#1376).
+func TestAdd_AssertionExistential(t *testing.T) {
+	dir := initArchiveDir(t)
+	io, _, _ := TestIOStreams()
+	common := addCommonOptions{ArchivePath: dir}
+	if err := addPerson(io, &addPersonOptions{addCommonOptions: common, Given: "P"}); err != nil {
+		t.Fatalf("addPerson: %v", err)
+	}
+	if err := addSource(io, &addSourceOptions{addCommonOptions: common, Title: "Register"}); err != nil {
+		t.Fatalf("addSource: %v", err)
+	}
+
+	err := addAssertion(io, &addAssertionOptions{addCommonOptions: common, SubjectPerson: "person-p"})
+	if !errors.Is(err, ErrAddAssertionPayloadRequired) {
+		t.Errorf("without evidence: expected ErrAddAssertionPayloadRequired, got %v", err)
+	}
+
+	err = addAssertion(io, &addAssertionOptions{addCommonOptions: common, SubjectPerson: "person-p", Sources: []string{"source-register"}})
+	if err != nil {
+		t.Fatalf("addAssertion: %v", err)
+	}
+	archive := readBackArchive(t, dir)
+	assertion, ok := archive.Assertions["assertion-p-exists"]
+	if !ok {
+		t.Fatalf("expected assertion-p-exists; have %v", assertionKeys(archive))
+	}
+	if assertion.Property != "" || assertion.Value != "" || assertion.Participant != nil {
+		t.Errorf("existential assertion has a payload: %+v", assertion)
+	}
+}
+
 func TestAdd_AssertionRejectsPartialFactPayload(t *testing.T) {
 	dir := initArchiveDir(t)
 	io, _, _ := TestIOStreams()
