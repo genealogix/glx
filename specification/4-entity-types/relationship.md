@@ -10,7 +10,7 @@ layout: doc
 
 ## Overview
 
-A Relationship entity defines a connection between two or more persons. Relationships can be biological (parent-child), legal (marriage, adoption), social (godparent), or custom types defined by the archive.
+A Relationship entity defines a connection between persons, normally two or more. Relationships can be biological (parent-child), legal (marriage, adoption), social (godparent), or custom types defined by the archive.
 
 ## File Format
 
@@ -40,7 +40,7 @@ relationships:
 |-------|------|-------------|
 | Entity ID (map key) | string | Unique identifier (alphanumeric/hyphens, 1-64 chars) |
 | `type` | string | Relationship type from `vocabularies/relationship-types.glx` |
-| `participants` | array | Array of participant objects defining who is in the relationship (at least 2 required) |
+| `participants` | array | Array of participant objects defining who is in the relationship (at least 1 required; normally 2 or more, see [Unknown Participants](#unknown-participants)) |
 
 ### Optional Fields
 
@@ -508,6 +508,20 @@ relationships:
 
 Per-participant properties use the same vocabulary as relationship properties (`relationship-properties.glx`) and are validated against it. This is the same pattern used for [event participant properties](event.md#census-event-with-per-participant-properties).
 
+### Unknown Participants
+
+A relationship may list a single participant when a source shows that it existed but the other person is not known: a marriage recorded with only one spouse, for example, or a GEDCOM `FAM` record with only `HUSB` or `WIFE`. Leave the unknown person out rather than inventing a Person entity for them.
+
+```yaml
+relationships:
+  rel-marriage-bob-lane:
+    type: marriage
+    participants:
+      - person: person-bob-lane
+        role: spouse
+    notes: Married by 1850; wife not named
+```
+
 ## Participant Roles
 
 Participant roles (spouse, parent, child, etc.) are defined in the archive's `vocabularies/participant-roles.glx` file.
@@ -522,7 +536,7 @@ Participant roles (spouse, parent, child, etc.) are defined in the archive's `vo
 ## Validation Rules
 
 - Relationship type must be from the [relationship types vocabulary](vocabularies.md#relationship-types-vocabulary)
-- `participants` array must contain at least 2 participants
+- `participants` array must contain at least 1 participant
 - All person references must point to existing Person entities
 - Participant roles must be from the [participant roles vocabulary](vocabularies.md#participant-roles-vocabulary); an unknown role is an error, like any other structural type field (see [Vocabulary Validation](vocabularies.md#validation-errors-hard-failures))
 - A participant role whose `applies_to` excludes `relationship` generates a warning (see [Participant Roles - applies_to](vocabularies.md#applies_to-semantics))

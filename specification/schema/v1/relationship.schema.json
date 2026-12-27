@@ -19,7 +19,7 @@
     "participants": {
       "type": "array",
       "description": "Participants in the relationship",
-      "minItems": 2,
+      "minItems": 1,
       "items": {
         "type": "object",
         "required": ["person"],
