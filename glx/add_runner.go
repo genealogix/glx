@@ -1419,7 +1419,9 @@ func addAssertion(io *IOStreams, opts *addAssertionOptions) error {
 
 // validateAssertionPayload enforces the "either --property+--value OR
 // --participant" payload contract. --property without --value (or vice
-// versa) is rejected — half a fact assertion is not a valid shape.
+// versa) is rejected — half a fact assertion is not a valid shape. With none
+// of them the assertion is existential: it attests that the subject exists, and
+// must cite something, since the evidence is all it says (#1376).
 func validateAssertionPayload(opts *addAssertionOptions) error {
 	hasProperty := opts.Property != ""
 	hasValue := opts.Value != ""
@@ -1430,7 +1432,7 @@ func validateAssertionPayload(opts *addAssertionOptions) error {
 	switch {
 	case hasPartialFact:
 		return ErrAddAssertionPayloadRequired
-	case !hasFact && !hasParticipant:
+	case !hasFact && !hasParticipant && len(opts.Sources)+len(opts.Citations)+len(opts.Media) == 0:
 		return ErrAddAssertionPayloadRequired
 	case hasFact && hasParticipant:
 		return ErrAddAssertionPayloadConflict
@@ -1488,7 +1490,7 @@ func deriveAssertionID(archive *glxlib.GLXFile, opts *addAssertionOptions, subje
 		tail = participant.Role
 	}
 	if tail == "" {
-		tail = "fact"
+		tail = "exists"
 	}
 	base := glxlib.EntityID(glxlib.EntityIDPrefixAssertion, descriptor+" "+tail)
 

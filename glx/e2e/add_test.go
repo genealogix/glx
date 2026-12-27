@@ -327,3 +327,34 @@ func TestAdd_SourcePublicationKindsRespectArchiveVocabulary(t *testing.T) {
 	}
 	assertTreeUnchanged(t, before, archive)
 }
+
+// TestAddAssertion_Existential covers #1376: evidence with no property or
+// participant asserts that the subject exists, and proof reads it.
+func TestAddAssertion_Existential(t *testing.T) {
+	archive := t.TempDir()
+	for _, args := range [][]string{
+		{"init", "--no-git"},
+		{"add", "person", "--id", "p-parent", "--given", "Parent", "--sex", "male"},
+		{"add", "person", "--id", "p-child", "--given", "Child"},
+		{"add", "relationship", "--id", "rel-pc", "--type", "parent_child", "--parent", "p-parent", "--child", "p-child"},
+		{"add", "source", "--id", "s-1", "--title", "Register"},
+	} {
+		res := runGLX(t, archive, args...)
+		require.Zero(t, res.exitCode, res.stderr)
+	}
+
+	uncited := runGLX(t, archive, "add", "assertion", "--subject-relationship", "rel-pc")
+	assertExitWithStderr(t, uncited, "at least one --source, --citation or --media")
+
+	res := runGLX(t, archive, "add", "assertion", "--subject-relationship", "rel-pc", "--source", "s-1", "--status", "proven")
+	require.Zero(t, res.exitCode, res.stderr)
+	assert.Equal(t, "assertion-rel-pc-exists", strings.TrimSpace(res.stdout))
+	data, err := os.ReadFile(filepath.Join(archive, "assertions/assertion-rel-pc-exists.glx"))
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "property:")
+	assertArchiveValid(t, archive)
+
+	proof := runGLX(t, archive, "proof", "p-child", "--question", "parentage")
+	require.Zero(t, proof.exitCode, proof.stderr)
+	assert.Contains(t, proof.stdout, "Conclusion: PROVEN")
+}

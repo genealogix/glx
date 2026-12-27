@@ -81,7 +81,7 @@ var (
 	ErrAddExternalIDFormat                 = errors.New("--external-id must be in the form type:value")
 	ErrAddSubjectRequired                  = errors.New("exactly one of --subject-person, --subject-event, --subject-relationship, --subject-place is required")
 	ErrAddSubjectConflict                  = errors.New("--subject-* flags are mutually exclusive")
-	ErrAddAssertionPayloadRequired         = errors.New("an assertion needs either --property and --value, or --participant")
+	ErrAddAssertionPayloadRequired         = errors.New("an assertion needs --property and --value together, or --participant, or neither with at least one --source, --citation or --media (asserts that the subject exists)")
 	ErrAddAssertionPayloadConflict         = errors.New("--property/--value and --participant are mutually exclusive")
 	ErrAddPersonNameRequired               = errors.New("at least one of --given, --surname, or --id is required")
 	ErrAddRelationshipParticipantsRequired = errors.New("a relationship needs at least two participants (use --parent/--child or --participant)")
