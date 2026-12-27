@@ -88,37 +88,37 @@ func (glx *GLXFile) validateParentChildAges(result *ValidationResult, events *Pe
 		}
 
 		for _, parentID := range parentIDs {
-			parent, ok := glx.Persons[parentID]
-			if !ok || parent == nil {
-				continue
-			}
-			parentBirth := extractEventYear(events, parentID, EventTypeBirth)
+			parentBirth := glx.personBirthYear(events, parentID)
 			if parentBirth == 0 {
 				continue
 			}
 
 			for _, childID := range childIDs {
-				child, ok := glx.Persons[childID]
-				if !ok || child == nil {
-					continue
-				}
-				childBirth := extractEventYear(events, childID, EventTypeBirth)
-				if childBirth == 0 {
+				childBirth := glx.personBirthYear(events, childID)
+				if childBirth == 0 || parentBirth <= childBirth {
 					continue
 				}
 
-				if parentBirth > childBirth {
-					result.Warnings = append(result.Warnings, ValidationWarning{
-						SourceType: EntityTypeRelationships,
-						SourceID:   relID,
-						Field:      fieldParticipants,
-						Message: fmt.Sprintf("%s[%s]: parent %s (born %d) is born after child %s (born %d)",
-							EntityTypeRelationships, relID, parentID, parentBirth, childID, childBirth),
-					})
-				}
+				result.Warnings = append(result.Warnings, ValidationWarning{
+					SourceType: EntityTypeRelationships,
+					SourceID:   relID,
+					Field:      fieldParticipants,
+					Message: fmt.Sprintf("%s[%s]: parent %s (born %d) is born after child %s (born %d)",
+						EntityTypeRelationships, relID, parentID, parentBirth, childID, childBirth),
+				})
 			}
 		}
 	}
+}
+
+// personBirthYear returns the birth year of a person in the archive, or 0 when
+// the person does not exist or has no birth event with a parseable year.
+func (glx *GLXFile) personBirthYear(events *PersonEventIndex, personID string) int {
+	if glx.Persons[personID] == nil {
+		return 0
+	}
+
+	return extractEventYear(events, personID, EventTypeBirth)
 }
 
 // validateMarriageBeforeBirth checks that marriage events do not occur before
