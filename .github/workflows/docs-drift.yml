@@ -10,14 +10,10 @@ on:
       - 'Makefile'
       - 'docs/cli/**'
       - '.github/workflows/docs-drift.yml'
+  # No path filter: a check that is required to merge must report on every
+  # pull request, or one that touches none of the paths waits for it forever
+  # (#927).
   pull_request:
-    paths:
-      - '**.go'
-      - 'go.mod'
-      - 'go.sum'
-      - 'Makefile'
-      - 'docs/cli/**'
-      - '.github/workflows/docs-drift.yml'
 
 permissions:
   contents: read
