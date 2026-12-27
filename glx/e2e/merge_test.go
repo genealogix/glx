@@ -232,20 +232,25 @@ func TestMerge_IdenticalEntitiesAreQuiet(t *testing.T) {
 	assertArchiveValid(t, dest)
 }
 
-// TestMerge_KeepsPeopleWithReusedIDs guards #1668: two GEDCOM imports both
-// start at person-1, and the merge used to give one family's child the other's
-// person as a parent.
+// TestMerge_KeepsPeopleWithReusedIDs guards #1668: two archives that both
+// number their people from person-1 name different people, and the merge used
+// to give one family's child the other's person as a parent.
 func TestMerge_KeepsPeopleWithReusedIDs(t *testing.T) {
-	const header = "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n"
 	root := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(root, "a.ged"), []byte(header+"0 @I1@ INDI\n1 NAME Eve /Reed/\n0 TRLR\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "b.ged"), []byte(header+
-		"0 @I1@ INDI\n1 NAME Ada /Finch/\n1 FAMS @F1@\n0 @I2@ INDI\n1 NAME Hal /Brook/\n1 FAMS @F1@\n"+
-		"0 @I3@ INDI\n1 NAME Bea /Brook/\n1 FAMC @F1@\n"+
-		"0 @F1@ FAM\n1 HUSB @I2@\n1 WIFE @I1@\n1 CHIL @I3@\n0 TRLR\n"), 0o600))
-	for _, name := range []string{"a", "b"} {
-		res := runGLX(t, root, "import", name+".ged", "-o", name)
+	parentOf := func(id, parent, child string) string {
+		return "  " + id + ":\n    type: parent_child\n    participants:\n" +
+			"      - person: " + parent + "\n        role: parent\n      - person: " + child + "\n        role: child\n"
+	}
+	for name, records := range map[string]string{
+		"a": "persons:\n  person-1:\n    properties:\n      name: Eve Reed\n",
+		"b": "persons:\n  person-1:\n    properties:\n      name: Ada Finch\n" +
+			"  person-2:\n    properties:\n      name: Hal Brook\n  person-3:\n    properties:\n      name: Bea Brook\n" +
+			"relationships:\n" + parentOf("relationship-1", "person-1", "person-3") + parentOf("relationship-2", "person-2", "person-3"),
+	} {
+		dir := filepath.Join(root, name)
+		res := runGLX(t, root, "init", dir)
 		require.Zero(t, res.exitCode, res.stderr)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "family.glx"), []byte(records), 0o600))
 	}
 	dest, source := filepath.Join(root, "a"), filepath.Join(root, "b")
 	same := filepath.Join(root, "same")
