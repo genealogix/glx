@@ -115,6 +115,8 @@ type MergeDuplicateParticipant struct {
 // Other relationships are retained. If any of them contains both merge IDs,
 // the merge is refused before mutation rather than collapsing participants or
 // silently deleting evidence. Pre-existing self-links do not block a merge.
+// A possibly_same_person relationship between the two whose assertions are all
+// disproven also refuses the merge (ErrMergeIdentityDisproven).
 // Whole assertions depending on removed relationships through their subject,
 // vocabulary-typed value or participant properties are deleted regardless of
 // status/confidence. This extends transitively through assertion-typed values
@@ -190,6 +192,9 @@ func MergePersons(glx *GLXFile, keepID, dropID string, opts MergePersonsOptions)
 	if err := validateMergeRelationshipCollapses(glx, keepID, dropID); err != nil {
 		return nil, err
 	}
+	if err := validateMergeIdentityNotDisproven(glx, keepID, dropID); err != nil {
+		return nil, err
+	}
 
 	// Prepare a detached outcome. Validation/reporting failures must not leave
 	// the caller with a partly merged archive or mutated property values.
@@ -238,6 +243,35 @@ func validateMergeRelationshipCollapses(archive *GLXFile, keepID, dropID string)
 		}
 		if haveKeep && haveDrop {
 			return fmt.Errorf("%w: relationship %s contains both merge persons; resolve it before merging to avoid collapsing participants", ErrValidationFailed, id)
+		}
+	}
+
+	return nil
+}
+
+// assertionPropertyExists is the property name archives use to assert that a
+// relationship exists, equivalent to an assertion with no property.
+const assertionPropertyExists = "exists"
+
+// validateMergeIdentityNotDisproven refuses a merge the archive itself rules
+// out: a possibly_same_person relationship between the two records whose
+// assertions are all disproven concludes that they are different people, and
+// the merge would delete that conclusion (#1605).
+func validateMergeIdentityNotDisproven(archive *GLXFile, keepID, dropID string) error {
+	for _, relationshipID := range resolvedPersonRelationships(archive, keepID, dropID) {
+		var assertions []*Assertion
+		var assertionIDs []string
+		for _, id := range slices.Sorted(maps.Keys(archive.Assertions)) {
+			a := archive.Assertions[id]
+			if a == nil || a.Subject.Relationship != relationshipID || (a.Property != "" && a.Property != assertionPropertyExists) {
+				continue
+			}
+			assertions = append(assertions, a)
+			assertionIDs = append(assertionIDs, id)
+		}
+		if StandingFromAssertions(assertions) == RelationshipStandingDisproven {
+			return fmt.Errorf("%w: relationship %s between %s and %s is disproven by %s; change that conclusion first if it is wrong",
+				ErrMergeIdentityDisproven, relationshipID, keepID, dropID, strings.Join(assertionIDs, ", "))
 		}
 	}
 
