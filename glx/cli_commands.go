@@ -2223,12 +2223,21 @@ into the destination. Duplicate or conflicting items (entities,
 vocabularies, property definitions, and metadata) are reported and skipped
 (the destination version is kept).
 
-The merge is refused when the archives use one ID for entities that differ and
-something new in the source refers to it, because the new entity would be
-attached to the destination's version: two GEDCOM imports both start at
-person-1, for example. Rename one side with ` + "`glx rename`" + `, or pass --same-ids
-when each ID is the same entity in both archives, as in two copies of one
-archive that were edited separately.
+Two archives built separately can use one ID for different things: two GEDCOM
+imports can both have a person-1. When a source entity differs from the
+destination's entity with the same ID, both are kept. The source's gets a new
+ID (person-1-2), everything in the source that refers to it follows, and the
+merge lists the new IDs. This works for every entity type and any style of ID.
+Entities that are identical in both archives are merged.
+
+When a source person looks like someone the destination already has, with a
+similar name and a matching birth or death year, the two are linked with a
+possibly_same_person relationship for you to review. Join them with
+` + "`glx merge-persons`" + `, or mark the link disproven.
+
+Pass --same-ids when the archives are two edited copies of one archive. An ID
+then always means the same entity: if the copies differ, the destination's
+version is kept and the difference is reported. No links are added.
 
 For multi-file archives, media binaries referenced by source Media entities
 are copied from the source's media/files/ into the destination's
@@ -2263,7 +2272,7 @@ func init() {
 	mergeCmd.Flags().StringVar(&mergeInto, "into", ".", "Destination archive path")
 	mergeCmd.Flags().BoolVar(&mergePreview, "preview", false, "Show detailed merge preview with duplicate detection")
 	mergeCmd.Flags().Float64Var(&mergeThreshold, "threshold", defaultMergeThreshold, "Similarity threshold for duplicate detection in preview (0.0-1.0)")
-	mergeCmd.Flags().BoolVar(&mergeSameIDs, "same-ids", false, "Treat an ID both archives define differently as the same entity")
+	mergeCmd.Flags().BoolVar(&mergeSameIDs, "same-ids", false, "Treat a shared ID as the same entity, as in two edited copies of one archive")
 }
 
 func runMerge(_ *cobra.Command, args []string) error {

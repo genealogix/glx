@@ -16,6 +16,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -548,8 +549,8 @@ func TestMergeArchives_RejectsAmbiguousMediaDirectoriesBeforeWriting(t *testing.
 }
 
 func TestMergeArchives_SkipsBinaryWhenMediaEntityConflicts(t *testing.T) {
-	// When a source Media entity collides with a destination entity by ID,
-	// Merge() keeps the destination version. The source binary then has no
+	// With --same-ids a source Media entity that collides with a destination
+	// entity by ID is skipped. The source binary then has no
 	// referent in the merged archive and copying it would orphan the file.
 	destDir := t.TempDir()
 	srcDir := t.TempDir()
@@ -584,7 +585,7 @@ func TestMergeArchives_SkipsBinaryWhenMediaEntityConflicts(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(srcDir, "media", "files"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(srcDir, "media", "files", "src-only.jpg"), []byte("SRC"), 0o644))
 
-	require.NoError(t, mergeArchives(srcDir, destDir, mergeOptions{Threshold: 0.6}))
+	require.NoError(t, mergeArchives(srcDir, destDir, mergeOptions{Threshold: 0.6, SameIDs: true}))
 
 	// src-only.jpg must NOT have been copied — its Media entity didn't survive
 	_, err = os.Stat(filepath.Join(destDir, "media", "files", "src-only.jpg"))
@@ -761,34 +762,68 @@ func TestMergeArchives_RefusesSingleFileArchiveDirectory(t *testing.T) {
 	assert.Contains(t, merged.Persons, "person-b")
 }
 
-func TestMergeArchives_RefusesIDsNamingDifferentEntities(t *testing.T) {
-	write := func(archive *glxlib.GLXFile) string {
-		t.Helper()
-		dir := t.TempDir()
-		require.NoError(t, glxlib.LoadStandardVocabulariesIntoGLX(archive))
-		serializer := glxlib.NewSerializer(&glxlib.SerializerOptions{Validate: false})
-		files, err := serializer.SerializeMultiFileToMap(archive)
-		require.NoError(t, err)
-		require.NoError(t, writeFilesToDir(dir, files))
+// writeMergeArchive writes archive to a new directory with the standard
+// vocabularies.
+func writeMergeArchive(t *testing.T, archive *glxlib.GLXFile) string {
+	t.Helper()
+	dir := t.TempDir()
+	require.NoError(t, glxlib.LoadStandardVocabulariesIntoGLX(archive))
+	files, err := glxlib.NewSerializer(&glxlib.SerializerOptions{Validate: false}).SerializeMultiFileToMap(archive)
+	require.NoError(t, err)
+	require.NoError(t, writeFilesToDir(dir, files))
 
-		return dir
-	}
+	return dir
+}
+
+func TestMergeArchives_KeepsBothRecordsOfReusedIDs(t *testing.T) {
 	named := func(name string) *glxlib.Person { return &glxlib.Person{Properties: map[string]any{"name": name}} }
+	birth := func(person string) *glxlib.Event {
+		return &glxlib.Event{Type: "birth", Date: "1850", Participants: []glxlib.Participant{{Person: person, Role: "principal"}}}
+	}
+	dest := &glxlib.GLXFile{
+		Persons: map[string]*glxlib.Person{"person-1": named("Eve Reed"), "person-2": named("Ada Finch")},
+		Events:  map[string]*glxlib.Event{"event-1": birth("person-2")},
+		Media:   map[string]*glxlib.Media{"media-1": {URI: "media/files/photo.jpg", Title: "Eve"}},
+	}
 	source := &glxlib.GLXFile{
 		Persons: map[string]*glxlib.Person{"person-1": named("Ada Finch")},
-		Events:  map[string]*glxlib.Event{},
+		Events:  map[string]*glxlib.Event{"event-1": birth("person-1")},
+		Media:   map[string]*glxlib.Media{"media-1": {URI: "media/files/photo.jpg", Title: "Ada"}},
 	}
-	for _, id := range []string{"event-1", "event-2", "event-3", "event-4"} {
-		source.Events[id] = &glxlib.Event{Type: "residence", Participants: []glxlib.Participant{{Person: "person-1", Role: "principal"}}}
+	for i := range 25 {
+		id := fmt.Sprintf("person-extra-%c", 'a'+i)
+		dest.Persons[id], source.Persons[id] = named("Dest "+id), named("Source "+id)
 	}
-	srcDir := write(source)
-	destDir := write(&glxlib.GLXFile{Persons: map[string]*glxlib.Person{"person-1": named("Eve Reed")}})
+	destDir, srcDir := writeMergeArchive(t, dest), writeMergeArchive(t, source)
+	for dir, content := range map[string]string{destDir: "EVE", srcDir: "ADA"} {
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "media", "files"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "media", "files", "photo.jpg"), []byte(content), 0o600))
+	}
+	sameDir := t.TempDir()
+	require.NoError(t, os.CopyFS(sameDir, os.DirFS(destDir)))
 	before := snapshotDir(t, destDir)
 
-	require.ErrorIs(t, mergeArchives(srcDir, destDir, mergeOptions{Threshold: 0.6}), ErrMergeIDCollision)
-	require.NoError(t, mergeArchives(srcDir, destDir, mergeOptions{Threshold: 0.6, Preview: true}), "a preview reports the collision")
-	assert.Equal(t, before, snapshotDir(t, destDir), "neither run writes")
+	require.NoError(t, mergeArchives(srcDir, destDir, mergeOptions{Threshold: 0.6, Preview: true}))
+	assert.Equal(t, before, snapshotDir(t, destDir), "a preview writes nothing")
 
-	require.NoError(t, mergeArchives(srcDir, destDir, mergeOptions{Threshold: 0.6, SameIDs: true}))
-	assert.NotEqual(t, before, snapshotDir(t, destDir))
+	require.NoError(t, mergeArchives(srcDir, destDir, mergeOptions{Threshold: 0.6}))
+	merged, _, err := LoadArchiveWithOptions(destDir, false)
+	require.NoError(t, err)
+	assert.Len(t, merged.Persons, 53)
+	assert.Equal(t, "Eve Reed", glxlib.PersonDisplayName(merged.Persons["person-1"]))
+	assert.Equal(t, "Ada Finch", glxlib.PersonDisplayName(merged.Persons["person-1-2"]))
+	assert.Equal(t, "person-1-2", merged.Events["event-1-2"].Participants[0].Person)
+	require.Contains(t, merged.Media, "media-1-2")
+	photo, err := os.ReadFile(filepath.Join(destDir, filepath.FromSlash(merged.Media["media-1-2"].URI)))
+	require.NoError(t, err)
+	assert.Equal(t, "ADA", string(photo), "the source media keeps its own file")
+	const link = "relationship-possibly-same-person-2"
+	require.Contains(t, merged.Relationships, link, "Ada is in both archives")
+	assert.Equal(t, glxlib.RelationshipTypePossiblySamePerson, merged.Relationships[link].Type)
+
+	require.NoError(t, mergeArchives(srcDir, sameDir, mergeOptions{Threshold: 0.6, SameIDs: true}))
+	same, _, err := LoadArchiveWithOptions(sameDir, false)
+	require.NoError(t, err)
+	assert.Len(t, same.Persons, 27, "--same-ids keeps the destination's version")
+	assert.Empty(t, same.Relationships)
 }

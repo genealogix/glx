@@ -232,47 +232,51 @@ func TestMerge_IdenticalEntitiesAreQuiet(t *testing.T) {
 	assertArchiveValid(t, dest)
 }
 
-// TestMerge_RefusesReusedIDs guards #1668: two GEDCOM imports both start at
-// person-1, and the merge used to give one family's child the other's person
-// as a parent.
-func TestMerge_RefusesReusedIDs(t *testing.T) {
+// TestMerge_KeepsPeopleWithReusedIDs guards #1668: two GEDCOM imports both
+// start at person-1, and the merge used to give one family's child the other's
+// person as a parent.
+func TestMerge_KeepsPeopleWithReusedIDs(t *testing.T) {
 	const header = "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n"
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "a.ged"), []byte(header+"0 @I1@ INDI\n1 NAME Eve /Reed/\n0 TRLR\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "b.ged"), []byte(header+
-		"0 @I1@ INDI\n1 NAME Ada /Finch/\n1 FAMS @F1@\n0 @I2@ INDI\n1 NAME Bea /Brook/\n1 FAMC @F1@\n"+
-		"0 @F1@ FAM\n1 WIFE @I1@\n1 CHIL @I2@\n0 TRLR\n"), 0o600))
+		"0 @I1@ INDI\n1 NAME Ada /Finch/\n1 FAMS @F1@\n0 @I2@ INDI\n1 NAME Hal /Brook/\n1 FAMS @F1@\n"+
+		"0 @I3@ INDI\n1 NAME Bea /Brook/\n1 FAMC @F1@\n"+
+		"0 @F1@ FAM\n1 HUSB @I2@\n1 WIFE @I1@\n1 CHIL @I3@\n0 TRLR\n"), 0o600))
 	for _, name := range []string{"a", "b"} {
 		res := runGLX(t, root, "import", name+".ged", "-o", name)
 		require.Zero(t, res.exitCode, res.stderr)
 	}
-	dest := filepath.Join(root, "a")
-	before := snapshotTree(t, dest)
-
-	refused := runGLX(t, root, "merge", "b", "--into", "a")
-	assertExitWithStderr(t, refused, "merge refused")
-	assert.Contains(t, refused.stderr, "persons[person-1]")
-	assert.Contains(t, refused.stderr, "glx rename")
-	assertTreeUnchanged(t, before, dest)
+	dest, source := filepath.Join(root, "a"), filepath.Join(root, "b")
+	same := filepath.Join(root, "same")
+	require.NoError(t, os.CopyFS(same, os.DirFS(dest)))
+	before, sourceBefore := snapshotTree(t, dest), snapshotTree(t, source)
 
 	preview := runGLX(t, root, "merge", "b", "--into", "a", "--preview")
 	require.Zero(t, preview.exitCode, preview.stderr)
-	assert.Contains(t, preview.stderr, "would be refused")
+	assert.Contains(t, preview.stdout, "Ada Finch")
 	assertTreeUnchanged(t, before, dest)
 
-	// The explicit decision that the IDs match restores the old behavior.
-	sameDest := filepath.Join(root, "same")
-	require.NoError(t, os.CopyFS(sameDest, os.DirFS(dest)))
-	same := runGLX(t, root, "merge", "b", "--into", sameDest, "--same-ids")
-	require.Zero(t, same.exitCode, same.stderr)
-
-	// Renaming one side keeps both families intact.
-	renamed := runGLX(t, root, "rename", "person-1", "eve-reed", "-a", "a")
-	require.Zero(t, renamed.exitCode, renamed.stderr)
 	merged := runGLX(t, root, "merge", "b", "--into", "a")
 	require.Zero(t, merged.exitCode, merged.stderr)
-	ancestors := runGLX(t, root, "ancestors", "person-2", "-a", "a")
+	assert.Contains(t, merged.stdout, "New IDs (1")
+	assert.Contains(t, merged.stdout, "3 persons")
+	assertArchiveValid(t, dest)
+	assertTreeUnchanged(t, sourceBefore, source)
+
+	ancestors := runGLX(t, root, "ancestors", "person-3", "-a", "a")
 	require.Zero(t, ancestors.exitCode, ancestors.stderr)
 	assert.Contains(t, ancestors.stdout, "Ada Finch")
+	assert.Contains(t, ancestors.stdout, "Hal Brook")
 	assert.NotContains(t, ancestors.stdout, "Eve Reed")
+	eve := runGLX(t, root, "descendants", "person-1", "-a", "a")
+	require.Zero(t, eve.exitCode, eve.stderr)
+	assert.Contains(t, eve.stdout, "Eve Reed")
+	assert.NotContains(t, eve.stdout, "Bea Brook")
+
+	// Saying the IDs match keeps the destination's person, as before.
+	sameIDs := runGLX(t, root, "merge", "b", "--into", "same", "--same-ids")
+	require.Zero(t, sameIDs.exitCode, sameIDs.stderr)
+	assert.Contains(t, sameIDs.stdout, "2 persons")
+	assert.NotContains(t, sameIDs.stdout, "New IDs")
 }

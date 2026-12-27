@@ -19,7 +19,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	glxlib "github.com/genealogix/glx/go-glx"
 )
@@ -114,8 +113,8 @@ func entityCounts(g *glxlib.GLXFile) counts {
 type mergeOptions struct {
 	Preview   bool
 	Threshold float64
-	// SameIDs says that an ID both archives define differently is still the
-	// same entity, so new source entities may attach to the destination's.
+	// SameIDs says that a shared ID always means the same entity, as in two
+	// edited copies of one archive, so the destination's version is kept.
 	SameIDs bool
 }
 
@@ -193,6 +192,21 @@ func mergeArchives(srcPath, destPath string, opts mergeOptions) error {
 		src = loaded
 	}
 
+	// Records of independent archives can share an ID by accident (#1668), so
+	// the source's get their own before anything compares or merges the two.
+	var reassigned []glxlib.ReassignedID
+	var links []glxlib.PossibleDuplicateLink
+	if !opts.SameIDs {
+		src, reassigned, err = glxlib.SeparateSharedIDs(dest, src)
+		if err != nil {
+			return fmt.Errorf("comparing entity IDs: %w", err)
+		}
+		links, err = glxlib.FindPossibleDuplicateLinks(dest, src)
+		if err != nil {
+			return fmt.Errorf("looking for people in both archives: %w", err)
+		}
+	}
+
 	// Run cross-archive duplicate detection before merge (both archives still intact).
 	// Snapshot dest person IDs so labels can attribute each person to the archive
 	// it originated in — post-merge, dest contains src persons too, which would
@@ -213,23 +227,11 @@ func mergeArchives(srcPath, destPath string, opts mergeOptions) error {
 		}
 	}
 
-	// An ID the archives use for different entities would attach the source's
-	// new entities to the destination's (#1668). Look before the merge mixes them.
-	var collisions []glxlib.MergeIDCollision
-	if !opts.SameIDs {
-		collisions, err = glxlib.FindMergeIDCollisions(dest, src)
-		if err != nil {
-			return fmt.Errorf("comparing entity IDs: %w", err)
-		}
-		if len(collisions) > 0 && !opts.Preview {
-			printMergeCollisions(collisions)
-
-			return ErrMergeIDCollision
-		}
-	}
-
 	// Merge
 	result := mergeArchivesInMemory(dest, src)
+	if err := glxlib.AddPossibleDuplicateLinks(dest, links); err != nil {
+		return fmt.Errorf("linking people in both archives: %w", err)
+	}
 
 	// Plan source media binary copies after the merge, so equality is judged
 	// on the URIs the source archive wrote. A source entity the merge added is
@@ -260,6 +262,8 @@ func mergeArchives(srcPath, destPath string, opts mergeOptions) error {
 	// Report
 	termPrintf("Merging %s into %s\n\n", srcPath, destPath)
 	printMergeReport(result)
+	printReassignedIDs(reassigned, dest, opts.Preview)
+	printPossibleDuplicateLinks(links, dest)
 
 	// Show cross-archive duplicates in preview mode
 	if opts.Preview && dupResult != nil {
@@ -273,10 +277,6 @@ func mergeArchives(srcPath, destPath string, opts mergeOptions) error {
 				termPrintf(" (%d renamed to avoid name collisions)", result.MediaFilesRenamed)
 			}
 			termPrintln("")
-		}
-		if len(collisions) > 0 {
-			printMergeCollisions(collisions)
-			termErrorln("Without --same-ids this merge would be refused.")
 		}
 		termPrintln("\n(preview — no files written)")
 
@@ -375,20 +375,41 @@ func warnOrphanSourceMedia(srcPath string, src *glxlib.GLXFile) {
 	)
 }
 
-// printMergeCollisions names the IDs that stop a merge and what refers to them.
-func printMergeCollisions(collisions []glxlib.MergeIDCollision) {
-	termErrorf("%d ID(s) name different entities in the two archives, and new source entities refer to them:\n", len(collisions))
-	for _, collision := range collisions {
-		const shown = 3
-		referrers := collision.Referrers
-		more := ""
-		if len(referrers) > shown {
-			more = fmt.Sprintf(" and %d more", len(referrers)-shown)
-			referrers = referrers[:shown]
-		}
-		termErrorf("  %s[%s] (referred to by %s%s)\n", collision.EntityType, collision.ID, strings.Join(referrers, ", "), more)
+// printReassignedIDs says which source entities got a new ID: people by name,
+// all of them in a preview, and the rest as counts.
+func printReassignedIDs(reassigned []glxlib.ReassignedID, merged *glxlib.GLXFile, all bool) {
+	if len(reassigned) == 0 {
+		return
 	}
-	termErrorln("If they are different, rename one side with `glx rename <id> <new-id>`. If each ID is the same entity in both archives, pass --same-ids.")
+	const shown = 20
+	totals := make(map[glxlib.EntityType]int)
+	termPrintf("\n  New IDs (%d — the destination uses the old ID for something else):\n", len(reassigned))
+	for _, entity := range reassigned {
+		totals[entity.EntityType]++
+		if entity.EntityType == glxlib.EntityTypePersons && (all || totals[entity.EntityType] <= shown) {
+			termPrintf("    %s → %s  %s\n", entity.OldID, entity.NewID, personLabel(merged, entity.NewID))
+		}
+	}
+	if more := totals[glxlib.EntityTypePersons] - shown; more > 0 && !all {
+		termPrintf("    and %d more persons (--preview lists all)\n", more)
+	}
+	for _, kind := range glxlib.AllEntityTypes {
+		if kind != glxlib.EntityTypePersons && totals[kind] > 0 {
+			termPrintf("    %d %s\n", totals[kind], kind)
+		}
+	}
+	termPrintln("  If these are two copies of one archive, merge with --same-ids instead.")
+}
+
+// printPossibleDuplicateLinks names the people the merge links for review.
+func printPossibleDuplicateLinks(links []glxlib.PossibleDuplicateLink, merged *glxlib.GLXFile) {
+	if len(links) == 0 {
+		return
+	}
+	termPrintf("\n  Possibly the same person (%d — linked with possibly_same_person for review):\n", len(links))
+	for _, link := range links {
+		termPrintf("    %s and %s  %s  (score: %.2f)\n", link.DestPerson, link.SourcePerson, personLabel(merged, link.SourcePerson), link.Score)
+	}
 }
 
 func printMergeReport(result *mergeResult) {
