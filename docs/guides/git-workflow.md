@@ -250,7 +250,7 @@ First, a distinction that trips people up. There are two different "merges":
 | | Use |
 |---|---|
 | `git merge` | Combining **branches of the same repository** — hypothesis branches, collaborators' PRs. Git matches files line-by-line. |
-| [`glx merge`](../cli/glx_merge.md) | Combining **two separate archives** — a cousin's independently-built archive into yours. Entities are copied by ID; there is no shared Git history to merge. |
+| [`glx merge`](../cli/glx_merge.md) | Combining **two separate archives** — a cousin's independently-built archive into yours. Different records that share an ID are both kept, and the incoming one gets a new ID; there is no shared Git history to merge. |
 
 If you and your cousin both cloned the same repository, you want `git merge` (via pull requests). If you built archives independently and discovered the overlap later, you want `glx merge` — see the [Hands-On CLI Guide](hands-on-cli-guide.md#archive-merging).
 
