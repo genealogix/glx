@@ -115,8 +115,8 @@ type MergeDuplicateParticipant struct {
 // Other relationships are retained. If any of them contains both merge IDs,
 // the merge is refused before mutation rather than collapsing participants or
 // silently deleting evidence. Pre-existing self-links do not block a merge.
-// A possibly_same_person relationship between the two whose assertions are all
-// disproven also refuses the merge (ErrMergeIdentityDisproven).
+// A possibly_same_person relationship between the two that is disproven by an
+// assertion and proven by none also refuses the merge (ErrMergeIdentityDisproven).
 // Whole assertions depending on removed relationships through their subject,
 // vocabulary-typed value or participant properties are deleted regardless of
 // status/confidence. This extends transitively through assertion-typed values
@@ -254,28 +254,55 @@ func validateMergeRelationshipCollapses(archive *GLXFile, keepID, dropID string)
 const assertionPropertyExists = "exists"
 
 // validateMergeIdentityNotDisproven refuses a merge the archive itself rules
-// out: a possibly_same_person relationship between the two records whose
-// assertions are all disproven concludes that they are different people, and
-// the merge would delete that conclusion (#1605).
+// out: a possibly_same_person relationship between the two records with a
+// disproven identity and no proven one concludes that they are different
+// people, and the merge would delete that conclusion (#1605).
 func validateMergeIdentityNotDisproven(archive *GLXFile, keepID, dropID string) error {
 	for _, relationshipID := range resolvedPersonRelationships(archive, keepID, dropID) {
-		var assertions []*Assertion
-		var assertionIDs []string
+		proven := false
+		var disprovenBy []string
 		for _, id := range slices.Sorted(maps.Keys(archive.Assertions)) {
 			a := archive.Assertions[id]
-			if a == nil || a.Subject.Relationship != relationshipID || (a.Property != "" && a.Property != assertionPropertyExists) {
+			if a == nil || a.Subject.Relationship != relationshipID {
 				continue
 			}
-			assertions = append(assertions, a)
-			assertionIDs = append(assertionIDs, id)
+			switch identityConclusion(a) {
+			case standingStatusProven:
+				proven = true
+			case standingStatusDisproven:
+				disprovenBy = append(disprovenBy, id)
+			}
 		}
-		if StandingFromAssertions(assertions) == RelationshipStandingDisproven {
-			return fmt.Errorf("%w: relationship %s between %s and %s is disproven by %s; change that conclusion first if it is wrong",
-				ErrMergeIdentityDisproven, relationshipID, keepID, dropID, strings.Join(assertionIDs, ", "))
+		if len(disprovenBy) > 0 && !proven {
+			return fmt.Errorf("%w: relationship %s between %s and %s is ruled out by %s; change that conclusion first if it is wrong",
+				ErrMergeIdentityDisproven, relationshipID, keepID, dropID, strings.Join(disprovenBy, ", "))
 		}
 	}
 
 	return nil
+}
+
+// identityConclusion returns proven or disproven when the assertion settles
+// whether its relationship exists, and "" when it does not. Denying existence
+// (`exists: false`) reverses the status: proving the denial disproves the link.
+func identityConclusion(a *Assertion) string {
+	denied := false
+	if a.Property != "" {
+		value := strings.TrimSpace(a.Value)
+		denied = strings.EqualFold(value, "false")
+		if a.Property != assertionPropertyExists || (!denied && value != "" && !strings.EqualFold(value, "true")) {
+			return ""
+		}
+	}
+	proven, disproven := equalStatus(strings.TrimSpace(a.Status), standingStatusProven), AssertionIsDisproven(a)
+	switch {
+	case !proven && !disproven:
+		return ""
+	case proven != denied:
+		return standingStatusProven
+	default:
+		return standingStatusDisproven
+	}
 }
 
 // resolvedPersonRelationships finds only binary identity candidates for this

@@ -346,7 +346,7 @@ func TestMergePersons_RefusesDisprovenIdentity(t *testing.T) {
 				assertTreeUnchanged(t, before, archive)
 			}
 
-			// A surviving assertion leaves the identity open, so the merge goes ahead.
+			// A proven assertion supports the identity, so the merge goes ahead.
 			write("assertions/identity.glx", "assertions:\n"+assertion("a-not-same", "disproven")+assertion("a-same", "proven"))
 			result := runGLX(t, archive, "merge-persons", mergeKeepID, mergeDropID, "--yes")
 			require.Zero(t, result.exitCode, result.stderr)

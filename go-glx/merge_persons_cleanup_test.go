@@ -401,3 +401,47 @@ func TestCollectMergeAffectedPeople_FollowsEventBoundaries(t *testing.T) {
 	require.True(t, people["a"])
 	require.True(t, people["b"])
 }
+
+func TestMergePersons_RefusesDisprovenIdentity(t *testing.T) {
+	claim := func(property, value, status string) *Assertion {
+		return &Assertion{Subject: EntityRef{Relationship: "r-same"}, Property: property, Value: value, Status: status, Sources: []string{"s"}}
+	}
+	for name, test := range map[string]struct {
+		assertions []*Assertion
+		refused    bool
+	}{
+		"disproven":                 {[]*Assertion{claim("", "", "disproven")}, true},
+		"exists disproven":          {[]*Assertion{claim("exists", "true", "disproven")}, true},
+		"denial proven":             {[]*Assertion{claim("exists", "false", "proven")}, true},
+		"denial disproven":          {[]*Assertion{claim("exists", "false", "disproven")}, false},
+		"denial speculative":        {[]*Assertion{claim("exists", "false", "speculative")}, false},
+		"disproven and speculative": {[]*Assertion{claim("", "", "speculative"), claim("", "", "disproven")}, true},
+		"disproven and proven":      {[]*Assertion{claim("", "", "proven"), claim("", "", "disproven")}, false},
+		"other property disproven":  {[]*Assertion{claim("started_on", "1850", "disproven")}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			archive := newTwoPersonArchive()
+			archive.Relationships = map[string]*Relationship{
+				"r-same": {Type: RelationshipTypePossiblySamePerson, Participants: []Participant{{Person: "person-keep"}, {Person: "person-drop"}}},
+			}
+			archive.Sources = map[string]*Source{"s": {Title: "Deed books"}}
+			archive.Assertions = map[string]*Assertion{}
+			for i, a := range test.assertions {
+				archive.Assertions[fmt.Sprintf("a-%d", i)] = a
+			}
+			require.NoError(t, MergeStandardVocabularies(archive))
+			before := cloneMergeArchive(archive)
+
+			_, err := MergePersons(archive, "person-keep", "person-drop", MergePersonsOptions{})
+			if !test.refused {
+				require.NoError(t, err)
+
+				return
+			}
+			require.ErrorIs(t, err, ErrMergeIdentityDisproven)
+			assert.Equal(t, before.Persons, archive.Persons)
+			assert.Equal(t, before.Relationships, archive.Relationships)
+			assert.Equal(t, before.Assertions, archive.Assertions)
+		})
+	}
+}
