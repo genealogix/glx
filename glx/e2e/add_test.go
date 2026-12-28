@@ -348,6 +348,20 @@ func TestAddAssertion_Existential(t *testing.T) {
 	uncited := runGLX(t, archive, "add", "assertion", "--subject-relationship", "rel-pc")
 	assertExitWithStderr(t, uncited, "at least one --source, --citation or --media")
 
+	// Empty flag values, as from an unset shell variable, are refused.
+	before := snapshotTree(t, archive)
+	for _, extra := range [][]string{
+		{"--participant", "", "--source", "s-1"},
+		{"--property", "", "--value", "", "--source", "s-1"},
+		{"--source", "", "--skip-validate"},
+		{"--citation", "", "--skip-validate"},
+		{"--media", "", "--skip-validate"},
+	} {
+		args := append([]string{"add", "assertion", "--subject-relationship", "rel-pc"}, extra...)
+		assertExitWithStderr(t, runGLX(t, archive, args...), "an assertion needs")
+	}
+	assertTreeUnchanged(t, before, archive)
+
 	res := runGLX(t, archive, "add", "assertion", "--subject-relationship", "rel-pc", "--source", "s-1", "--status", "proven")
 	require.Zero(t, res.exitCode, res.stderr)
 	data, err := os.ReadFile(filepath.Join(archive, "assertions", strings.TrimSpace(res.stdout)+".glx"))

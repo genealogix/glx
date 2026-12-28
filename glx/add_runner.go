@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1282,12 +1283,15 @@ type addAssertionOptions struct {
 	SubjectRelationship string
 	SubjectPlace        string
 
-	Property      string
-	Value         string
-	Participant   string // person-id:role; mutually exclusive with property/value
-	AssertionDate string
-	Confidence    string
-	Status        string
+	Property    string
+	Value       string
+	Participant string // person-id:role; mutually exclusive with property/value
+	// PayloadFlagSet records that a payload flag was given, even with an empty
+	// value, so an unset shell variable is not read as an existential assertion.
+	PayloadFlagSet bool
+	AssertionDate  string
+	Confidence     string
+	Status         string
 
 	Sources   []string
 	Citations []string
@@ -1340,18 +1344,23 @@ func addAssertion(io *IOStreams, opts *addAssertionOptions) error {
 // --participant" payload contract. --property without --value (or vice
 // versa) is rejected — half a fact assertion is not a valid shape. With none
 // of them the assertion is existential: it attests that the subject exists, and
-// must cite something, since the evidence is all it says (#1376).
+// must cite something, since the evidence is all it says (#1376). A payload flag
+// given an empty value is refused, and an empty evidence ID cites nothing.
 func validateAssertionPayload(opts *addAssertionOptions) error {
 	hasProperty := opts.Property != ""
 	hasValue := opts.Value != ""
 	hasParticipant := opts.Participant != ""
 	hasFact := hasProperty && hasValue
 	hasPartialFact := (hasProperty || hasValue) && !hasFact
+	isGiven := func(id string) bool { return id != "" }
+	hasEvidence := slices.ContainsFunc(opts.Sources, isGiven) ||
+		slices.ContainsFunc(opts.Citations, isGiven) ||
+		slices.ContainsFunc(opts.Media, isGiven)
 
 	switch {
 	case hasPartialFact:
 		return ErrAddAssertionPayloadRequired
-	case !hasFact && !hasParticipant && len(opts.Sources)+len(opts.Citations)+len(opts.Media) == 0:
+	case !hasFact && !hasParticipant && (opts.PayloadFlagSet || !hasEvidence):
 		return ErrAddAssertionPayloadRequired
 	case hasFact && hasParticipant:
 		return ErrAddAssertionPayloadConflict

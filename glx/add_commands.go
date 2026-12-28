@@ -624,6 +624,12 @@ func init() {
 	addAssertionCmd.Flags().StringArrayVar(&addAssertionOpts.Sources, "source", nil, "Source ID supporting the assertion (repeatable)")
 	addAssertionCmd.Flags().StringArrayVar(&addAssertionOpts.Citations, "citation", nil, "Citation ID supporting the assertion (repeatable)")
 	addAssertionCmd.Flags().StringArrayVar(&addAssertionOpts.Media, "media", nil, "Media ID supporting the assertion (repeatable)")
+	addAssertionCmd.PreRunE = func(cmd *cobra.Command, _ []string) error {
+		flags := cmd.Flags()
+		addAssertionOpts.PayloadFlagSet = flags.Changed("property") || flags.Changed("value") || flags.Changed("participant")
+
+		return nil
+	}
 
 	// research-log
 	addCommonFlags(addResearchLogCmd, &addResearchLogOpts.addCommonOptions)
