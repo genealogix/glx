@@ -28,6 +28,11 @@ import (
 
 const standingStatusProbable = "probable"
 
+// assertionIsProven reports whether the assertion's status is `proven`.
+func assertionIsProven(a *Assertion) bool {
+	return a != nil && strings.EqualFold(strings.TrimSpace(a.Status), standingStatusProven)
+}
+
 // assertionIsUnsettled reports whether an assertion claims less than a
 // conclusion: it is hypothetical (AssertionIsHypothetical) or only probable.
 func assertionIsUnsettled(a *Assertion) bool {
@@ -61,16 +66,71 @@ func withAssertionNotes(text string, a *Assertion) string {
 	return text + ". " + strings.Join(a.Notes, "\n")
 }
 
+// assertionIsRivalClaim reports whether an assertion is disproven or
+// hypothetical, so its sources do not support the exported value.
+func assertionIsRivalClaim(a *Assertion) bool {
+	return AssertionIsDisproven(a) || AssertionIsHypothetical(a)
+}
+
+// evidenceKey identifies a source or citation; the two may share an ID.
+type evidenceKey struct {
+	entityType EntityType
+	id         string
+}
+
+// rivalEvidenceIDs returns the keys of the sources and citations carried by the
+// disproven or hypothetical assertions among an event's property assertions.
+func rivalEvidenceIDs(byProperty map[string][]*Assertion) map[evidenceKey]bool {
+	ids := make(map[evidenceKey]bool)
+	for _, assertions := range byProperty {
+		for _, a := range assertions {
+			if !assertionIsRivalClaim(a) {
+				continue
+			}
+			for _, id := range a.Sources {
+				ids[evidenceKey{EntityTypeSources, id}] = true
+			}
+			for _, id := range a.Citations {
+				ids[evidenceKey{EntityTypeCitations, id}] = true
+			}
+		}
+	}
+
+	return ids
+}
+
+// assertedValueText returns an assertion's value as a GEDCOM reader can
+// understand it: the name of the place or person a reference value points to,
+// or the value itself when it is not a reference or has no name.
+func assertedValueText(a *Assertion, expCtx *ExportContext) string {
+	def := ConflictProperty(expCtx.GLX, a.Subject, a.Property)
+	if def == nil {
+		return a.Value
+	}
+	text := ""
+	switch def.ReferenceType {
+	case EntityTypePlaces.String():
+		text = placeStringAt(a.Value, comparisonFact(a, expCtx.GLX).Date, expCtx)
+	case EntityTypePersons.String():
+		text = PersonDisplayName(expCtx.GLX.Persons[a.Value])
+	}
+	if text == "" {
+		return a.Value
+	}
+
+	return text
+}
+
 // rivalClaimNote returns the NOTE for a SOUR whose assertion is disproven or
 // hypothetical, naming the value it gives, or nil when the source supports the
 // exported value.
-func rivalClaimNote(a *Assertion) *GEDCOMRecord {
-	if !AssertionIsDisproven(a) && !AssertionIsHypothetical(a) {
+func rivalClaimNote(a *Assertion, expCtx *ExportContext) *GEDCOMRecord {
+	if !assertionIsRivalClaim(a) {
 		return nil
 	}
 	text := assertionStandingLabel(a)
 	if a.Property != "" {
-		text += ": gives " + a.Property + " " + a.Value
+		text += ": gives " + a.Property + " " + assertedValueText(a, expCtx)
 	}
 
 	return &GEDCOMRecord{Tag: GedcomTagNote, Value: withAssertionNotes(text, a)}
@@ -81,7 +141,7 @@ func rivalClaimNote(a *Assertion) *GEDCOMRecord {
 func unsettledAssertions(assertions []*Assertion) []*Assertion {
 	var unsettled []*Assertion
 	for _, a := range assertions {
-		if a != nil && strings.EqualFold(strings.TrimSpace(a.Status), standingStatusProven) {
+		if assertionIsProven(a) {
 			return nil
 		}
 		if assertionIsUnsettled(a) {
@@ -92,9 +152,48 @@ func unsettledAssertions(assertions []*Assertion) []*Assertion {
 	return unsettled
 }
 
+// participationRoleKey groups participation assertions by role. The roles that
+// make a person the event's subject (principal, subject or none) are one role.
+func participationRoleKey(a *Assertion) string {
+	role := strings.ToLower(strings.TrimSpace(a.Participant.Role))
+	if isSubjectRole(role) {
+		return ParticipantRolePrincipal
+	}
+
+	return role
+}
+
+// openParticipations returns the assertions about one person's part in an event
+// that a NOTE should report, weighing each role alone: proof that someone was
+// the informant does not prove they were the principal. A proven assertion that
+// names no role settles them all. A role that every assertion disproves is
+// reported too, because the event is still exported with that participant.
+func openParticipations(assertions []*Assertion) []*Assertion {
+	byRole := make(map[string][]*Assertion)
+	for _, a := range assertions {
+		if a.Participant.Role == "" && assertionIsProven(a) {
+			return nil
+		}
+		key := participationRoleKey(a)
+		byRole[key] = append(byRole[key], a)
+	}
+
+	var open []*Assertion
+	for _, role := range slices.Sorted(maps.Keys(byRole)) {
+		if StandingFromAssertions(byRole[role]) == RelationshipStandingDisproven {
+			open = append(open, byRole[role]...)
+
+			continue
+		}
+		open = append(open, unsettledAssertions(byRole[role])...)
+	}
+
+	return open
+}
+
 // eventParticipationNotes returns a NOTE for each participant of the event
-// whose place in it is not settled, such as a child identified by inference in
-// a burial entry that names only the father.
+// whose place in it is disproven or not settled, such as a child identified by
+// inference in a burial entry that names only the father.
 func eventParticipationNotes(eventID string, expCtx *ExportContext) []*GEDCOMRecord {
 	if expCtx.eventParticipations == nil {
 		expCtx.eventParticipations = make(map[string]map[string][]*Assertion)
@@ -115,7 +214,7 @@ func eventParticipationNotes(eventID string, expCtx *ExportContext) []*GEDCOMRec
 	var notes []*GEDCOMRecord
 	byPerson := expCtx.eventParticipations[eventID]
 	for _, personID := range slices.Sorted(maps.Keys(byPerson)) {
-		for _, a := range unsettledAssertions(byPerson[personID]) {
+		for _, a := range openParticipations(byPerson[personID]) {
 			text := assertionStandingLabel(a) + ": " + PersonDisplayName(expCtx.GLX.Persons[personID]) + " in this event"
 			if a.Participant.Role != "" {
 				text += " as " + a.Participant.Role
@@ -135,11 +234,26 @@ func eventParticipationNotes(eventID string, expCtx *ExportContext) []*GEDCOMRec
 func parentageStandingRecords(childID string, family *ExportFamily, relIDs []string, expCtx *ExportContext) []*GEDCOMRecord {
 	notes := make([]*GEDCOMRecord, 0, len(relIDs))
 	disputed := false
+	// Several relationships can place the child in this family, so proof of a
+	// parent in one settles that parent in all of them.
+	linked := make(map[string][]string, len(relIDs))
+	settled := make(map[string]bool)
+	for _, relID := range relIDs {
+		linked[relID] = parentsLinkedInFamily(relID, childID, family, expCtx)
+		for _, parentID := range linked[relID] {
+			if slices.ContainsFunc(expCtx.standings.LinkAssertions(relID, parentID, childID), assertionIsProven) {
+				settled[parentID] = true
+			}
+		}
+	}
 	for _, relID := range relIDs {
 		// Weigh each parent alone: proof of one says nothing about the other.
 		var unsettled []*Assertion
 		openParents := make(map[*Assertion][]string)
-		for _, parentID := range parentsLinkedInFamily(relID, childID, family, expCtx) {
+		for _, parentID := range linked[relID] {
+			if settled[parentID] {
+				continue
+			}
 			for _, a := range unsettledAssertions(expCtx.standings.LinkAssertions(relID, parentID, childID)) {
 				if len(openParents[a]) == 0 {
 					unsettled = append(unsettled, a)

@@ -15,6 +15,7 @@
 package glx
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -122,4 +123,129 @@ func TestParentageStandingRecords_CouplesSharingAParent(t *testing.T) {
 
 func TestAssertionStandingLabel(t *testing.T) {
 	assert.Equal(t, "Ébauche (confidence: low)", assertionStandingLabel(&Assertion{Status: "ébauche", Confidence: "low"}))
+}
+
+func exportStandingArchive(t *testing.T, archive *GLXFile) string {
+	t.Helper()
+	require.NoError(t, LoadStandardVocabulariesIntoGLX(archive))
+	data, _, err := ExportGEDCOM(archive, GEDCOM551, nil)
+	require.NoError(t, err)
+
+	return string(data)
+}
+
+// Evidence on the event itself must not be repeated bare beside the copy that
+// carries the NOTE, and a rejected place is named rather than given by ID.
+func TestExportGEDCOM_RivalEventEvidence(t *testing.T) {
+	archive := func(status string) *GLXFile {
+		return &GLXFile{
+			Persons: map[string]*Person{"p": {}},
+			Sources: map[string]*Source{"s-1": {Title: "Register"}, "s-2": {Title: "Tree"}},
+			Citations: map[string]*Citation{
+				"c-1": {SourceID: "s-1", Properties: map[string]any{"locator": "row 12"}},
+			},
+			Places: map[string]*Place{"place-leeds": {Name: "Leeds", ParentID: "place-yorks"}, "place-yorks": {Name: "Yorkshire"}},
+			Events: map[string]*Event{"ev": {
+				Type: "birth", Participants: []Participant{{Person: "p", Role: "principal"}},
+				Properties: map[string]any{"citations": []string{"c-1"}, "sources": []string{"s-2"}},
+			}},
+			Assertions: map[string]*Assertion{
+				"a": {Subject: EntityRef{Event: "ev"}, Property: "place", Value: "place-leeds", Status: status, Citations: []string{"c-1"}, Sources: []string{"s-2"}},
+			},
+		}
+	}
+
+	out := exportStandingArchive(t, archive("disproven"))
+	note := "3 NOTE Disproven: gives place Leeds, Yorkshire\n"
+	assert.Contains(t, out, "2 SOUR @S2@\n"+note+"2 SOUR @S1@\n3 PAGE row 12\n"+note)
+	assert.Equal(t, 1, strings.Count(out, "2 SOUR @S1@"))
+	assert.Equal(t, 1, strings.Count(out, "2 SOUR @S2@"))
+
+	assert.NotContains(t, exportStandingArchive(t, archive("proven")), "NOTE")
+}
+
+func TestExportGEDCOM_ParticipationWeighedByRole(t *testing.T) {
+	claim := func(role, status string) *Assertion {
+		return &Assertion{Subject: EntityRef{Event: "ev"}, Participant: &Participant{Person: "p", Role: role}, Status: status}
+	}
+	for name, tc := range map[string]struct {
+		assertions map[string]*Assertion
+		want       string
+	}{
+		"disproven": {
+			map[string]*Assertion{"a": claim("principal", "disproven")},
+			"2 NOTE Disproven: Anna in this event as principal\n",
+		},
+		"proof of another role": {
+			map[string]*Assertion{"a": claim("informant", "proven"), "b": claim("principal", "speculative")},
+			"2 NOTE Speculative: Anna in this event as principal\n",
+		},
+		"proof of the same role": {
+			map[string]*Assertion{"a": claim("subject", "proven"), "b": claim("principal", "disproven")}, "",
+		},
+		"proof without a role": {
+			map[string]*Assertion{"a": claim("", "proven"), "b": claim("informant", "speculative")}, "",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out := exportStandingArchive(t, &GLXFile{
+				Persons:    map[string]*Person{"p": {Properties: map[string]any{"name": "Anna"}}},
+				Events:     map[string]*Event{"ev": {Type: "burial", Participants: []Participant{{Person: "p", Role: "principal"}}}},
+				Assertions: tc.assertions,
+			})
+			if tc.want == "" {
+				assert.NotContains(t, out, "in this event")
+
+				return
+			}
+			assert.Contains(t, out, tc.want)
+		})
+	}
+}
+
+// Two relationships can feed one FAMC; proof in either settles the parent.
+func TestParentageStandingRecords_ProofInAnotherRelationship(t *testing.T) {
+	out := exportStandingArchive(t, &GLXFile{
+		Persons: map[string]*Person{"p-c": {}, "p-f": {}, "p-m": {}},
+		Relationships: map[string]*Relationship{
+			"rel-1": {Type: "biological_parent_child", Participants: []Participant{
+				{Person: "p-f", Role: "parent"}, {Person: "p-m", Role: "parent"}, {Person: "p-c", Role: "child"},
+			}},
+			"rel-2": {Type: "parent_child", Participants: []Participant{{Person: "p-f", Role: "parent"}, {Person: "p-c", Role: "child"}}},
+		},
+		Assertions: map[string]*Assertion{
+			"a-1": {Subject: EntityRef{Relationship: "rel-1"}, Status: "proven"},
+			"a-2": {Subject: EntityRef{Relationship: "rel-2"}, Status: "disputed"},
+		},
+	})
+	assert.Contains(t, out, "1 FAMC @F1@\n2 PEDI birth\n")
+	assert.NotContains(t, out, "STAT")
+	assert.NotContains(t, out, "Disputed")
+}
+
+func TestExportGEDCOM_PrivatizedParentageCarriesNoNotes(t *testing.T) {
+	archive := &GLXFile{
+		Persons: map[string]*Person{
+			"p-c": {Properties: map[string]any{"name": "Anna", PersonPropertyLiving: true}},
+			"p-f": {Properties: map[string]any{"name": "Hans", PersonPropertyLiving: false}},
+		},
+		Sources: map[string]*Source{"s": {Title: "Family letter"}},
+		Relationships: map[string]*Relationship{"rel": {Type: "parent_child", Participants: []Participant{
+			{Person: "p-f", Role: "parent"}, {Person: "p-c", Role: "child"},
+		}}},
+		Assertions: map[string]*Assertion{
+			"a-1": {Subject: EntityRef{Relationship: "rel"}, Status: "speculative", Sources: []string{"s"}, Notes: NoteList{"Private reasoning"}},
+			"a-2": {
+				Subject: EntityRef{Relationship: "rel"}, Participant: &Participant{Person: "p-f", Role: "parent"},
+				Status: "disputed", Sources: []string{"s"}, Notes: NoteList{"Private reasoning"},
+			},
+		},
+	}
+	PrivatizeLiving(archive, fixedNow, LivingThresholdYears)
+	assert.Empty(t, archive.Assertions)
+
+	out := exportStandingArchive(t, archive)
+	assert.Contains(t, out, "1 FAMC @F1@\n")
+	assert.NotContains(t, out, "Private reasoning")
+	assert.NotContains(t, out, "Cited:")
 }

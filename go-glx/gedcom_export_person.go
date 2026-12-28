@@ -161,7 +161,7 @@ func assertionSourceRefs(assertions []*Assertion, expCtx *ExportContext) []*GEDC
 			}
 		}
 
-		if note := rivalClaimNote(assertion); note != nil {
+		if note := rivalClaimNote(assertion, expCtx); note != nil {
 			for _, record := range records[first:] {
 				record.SubRecords = append(record.SubRecords, note)
 			}
@@ -979,23 +979,28 @@ func appendUniqueSourceRefs(record *GEDCOMRecord, refs []*GEDCOMRecord) {
 // Assertions about different properties of one event routinely cite the same
 // page — a birth date and a birth place both read off one register entry — so
 // identical exported references are emitted once. Distinct citation details
-// survive even when their source and PAGE match.
+// survive even when their source and PAGE match. Evidence attached to the event
+// that a disproven or hypothetical assertion also carries is written only with
+// that assertion's NOTE, since a bare copy would read as support.
 func exportEventEvidenceRefs(eventID string, event *Event, expCtx *ExportContext, record *GEDCOMRecord) {
-	refs := eventSourceRefs(event, expCtx)
+	refs := eventSourceRefs(event, expCtx, rivalEvidenceIDs(expCtx.EventPropertyAssertions[eventID]))
 	refs = append(refs, eventAssertionSourceRefs(eventID, expCtx)...)
 	record.SubRecords = append(record.SubRecords, eventParticipationNotes(eventID, expCtx)...)
 	appendUniqueSourceRefs(record, refs)
 }
 
 // eventSourceRefs builds the SOUR subrecords for sources and citations attached
-// to the event entity itself.
-func eventSourceRefs(event *Event, expCtx *ExportContext) []*GEDCOMRecord {
+// to the event entity itself, leaving out the sources and citations in rival.
+func eventSourceRefs(event *Event, expCtx *ExportContext, rival map[evidenceKey]bool) []*GEDCOMRecord {
 	var records []*GEDCOMRecord
 
 	// Direct sources
 	if sourcesVal, ok := event.Properties[PropertySources]; ok {
 		sourceIDs := extractStringList(sourcesVal)
 		for _, sourceID := range sourceIDs {
+			if rival[evidenceKey{EntityTypeSources, sourceID}] {
+				continue
+			}
 			if sourceXRef := expCtx.SourceXRefMap[sourceID]; sourceXRef != "" {
 				records = append(records, &GEDCOMRecord{
 					Tag:   GedcomTagSour,
@@ -1009,6 +1014,9 @@ func eventSourceRefs(event *Event, expCtx *ExportContext) []*GEDCOMRecord {
 	if citationsVal, ok := event.Properties[PropertyCitations]; ok {
 		citationIDs := extractStringList(citationsVal)
 		for _, citationID := range citationIDs {
+			if rival[evidenceKey{EntityTypeCitations, citationID}] {
+				continue
+			}
 			citation, exists := expCtx.GLX.Citations[citationID]
 			if !exists {
 				continue
