@@ -83,7 +83,7 @@ func TestCache_ArchivePathFromOutside(t *testing.T) {
 func TestCache_EditMakesCacheStale(t *testing.T) {
 	archive := copyExample(t, "basic-family")
 	require.Equal(t, 0, runGLX(t, archive, "cache", "build").exitCode)
-	add := runGLX(t, archive, "add", "person", "--given", "New", "--surname", "Person")
+	add := runGLX(t, archive, "add", "person", "--id", "person-new-person", "--given", "New", "--surname", "Person")
 	require.Equal(t, 0, add.exitCode, add.stderr)
 
 	status := runGLX(t, archive, "cache", "status")
@@ -97,7 +97,7 @@ func TestCache_EditMakesCacheStale(t *testing.T) {
 func TestCache_StaleCacheIsNotServed(t *testing.T) {
 	archive := copyExample(t, "basic-family")
 	require.Equal(t, 0, runGLX(t, archive, "cache", "build").exitCode)
-	require.Equal(t, 0, runGLX(t, archive, "add", "person", "--given", "New", "--surname", "Person").exitCode)
+	require.Equal(t, 0, runGLX(t, archive, "add", "person", "--id", "person-new-person", "--given", "New", "--surname", "Person").exitCode)
 
 	res := runGLX(t, archive, "query", "persons")
 

@@ -72,7 +72,7 @@ func TestAddResearch_LogSearchStudyWorkflow(t *testing.T) {
 	assert.Contains(t, body, "collection: Leeds burials")
 	assert.Equal(t, 2, strings.Count(body, "citation-census-john"), "the search citation is rolled up into the log's citations")
 
-	studyRes := runGLX(t, archive, "add", "study", "--title", "Parents of John Smith",
+	studyRes := runGLX(t, archive, "add", "study", "--id", "study-parents-of-john-smith", "--title", "Parents of John Smith",
 		"--type", "brick_wall", "--status", "active", "--place", "place-leeds",
 		"--date-range", "FROM 1750 TO 1822")
 	require.Equal(t, 0, studyRes.exitCode, studyRes.stderr)
@@ -224,12 +224,12 @@ func TestAddResearch_SearchDoesNotChangeAliasedLog(t *testing.T) {
 
 func TestAddResearch_RepeatedReferencesKeepFirstOrderAndStayValid(t *testing.T) {
 	archive := copyExample(t, "complete-family")
-	logRes := runGLX(t, archive, "add", "research-log", "--title", "Repeated citations",
+	logRes := runGLX(t, archive, "add", "research-log", "--id", "research-log-repeated-citations", "--title", "Repeated citations",
 		"--citation", "citation-john-birth", "--citation", "citation-census-john", "--citation", "citation-john-birth")
 	require.Equal(t, 0, logRes.exitCode, logRes.stderr)
 	assert.Equal(t, "research-log-repeated-citations\n", logRes.stdout)
 
-	studyRes := runGLX(t, archive, "add", "study", "--title", "Repeated scope",
+	studyRes := runGLX(t, archive, "add", "study", "--id", "study-repeated-scope", "--title", "Repeated scope",
 		"--place", "place-yorkshire", "--place", "place-leeds", "--place", "place-yorkshire",
 		"--source", "source-parish-leeds", "--source", "source-census-1851", "--source", "source-parish-leeds")
 	require.Equal(t, 0, studyRes.exitCode, studyRes.stderr)
