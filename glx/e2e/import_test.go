@@ -24,6 +24,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v3"
+
+	glxlib "github.com/genealogix/glx/go-glx"
 )
 
 func TestImport_EmbeddedSourceDeduplication(t *testing.T) {
@@ -191,12 +194,18 @@ func TestImport_RemarriageEncodingsAgreeOnPeople(t *testing.T) {
 		require.NoError(t, err)
 		out := make([]string, 0, len(files))
 		for _, f := range files {
-			out = append(out, filepath.Base(f))
+			data, err := os.ReadFile(f)
+			require.NoError(t, err)
+			var fragment glxlib.GLXFile
+			require.NoError(t, yaml.Unmarshal(data, &fragment))
+			for _, person := range fragment.Persons {
+				out = append(out, glxlib.PersonDisplayName(person))
+			}
 		}
 
 		return out
 	}
-	assert.Equal(t, names("one"), names("two"))
+	assert.ElementsMatch(t, names("one"), names("two"))
 	rels := func(dir string) int {
 		t.Helper()
 		files, err := filepath.Glob(filepath.Join(parent, dir, "relationships", "*.glx"))
@@ -205,6 +214,43 @@ func TestImport_RemarriageEncodingsAgreeOnPeople(t *testing.T) {
 		return len(files)
 	}
 	assert.Equal(t, rels("one")+1, rels("two"))
+}
+
+// Importing the same file again into the same folder refreshes it. A changed
+// file gets new IDs, so its people would sit beside the old ones: refuse,
+// unless --add-to-existing is given.
+func TestImport_IntoAnArchiveWithOtherPeopleIsRefused(t *testing.T) {
+	parent := t.TempDir()
+	write := func(year string) {
+		t.Helper()
+		gedcom := "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n0 @I1@ INDI\n1 NAME Ann /Lee/\n1 BIRT\n2 DATE " + year + "\n0 TRLR\n"
+		require.NoError(t, os.WriteFile(filepath.Join(parent, "in.ged"), []byte(gedcom), 0o600))
+	}
+	people := func() int {
+		t.Helper()
+		files, err := filepath.Glob(filepath.Join(parent, "archive", "persons", "*.glx"))
+		require.NoError(t, err)
+
+		return len(files)
+	}
+
+	write("1850")
+	for range 2 {
+		res := runGLX(t, parent, "import", "in.ged", "-o", "archive")
+		require.Equal(t, 0, res.exitCode, res.stderr)
+		assert.Equal(t, 1, people())
+	}
+
+	write("1851")
+	before := snapshotTree(t, filepath.Join(parent, "archive"))
+	res := runGLX(t, parent, "import", "in.ged", "-o", "archive")
+	require.NotEqual(t, 0, res.exitCode)
+	assert.Contains(t, res.stderr, "--add-to-existing")
+	assert.Equal(t, before, snapshotTree(t, filepath.Join(parent, "archive")), "a refused import writes nothing")
+
+	res = runGLX(t, parent, "import", "in.ged", "-o", "archive", "--add-to-existing")
+	require.Equal(t, 0, res.exitCode, res.stderr)
+	assert.Equal(t, 2, people())
 }
 
 func TestImport_SingleFileFormat(t *testing.T) {

@@ -143,6 +143,9 @@ func publishMultiFileImportArchive(glx *glxlib.GLXFile, outputPath string, valid
 	if err != nil {
 		return formatValidationError(err, showFirstErrors)
 	}
+	if err := refuseOtherPersons(outputPath, files); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(outputPath, dirPermissions); err != nil {
 		return fmt.Errorf("creating archive directory: %w", err)
 	}
@@ -427,4 +430,38 @@ func writeImportFilesToDir(rootDir string, files map[string][]byte) error {
 	}
 
 	return nil
+}
+
+// refuseOtherPersons fails when the archive the import writes to already has
+// people the import does not write, unless --add-to-existing is given.
+// Imported IDs come from the contents of the GEDCOM file, so neither a newer
+// export of the same tree nor an archive whose records an older glx numbered
+// is refreshed: everybody would be added a second time.
+func refuseOtherPersons(outputPath string, files map[string][]byte) error {
+	if importAddToExisting {
+		return nil
+	}
+	entries, err := os.ReadDir(filepath.Join(outputPath, "persons"))
+	if os.IsNotExist(err) {
+		return nil // a new archive
+	}
+	if err != nil {
+		return fmt.Errorf("inspecting existing people: %w", err)
+	}
+	others := 0
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), FileExtGLX) {
+			continue
+		}
+		if _, written := files["persons/"+entry.Name()]; !written {
+			others++
+		}
+	}
+	if others == 0 {
+		return nil
+	}
+
+	return fmt.Errorf("%w: %s has %d person file(s) this import would not replace, from another file, an older export, "+
+		"or an older version of glx; import into a new folder, or pass --add-to-existing to add the imported people beside them",
+		ErrImportOtherPersons, outputPath, others)
 }

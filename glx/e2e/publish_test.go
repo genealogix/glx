@@ -81,7 +81,7 @@ func TestPublish_SingleFileArchive(t *testing.T) {
 // qualifies.
 func TestPublish_LivingRedactsRecentPeople(t *testing.T) {
 	archive := copyExample(t, "basic-family")
-	require.Equal(t, 0, runGLX(t, archive, "add", "person", "--given", "Recent", "--surname", "Person").exitCode)
+	require.Equal(t, 0, runGLX(t, archive, "add", "person", "--id", "person-recent-person", "--given", "Recent", "--surname", "Person").exitCode)
 	require.Equal(t, 0, runGLX(t, archive, "add", "event", "--type", "birth", "--date", "2001-05-01", "--principal", "person-recent-person").exitCode)
 	siteText := func(out string) string {
 		t.Helper()

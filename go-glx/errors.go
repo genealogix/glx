@@ -45,6 +45,8 @@ var (
 	ErrUnsupportedEntityType    = errors.New("unsupported entity type")
 	ErrCaseInsensitiveCollision = errors.New("case-insensitive filename collision: two entity IDs produce the same lowercase filename")
 	ErrUnsafeEntityID           = errors.New("entity ID contains unsafe characters for use as filename")
+	ErrGeneratedIDInvalid       = errors.New("generated entity ID does not match the entity ID format")
+	ErrEntityIDsExhausted       = errors.New("no unused entity ID found")
 	ErrVocabularyNotFound       = errors.New("vocabulary not found")
 	ErrUnexpectedNoteRecord     = errors.New("unexpected note record type")
 	ErrUnexpectedSharedRecord   = errors.New("unexpected shared note record type")

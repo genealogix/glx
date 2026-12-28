@@ -118,8 +118,6 @@ func convertFamily(famRecord *GEDCOMRecord, conv *ConversionContext) error {
 
 	// Create spousal relationship if at least one spouse exists
 	if husbandID != "" || wifeID != "" {
-		relationshipID := generateRelationshipID(conv)
-
 		var participants []Participant
 		if husbandID != "" {
 			participants = append(participants, Participant{Person: husbandID, Role: ParticipantRoleSpouse})
@@ -133,6 +131,7 @@ func convertFamily(famRecord *GEDCOMRecord, conv *ConversionContext) error {
 			Participants: participants,
 			Properties:   make(map[string]any),
 		}
+		relationshipID := conv.newID(EntityTypeRelationships, relationship)
 
 		// Extract evidence from FAM record itself
 		refs := extractEvidence(famRecord, conv)
@@ -212,12 +211,11 @@ func convertFamily(famRecord *GEDCOMRecord, conv *ConversionContext) error {
 
 // convertMarriageEvent converts a MARR subrecord to a marriage event
 func convertMarriageEvent(husbandID, wifeID, relationshipID string, marrRecord *GEDCOMRecord, conv *ConversionContext) {
-	eventID := generateEventID(conv)
-
 	event := &Event{
 		Type:       EventTypeMarriage,
 		Properties: make(map[string]any),
 	}
+	eventID := conv.newID(EntityTypeEvents, event)
 
 	// Extract common event details (DATE, PLAC, NOTE, ADDR, SOUR)
 	extractEventDetails(eventID, marrRecord, event, conv, true)
@@ -272,12 +270,11 @@ func convertMarriageEvent(husbandID, wifeID, relationshipID string, marrRecord *
 
 // convertDivorceEvent converts a DIV subrecord to a divorce event
 func convertDivorceEvent(husbandID, wifeID, relationshipID string, divRecord *GEDCOMRecord, conv *ConversionContext) {
-	eventID := generateEventID(conv)
-
 	event := &Event{
 		Type:       EventTypeDivorce,
 		Properties: make(map[string]any),
 	}
+	eventID := conv.newID(EntityTypeEvents, event)
 
 	// Extract common event details (DATE, PLAC, NOTE, ADDR, SOUR)
 	extractEventDetails(eventID, divRecord, event, conv, true)
@@ -334,14 +331,13 @@ var gedcomFamilyEventTags = map[string]bool{
 // convertFamilyEvent converts other family events (ENGA, MARB, MARC, MARL, MARS,
 // ANUL, ...) and returns the new event ID.
 func convertFamilyEvent(husbandID, wifeID string, eventRecord *GEDCOMRecord, conv *ConversionContext) string {
-	eventID := generateEventID(conv)
-
 	eventType := mapFamilyEventType(eventRecord.Tag, conv.GEDCOMIndex)
 
 	event := &Event{
 		Type:       eventType,
 		Properties: make(map[string]any),
 	}
+	eventID := conv.newID(EntityTypeEvents, event)
 
 	// Extract common event details (DATE, PLAC, NOTE, ADDR, SOUR)
 	extractEventDetails(eventID, eventRecord, event, conv, true)

@@ -19,6 +19,37 @@ import (
 	"strings"
 )
 
+// newPersonID returns an ID for the person of an INDI record. The ID is
+// needed before the record is converted, so the generator is given a person
+// that has only the record's names.
+func newPersonID(indiRecord *GEDCOMRecord, conv *ConversionContext) string {
+	person := &Person{Properties: make(map[string]any)}
+	for _, sub := range indiRecord.SubRecords {
+		if sub.Tag == GedcomTagName {
+			nameSubstructure := extractNameSubstructure(sub)
+			parsedName := parseGEDCOMName(sub.Value, nameSubstructure)
+			addParsedName(person, &parsedName, nameSubstructure)
+		}
+	}
+
+	return conv.newID(EntityTypePersons, person)
+}
+
+// addParsedName stores a parsed NAME record as a value of the person's name
+// property. Name fields are stored only when the GEDCOM record states them;
+// none are inferred from the name string.
+func addParsedName(person *Person, parsedName *PersonName, nameSubstructure *NameSubstructure) {
+	fullName := parsedName.FormatFullName()
+	if fullName == "" {
+		return
+	}
+	nameValue := map[string]any{"value": fullName} //nolint:goconst // the matching constant is for GEDCOM extensions
+	if fields := nameSubstructure.ToFields(); fields != nil {
+		nameValue["fields"] = fields
+	}
+	appendNameProperty(person, nameValue)
+}
+
 // convertIndividual converts a GEDCOM INDI record to a GLX Person
 //
 //nolint:gocognit,gocyclo // GEDCOM conversion has inherent branching complexity
@@ -30,7 +61,7 @@ func convertIndividual(indiRecord *GEDCOMRecord, conv *ConversionContext) error 
 	// Use pre-assigned person ID (from ASSO pre-pass) or generate a new one
 	personID, exists := conv.PersonIDMap[indiRecord.XRef]
 	if !exists {
-		personID = generatePersonID(conv)
+		personID = newPersonID(indiRecord, conv)
 		conv.PersonIDMap[indiRecord.XRef] = personID
 	}
 
@@ -53,21 +84,7 @@ func convertIndividual(indiRecord *GEDCOMRecord, conv *ConversionContext) error 
 			// Parse name
 			nameSubstructure := extractNameSubstructure(sub)
 			parsedName := parseGEDCOMName(sub.Value, nameSubstructure)
-
-			// Store unified name property with optional fields
-			fullName := parsedName.FormatFullName()
-			if fullName != "" {
-				nameValue := map[string]any{
-					"value": fullName,
-				}
-				// Only add fields if explicitly present in GEDCOM substructure
-				// We don't infer fields from parsing the name string
-				fields := nameSubstructure.ToFields()
-				if fields != nil {
-					nameValue["fields"] = fields
-				}
-				appendNameProperty(person, nameValue)
-			}
+			addParsedName(person, &parsedName, nameSubstructure)
 
 			// Create name assertion (with evidence/citations)
 			createNameAssertion(personID, &parsedName, sub, conv)
@@ -231,14 +248,14 @@ func createNameAssertion(personID string, name *PersonName, nameRecord *GEDCOMRe
 	}
 
 	// Create single assertion for the name
-	assertionID := generateAssertionID(conv)
-	conv.GLX.Assertions[assertionID] = &Assertion{
+	assertion := &Assertion{
 		Subject:   EntityRef{Person: personID},
 		Property:  PersonPropertyName,
 		Value:     fullName,
 		Sources:   refs.SourceIDs,
 		Citations: refs.CitationIDs,
 	}
+	conv.GLX.Assertions[conv.newID(EntityTypeAssertions, assertion)] = assertion
 	conv.Stats.AssertionsCreated++
 }
 
@@ -250,14 +267,12 @@ func convertIndividualEvent(personID string, person *Person, eventRecord *GEDCOM
 		return fmt.Errorf("%w: %s", ErrUnknownEventType, eventRecord.Tag)
 	}
 
-	// Generate event ID
-	eventID := generateEventID(conv)
-
 	// Create event
 	event := &Event{
 		Type:       eventType,
 		Properties: make(map[string]any),
 	}
+	eventID := conv.newID(EntityTypeEvents, event)
 
 	// Extract common event details (DATE, PLAC, NOTE, ADDR, SOUR)
 	eventPlace := extractEventDetails(eventID, eventRecord, event, conv, true)
@@ -576,12 +591,11 @@ func convertResidence(personID string, person *Person, resiRecord *GEDCOMRecord,
 	} else {
 		// RESI without PLAC → create a residence event to preserve
 		// date/type/notes that would otherwise be lost. Fixes #488.
-		eventID := generateEventID(conv)
-
 		event := &Event{
 			Type:       EventTypeResidence,
 			Properties: make(map[string]any),
 		}
+		eventID := conv.newID(EntityTypeEvents, event)
 
 		// Extract common event details (DATE, NOTE, ADDR, SOUR, OBJE)
 		extractEventDetails(eventID, resiRecord, event, conv, true)
@@ -758,7 +772,6 @@ func extractCensusData(censRecord *GEDCOMRecord, conv *ConversionContext) census
 		}
 
 		// Create synthetic source
-		sourceID := generateSourceID(conv)
 		source := &Source{
 			Title: title,
 			Type:  SourceTypeCensus,
@@ -766,16 +779,17 @@ func extractCensusData(censRecord *GEDCOMRecord, conv *ConversionContext) census
 		if dateStr != "" {
 			source.Date = DateString(dateStr)
 		}
+		sourceID := conv.newID(EntityTypeSources, source)
 		conv.GLX.Sources[sourceID] = source
 		conv.Stats.SourcesCreated++
 
 		// If there's a note, create a citation to hold it; otherwise just reference the source
 		if noteText != "" {
-			citationID := generateCitationID(conv)
 			citation := &Citation{
 				SourceID: sourceID,
 				Notes:    NoteList{noteText},
 			}
+			citationID := conv.newID(EntityTypeCitations, citation)
 			conv.GLX.Citations[citationID] = citation
 			conv.Stats.CitationsCreated++
 
@@ -888,25 +902,26 @@ func convertNegativeAssertion(personID string, noRecord *GEDCOMRecord, conv *Con
 	}
 
 	// Create a placeholder event for the negated event type
-	eventID := generateEventID(conv)
-	conv.GLX.Events[eventID] = &Event{
+	event := &Event{
 		Type: eventType,
 		Date: date,
 		Participants: []Participant{
 			{Person: personID, Role: ParticipantRolePrincipal},
 		},
 	}
+	eventID := conv.newID(EntityTypeEvents, event)
+	conv.GLX.Events[eventID] = event
 	conv.Stats.EventsCreated++
 
 	// Create a disproven assertion targeting the event
-	assertionID := generateAssertionID(conv)
-	conv.GLX.Assertions[assertionID] = &Assertion{
+	assertion := &Assertion{
 		Subject:   EntityRef{Event: eventID},
 		Status:    "disproven",
 		Notes:     NoteList{"Negative assertion: NO " + noRecord.Value + " from GEDCOM import"},
 		Sources:   refs.SourceIDs,
 		Citations: refs.CitationIDs,
 	}
+	conv.GLX.Assertions[conv.newID(EntityTypeAssertions, assertion)] = assertion
 	conv.Stats.AssertionsCreated++
 }
 
