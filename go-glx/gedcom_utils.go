@@ -74,7 +74,7 @@ func (g *fileIDGenerator) GenerateID(entityType EntityType, _ any, _ int) (strin
 	seq := g.sequences[entityType]
 	if seq == nil {
 		seed := sha256.Sum256(append(g.fileHash[:], entityType...))
-		random := rand.New(rand.NewChaCha8(seed)) //nolint:gosec // repeatable IDs, not secrets
+		random := rand.New(rand.NewChaCha8(seed)) // #nosec G404 -- repeatable IDs, not secrets
 		seq = &fileIDSequence{random: random, last: random.Uint32N(fileIDStarts)}
 		g.sequences[entityType] = seq
 	}
