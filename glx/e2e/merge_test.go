@@ -54,6 +54,7 @@ func TestMerge_IdenticalMediaRestoresMissingDestinationBinary(t *testing.T) {
 	assertArchiveValid(t, dest)
 }
 
+// In two copies of one archive a media ID means one item, whatever its file.
 func TestMerge_IdenticalMediaKeepsDifferentDestinationBinary(t *testing.T) {
 	source, dest := copyExample(t, "minimal"), copyExample(t, "minimal")
 	metadata := "media:\n  media-shared:\n    uri: media/files/photo.jpg\n    title: Shared photograph\n    mime_type: image/jpeg\n"
@@ -63,12 +64,12 @@ func TestMerge_IdenticalMediaKeepsDifferentDestinationBinary(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(root, "media/files/photo.jpg"), []byte(photo), 0o600))
 	}
 	sourceBefore := snapshotTree(t, source)
-	preview := runGLX(t, dest, "merge", source, "--preview")
+	preview := runGLX(t, dest, "merge", source, "--same-ids", "--preview")
 	require.Zero(t, preview.exitCode, preview.stderr)
 	assert.Contains(t, preview.stdout, "2 identical entities skipped")
 	assert.NotContains(t, preview.stdout, "Conflicts (")
 	assert.NotContains(t, preview.stdout, "Would copy")
-	result := runGLX(t, dest, "merge", source)
+	result := runGLX(t, dest, "merge", source, "--same-ids")
 	require.Zero(t, result.exitCode, result.stderr)
 	assert.NotContains(t, result.stdout, "Conflicts (")
 	assert.NotContains(t, result.stdout, "skipped (entity conflict)")

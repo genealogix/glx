@@ -197,7 +197,11 @@ func mergeArchives(srcPath, destPath string, opts mergeOptions) error {
 	var reassigned []glxlib.ReassignedID
 	var links []glxlib.PossibleDuplicateLink
 	if !opts.SameIDs {
-		src, reassigned, err = glxlib.SeparateSharedIDs(dest, src)
+		differentMedia, mediaErr := mediaWithDifferentFiles(srcPath, destPath, src, dest)
+		if mediaErr != nil {
+			return fmt.Errorf("planning source media copies: %w", mediaErr)
+		}
+		src, reassigned, err = glxlib.SeparateSharedIDs(dest, src, differentMedia...)
 		if err != nil {
 			return fmt.Errorf("comparing entity IDs: %w", err)
 		}
@@ -399,6 +403,7 @@ func printReassignedIDs(reassigned []glxlib.ReassignedID, merged *glxlib.GLXFile
 		}
 	}
 	termPrintln("  If these are two copies of one archive, merge with --same-ids instead.")
+	termPrintln("  Merging this source again would add these records again.")
 }
 
 // printPossibleDuplicateLinks names the people the merge links for review.

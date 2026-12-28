@@ -537,6 +537,9 @@ func buildDuplicateIndex(archive *GLXFile) *duplicateIndex {
 		if rel == nil || standing.Relationship(relID) == RelationshipStandingDisproven {
 			continue
 		}
+		if rel.Type == RelationshipTypePossiblySamePerson {
+			continue // a suspected duplicate, not two people who are related
+		}
 		roles := make(map[string]string)
 		var (
 			personIDs []string

@@ -198,6 +198,56 @@ func TestSeparateSharedIDs_EveryTypeAndIDStyle(t *testing.T) {
 	}
 }
 
+// GEDCOM import lists evidence in properties that no vocabulary declares.
+func TestSeparateSharedIDs_FollowsImportedEvidence(t *testing.T) {
+	archive := func(origin string) *GLXFile {
+		evidence := func() map[string]any {
+			return map[string]any{"citations": []string{"citation-1"}, "sources": []any{"source-1"}, "media": []string{"media-1"}}
+		}
+		person := mergeTestPerson(origin)
+		person.Properties["media"] = []any{"media-1"}
+		event := mergeTestEvent(EventTypeBirth, "1850", "", "person-1")
+		event.Properties = evidence()
+
+		return &GLXFile{
+			Persons:       map[string]*Person{"person-1": person},
+			Events:        map[string]*Event{"event-1": event},
+			Relationships: map[string]*Relationship{"relationship-1": {Type: "marriage", Participants: []Participant{{Person: "person-1"}}, Properties: evidence()}},
+			Sources:       map[string]*Source{"source-1": {Title: origin}},
+			Citations:     map[string]*Citation{"citation-1": {SourceID: "source-1"}},
+			Media:         map[string]*Media{"media-1": {URI: origin}},
+		}
+	}
+
+	got, _, err := SeparateSharedIDs(archive("dest"), archive("source"))
+
+	require.NoError(t, err)
+	want := map[string]any{"citations": []string{"citation-1-2"}, "sources": []any{"source-1-2"}, "media": []string{"media-1-2"}}
+	assert.Equal(t, want, got.Events["event-1-2"].Properties)
+	assert.Equal(t, want, got.Relationships["relationship-1-2"].Properties)
+	assert.Equal(t, []any{"media-1-2"}, got.Persons["person-1-2"].Properties["media"])
+}
+
+func TestSeparateSharedIDs_SameNameWithoutSharedRecords(t *testing.T) {
+	dest := &GLXFile{
+		Persons: map[string]*Person{"person-1": mergeTestPerson("John Smith")},
+		Events:  map[string]*Event{"event-1": mergeTestEvent(EventTypeBirth, "1700", "", "person-1")},
+	}
+	source := &GLXFile{
+		Persons: map[string]*Person{"person-1": mergeTestPerson("John Smith"), "person-2": mergeTestPerson("Al")},
+		Events: map[string]*Event{
+			"event-1": mergeTestEvent(EventTypeBirth, "1901", "", "person-2"),
+			"event-2": mergeTestEvent(EventTypeBirth, "1900", "", "person-1"),
+		},
+	}
+
+	got, _, err := SeparateSharedIDs(dest, source)
+
+	require.NoError(t, err)
+	assert.Contains(t, got.Persons, "person-1-2")
+	assert.Equal(t, "person-1-2", got.Events["event-2"].Participants[0].Person)
+}
+
 func TestSeparateSharedIDs_NewIDsAreFreeAndShort(t *testing.T) {
 	long := "person-" + strings.Repeat("a", MaxEntityIDLength-len("person-"))
 	dest := &GLXFile{
@@ -247,6 +297,10 @@ func TestPossibleDuplicateLinks(t *testing.T) {
 	assert.Contains(t, relationship.Notes[0], "birth year")
 	assert.Contains(t, dest.RelationshipTypes, RelationshipTypePossiblySamePerson)
 
+	found, err := FindDuplicates(dest, DuplicateOptions{Threshold: possibleDuplicateCandidate, PersonFilter: "person-11"})
+	require.NoError(t, err)
+	assert.NotEmpty(t, found.Pairs, "a linked pair is still a possible duplicate")
+
 	// The link is what merge-persons removes when the two are joined.
 	merged, err := MergePersons(dest, "person-1", "person-11", MergePersonsOptions{})
 	require.NoError(t, err)
@@ -256,6 +310,23 @@ func TestPossibleDuplicateLinks(t *testing.T) {
 	require.ErrorIs(t, err, ErrNilArchive)
 	require.NoError(t, AddPossibleDuplicateLinks(nil, nil))
 	require.ErrorIs(t, AddPossibleDuplicateLinks(nil, links), ErrNilArchive)
+}
+
+func TestPossibleDuplicateLinks_TwinsAreNotLinked(t *testing.T) {
+	archive := func(id, name string) *GLXFile {
+		return &GLXFile{
+			Persons: map[string]*Person{id: mergeTestPerson(name)},
+			Places:  map[string]*Place{"place-" + id: {Name: "Leeds"}},
+			Events: map[string]*Event{
+				"event-1-" + id: mergeTestEvent(EventTypeBirth, "1850", "place-"+id, id),
+				"event-2-" + id: mergeTestEvent(EventTypeDeath, "1850", "place-"+id, id),
+			},
+		}
+	}
+
+	links, err := FindPossibleDuplicateLinks(archive("person-1", "John Smith"), archive("person-2", "William Smith"))
+	require.NoError(t, err)
+	assert.Empty(t, links)
 }
 
 func TestPossibleDuplicateLinks_BaptismAndBurialPlaces(t *testing.T) {

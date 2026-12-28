@@ -2253,6 +2253,10 @@ Pass --same-ids when the archives are two edited copies of one archive. An ID
 then always means the same entity: if the copies differ, the destination's
 version is kept and the difference is reported. No links are added.
 
+Without --same-ids, merge each source only once. Merging it again, even after
+it was updated, adds the records that got new IDs, and those that refer to
+them, a second time.
+
 For multi-file archives, media binaries referenced by source Media entities
 are copied from the source's media/files/ into the destination's
 media/files/ after the entity merge. Source files whose content matches an

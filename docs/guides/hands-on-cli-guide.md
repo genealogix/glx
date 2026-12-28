@@ -883,7 +883,7 @@ The command copies all entities from the source into the destination. When both 
 
 If someone in the source looks like a person you already have, the merge links the two with a `possibly_same_person` relationship. Review each link, then join the records with [`glx merge-persons`](../cli/glx_merge-persons.md) or mark the link disproven.
 
-For two edited copies of one archive, add `--same-ids`: a shared ID then always means the same record, and the destination version is kept where they differ. Both single-file and multi-file archives are supported.
+For two edited copies of one archive, add `--same-ids`: a shared ID then always means the same record, and the destination version is kept where they differ. Without it, merge each source only once: merging it again adds the records that got new IDs a second time. Both single-file and multi-file archives are supported.
 
 ::: tip
 Run `glx merge <source> --into <dest> --preview` first to see what would change. Then `glx validate` after merging to verify the combined archive is clean.

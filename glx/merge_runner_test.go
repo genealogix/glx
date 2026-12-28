@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -773,6 +774,30 @@ func writeMergeArchive(t *testing.T, archive *glxlib.GLXFile) string {
 	require.NoError(t, writeFilesToDir(dir, files))
 
 	return dir
+}
+
+func TestMergeArchives_KeepsBothFilesOfIdenticalMediaRecords(t *testing.T) {
+	archive := func(content string) string {
+		dir := writeMergeArchive(t, &glxlib.GLXFile{
+			Media:   map[string]*glxlib.Media{"media-1": {URI: "media/files/photo.jpg", Title: "Photo"}},
+			Sources: map[string]*glxlib.Source{"source-" + strings.ToLower(content): {Title: content, Media: []string{"media-1"}}},
+		})
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "media", "files"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "media", "files", "photo.jpg"), []byte(content), 0o600))
+
+		return dir
+	}
+	destDir := archive("EVE")
+
+	require.NoError(t, mergeArchives(archive("ADA"), destDir, mergeOptions{Threshold: 0.6}))
+
+	merged, _, err := LoadArchiveWithOptions(destDir, false)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"media-1"}, merged.Sources["source-eve"].Media)
+	require.Equal(t, []string{"media-1-2"}, merged.Sources["source-ada"].Media)
+	photo, err := os.ReadFile(filepath.Join(destDir, filepath.FromSlash(merged.Media["media-1-2"].URI)))
+	require.NoError(t, err)
+	assert.Equal(t, "ADA", string(photo))
 }
 
 func TestMergeArchives_KeepsBothRecordsOfReusedIDs(t *testing.T) {

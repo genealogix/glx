@@ -46,20 +46,28 @@ type mergeEntityKey struct {
 // archives define it identically and everything it refers to stays too. An
 // identical person must also share a record that refers to them, if any of the
 // source's records with an ID dest uses do: two people recorded only as
-// "John Smith" are not one because their IDs match.
+// "John Smith" are not one because their IDs match. The same goes when both
+// archives have records about the person but none in common.
+//
+// differentMedia names media whose files differ although their entities may
+// not: this library cannot read them, so the caller has to compare them.
 //
 // Two edited copies of one archive should skip this step, since each edited
 // entity would be kept twice. Neither input is modified; other itself is
 // returned when nothing needs a new ID.
-func SeparateSharedIDs(dest, other *GLXFile) (*GLXFile, []ReassignedID, error) {
+func SeparateSharedIDs(dest, other *GLXFile, differentMedia ...string) (*GLXFile, []ReassignedID, error) {
 	if dest == nil {
 		return nil, nil, ErrNilArchive
 	}
-	prepared, err := researchArchive(other)
+	prepared, err := mergeReferenceDefinitions(other)
 	if err != nil {
 		return nil, nil, err
 	}
-	distinct := distinctSharedEntities(dest, other, prepared)
+	destPrepared, err := mergeReferenceDefinitions(dest)
+	if err != nil {
+		return nil, nil, err
+	}
+	distinct := distinctSharedEntities(dest, destPrepared, other, prepared, differentMedia)
 	if len(distinct) == 0 {
 		return other, nil, nil
 	}
@@ -84,10 +92,34 @@ func SeparateSharedIDs(dest, other *GLXFile) (*GLXFile, []ReassignedID, error) {
 	return separated, reassigned, nil
 }
 
+// mergeReferenceDefinitions returns archive with the property definitions that
+// tell which properties hold references. GEDCOM import lists the citations,
+// sources and media of an entity in properties that no standard vocabulary
+// declares as references. archive is not modified.
+func mergeReferenceDefinitions(archive *GLXFile) (*GLXFile, error) {
+	prepared, err := researchArchive(archive)
+	if err != nil {
+		return nil, err
+	}
+	for _, vocabulary := range prepared.propertyFields() {
+		for property, kind := range map[string]EntityType{
+			PropertyCitations: EntityTypeCitations,
+			PropertySources:   EntityTypeSources,
+			PropertyMedia:     EntityTypeMedia,
+		} {
+			if def := (*vocabulary.Map)[property]; def == nil || def.ReferenceType == "" {
+				(*vocabulary.Map)[property] = &PropertyDefinition{ReferenceType: kind.String()}
+			}
+		}
+	}
+
+	return prepared, nil
+}
+
 // distinctSharedEntities returns the entities of other whose ID dest uses for
 // something else. A record that refers to one of them is about something else
 // too, even when it reads the same in both archives.
-func distinctSharedEntities(dest, other, prepared *GLXFile) map[mergeEntityKey]bool {
+func distinctSharedEntities(dest, destPrepared, other, prepared *GLXFile, differentMedia []string) map[mergeEntityKey]bool {
 	distinct := make(map[mergeEntityKey]bool)
 	var pending []mergeEntityKey
 	mark := func(key mergeEntityKey) {
@@ -97,19 +129,13 @@ func distinctSharedEntities(dest, other, prepared *GLXFile) map[mergeEntityKey]b
 		}
 	}
 
-	fileNames := make(map[mergeEntityKey]string)
-	for _, kind := range AllEntityTypes {
-		for _, id := range mergeEntityCollection(dest, kind).MapKeys() {
-			fileNames[mergeEntityKey{kind, strings.ToLower(id.String())}] = id.String()
-		}
-	}
-
+	fileNames := mergeEntityFileNames(dest)
 	shared := make(map[mergeEntityKey]bool)
 	references := make(map[mergeEntityKey]map[mergeEntityKey]bool)
 	referrers := make(map[mergeEntityKey][]mergeEntityKey)
 	forMergeEntities(other, prepared, func(entity mergeEntity) {
 		if fileNames[mergeEntityKey{entity.kind, strings.ToLower(entity.id)}] == "" {
-			return // new to dest: keeps its ID and says nothing about others
+			return // new to dest: keeps its ID
 		}
 		key := mergeEntityKey{entity.kind, entity.id}
 		shared[key] = true
@@ -135,6 +161,17 @@ func distinctSharedEntities(dest, other, prepared *GLXFile) map[mergeEntityKey]b
 	for target, keys := range referrers {
 		sameRecords[target] = len(keys)
 	}
+	destMentions := mentionedPersons(dest, destPrepared)
+	for id := range mentionedPersons(other, prepared) {
+		if key := (mergeEntityKey{EntityTypePersons, id}); shared[key] && sameRecords[key] == 0 && destMentions[id] {
+			mark(key)
+		}
+	}
+	for _, id := range differentMedia {
+		if key := (mergeEntityKey{EntityTypeMedia, id}); shared[key] {
+			mark(key)
+		}
+	}
 	for len(pending) > 0 {
 		key := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
@@ -150,6 +187,33 @@ func distinctSharedEntities(dest, other, prepared *GLXFile) map[mergeEntityKey]b
 	}
 
 	return distinct
+}
+
+// mergeEntityFileNames returns the archive's IDs by their lowercased form, as
+// multi-file archives name files.
+func mergeEntityFileNames(archive *GLXFile) map[mergeEntityKey]string {
+	fileNames := make(map[mergeEntityKey]string)
+	for _, kind := range AllEntityTypes {
+		for _, id := range mergeEntityCollection(archive, kind).MapKeys() {
+			fileNames[mergeEntityKey{kind, strings.ToLower(id.String())}] = id.String()
+		}
+	}
+
+	return fileNames
+}
+
+// mentionedPersons returns the IDs of the people that other records refer to.
+func mentionedPersons(archive, prepared *GLXFile) map[string]bool {
+	mentioned := make(map[string]bool)
+	forMergeEntities(archive, prepared, func(entity mergeEntity) {
+		walkMergeEntityReferences(entity, prepared, func(kind EntityType, id string) {
+			if kind == EntityTypePersons && (entity.kind != kind || entity.id != id) {
+				mentioned[id] = true
+			}
+		})
+	})
+
+	return mentioned
 }
 
 // reassignReferences rewrites every typed reference to a key of newIDs in one
@@ -287,7 +351,8 @@ type PossibleDuplicateLink struct {
 
 // FindPossibleDuplicateLinks returns the people other would add to dest who
 // look like someone dest already has. A name is not enough: a birth or death
-// year has to agree as well. Call it before MergeArchive, on the archive
+// year has to agree as well. Neither are dates and places when the given names
+// differ, as those of twins do. Call it before MergeArchive, on the archive
 // SeparateSharedIDs returned, and AddPossibleDuplicateLinks after.
 func FindPossibleDuplicateLinks(dest, other *GLXFile) ([]PossibleDuplicateLink, error) {
 	if dest == nil || other == nil {
@@ -306,6 +371,11 @@ func FindPossibleDuplicateLinks(dest, other *GLXFile) ([]PossibleDuplicateLink, 
 	for _, pair := range found.Pairs {
 		if dest.Persons[pair.PersonB] != nil {
 			continue // the merge keeps dest's person under this ID
+		}
+		givenA, _ := duplicateNameParts(dest.Persons[pair.PersonA])
+		givenB, _ := duplicateNameParts(other.Persons[pair.PersonB])
+		if givenA != "" && givenB != "" && compareGivenNames(givenA, givenB) == 0 {
+			continue
 		}
 		score, evidence, yearAgrees := possibleDuplicateEvidence(destPlaces, otherPlaces, pair)
 		if score < possibleDuplicateScore || !yearAgrees {
