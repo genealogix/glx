@@ -124,3 +124,13 @@ Copyright: 2025 Oracynth, Inc.
 License: Apache-2.0
 Comment: Shared conflict-engine behavior fixture, including qualifier cases
  adapted from Mo Sattler's contribution in PR #1227.
+
+Files: docs/rfcs/media-regions/antietam.jpg
+Copyright: 1862 Alexander Gardner
+License: LicenseRef-US-Public-Domain
+Comment: Library of Congress LC-DIG-cwpb-01131; no known restrictions.
+
+Files: docs/rfcs/media-regions/amendment.jpg
+Copyright: NONE
+License: LicenseRef-US-Public-Domain
+Comment: U.S. Congressional joint resolution, National Archives NAID 596314.
