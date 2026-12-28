@@ -19,7 +19,7 @@
     "participants": {
       "type": "array",
       "description": "Participants in the relationship",
-      "minItems": 2,
+      "minItems": 1,
       "items": {
         "type": "object",
         "required": ["person"],
@@ -65,6 +65,17 @@
         { "type": "array", "items": { "type": "string" } }
       ],
       "description": "Research notes"
+    }
+  },
+  "if": {
+    "required": ["type"],
+    "properties": {
+      "type": { "enum": ["marriage", "civil_union", "common_law_marriage", "partner"] }
+    }
+  },
+  "else": {
+    "properties": {
+      "participants": { "type": "array", "minItems": 2 }
     }
   },
   "additionalProperties": false
