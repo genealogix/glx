@@ -507,6 +507,56 @@ func mediaURIBasename(uri string) string {
 	return rest
 }
 
+// mediaWithDifferentFiles returns the media IDs that both archives use for
+// files under media/files/ whose contents differ. A file that either archive
+// lacks says nothing, nor does a destination file that is not a regular one,
+// which the copy planner does not compare either.
+func mediaWithDifferentFiles(srcPath, destPath string, src, dest *glxlib.GLXFile) ([]string, error) {
+	for _, archivePath := range []string{srcPath, destPath} {
+		if info, err := os.Stat(archivePath); err != nil || !info.IsDir() {
+			return nil, err
+		}
+	}
+	srcFiles, err := archiveMediaFilesDir(srcPath)
+	if err != nil {
+		return nil, err
+	}
+	destFiles, err := archiveMediaFilesDir(destPath)
+	if err != nil {
+		return nil, err
+	}
+	if srcFiles == "" || destFiles == "" {
+		return nil, nil
+	}
+	var different []string
+	for id, media := range src.Media {
+		existing := dest.Media[id]
+		if media == nil || existing == nil {
+			continue
+		}
+		srcName, destName := mediaURIBasename(media.URI), mediaURIBasename(existing.URI)
+		if srcName == "" || destName == "" {
+			continue
+		}
+		destFile := filepath.Join(destFiles, destName)
+		if info, err := os.Lstat(destFile); err == nil && !info.Mode().IsRegular() {
+			continue
+		}
+		same, err := filesIdenticalWithin(srcPath, filepath.Join(srcFiles, srcName), destPath, destFile)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("comparing the files of media %s: %w", id, err)
+		}
+		if !same {
+			different = append(different, id)
+		}
+	}
+
+	return different, nil
+}
+
 func checkMediaDirectory(dir string) error {
 	f, err := openMediaDirectory(dir)
 	if f != nil {
