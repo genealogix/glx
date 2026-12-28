@@ -266,6 +266,23 @@ func TestSeparateSharedIDs_MissingEntityStaysMissing(t *testing.T) {
 	assert.Len(t, got.Persons, 1, "no entity is made up for it")
 }
 
+func TestSeparateSharedIDs_NewIDsAvoidUnresolvedReferences(t *testing.T) {
+	dest := &GLXFile{
+		Persons: map[string]*Person{"person-1": mergeTestPerson("Eve Reed")},
+		Events:  map[string]*Event{"event-a": mergeTestEvent("birth", "1850", "", "Person-1-2")},
+	}
+	source := &GLXFile{
+		Persons: map[string]*Person{"person-1": mergeTestPerson("Ada Finch")},
+		Events:  map[string]*Event{"event-b": mergeTestEvent("birth", "1900", "", "person-1-3")},
+	}
+
+	got, reassigned, err := SeparateSharedIDs(dest, source)
+
+	require.NoError(t, err)
+	assert.Equal(t, []ReassignedID{{EntityType: EntityTypePersons, OldID: "person-1", NewID: "person-1-4"}}, reassigned)
+	assert.Equal(t, "person-1-3", got.Events["event-b"].Participants[0].Person)
+}
+
 func TestSeparateSharedIDs_NewIDsAreFreeAndShort(t *testing.T) {
 	long := "person-" + strings.Repeat("a", MaxEntityIDLength-len("person-"))
 	dest := &GLXFile{

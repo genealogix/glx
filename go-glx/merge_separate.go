@@ -79,7 +79,10 @@ func SeparateSharedIDs(dest, other *GLXFile, differentMedia ...string) (*GLXFile
 		return other, nil, nil
 	}
 
-	ids := newMergeIDAllocator(dest, other)
+	ids, err := newMergeIDAllocator(dest, other)
+	if err != nil {
+		return nil, nil, err
+	}
 	newIDs := make(map[mergeEntityKey]string, len(distinct))
 	reassigned := make([]ReassignedID, 0, len(distinct))
 	forMergeEntities(other, prepared, func(entity mergeEntity) {
@@ -344,14 +347,15 @@ func walkMergeEntityReferences(entity mergeEntity, prepared *GLXFile, visit func
 	})
 }
 
-// mergeIDAllocator hands out IDs that no entity of either archive uses.
+// mergeIDAllocator hands out IDs that no entity of either archive uses and no
+// reference names, so that a reference to a missing entity stays missing.
 // It compares them lowercased, as multi-file archives name files.
 type mergeIDAllocator struct {
 	used map[string]bool
 	last map[string]int // suffix last tried, by the ID it was tried for
 }
 
-func newMergeIDAllocator(archives ...*GLXFile) *mergeIDAllocator {
+func newMergeIDAllocator(archives ...*GLXFile) (*mergeIDAllocator, error) {
 	ids := &mergeIDAllocator{used: make(map[string]bool), last: make(map[string]int)}
 	for _, archive := range archives {
 		for _, kind := range AllEntityTypes {
@@ -359,9 +363,18 @@ func newMergeIDAllocator(archives ...*GLXFile) *mergeIDAllocator {
 				ids.used[strings.ToLower(id.String())] = true
 			}
 		}
+		prepared, err := mergeReferenceDefinitions(archive)
+		if err != nil {
+			return nil, err
+		}
+		forMergeEntities(archive, prepared, func(entity mergeEntity) {
+			walkMergeEntityReferences(entity, prepared, func(_ EntityType, id string) {
+				ids.used[strings.ToLower(id)] = true
+			})
+		})
 	}
 
-	return ids
+	return ids, nil
 }
 
 // next returns id with the lowest suffix from -2 that makes it free, the way
@@ -419,7 +432,10 @@ func FindPossibleDuplicateLinks(dest, other *GLXFile) ([]PossibleDuplicateLink, 
 		return nil, nil
 	}
 	destPlaces, otherPlaces := newVitalPlaceNames(dest), newVitalPlaceNames(other)
-	ids := newMergeIDAllocator(dest, other)
+	ids, err := newMergeIDAllocator(dest, other)
+	if err != nil {
+		return nil, err
+	}
 	links := make([]PossibleDuplicateLink, 0, len(found.Pairs))
 	for _, pair := range found.Pairs {
 		if dest.Persons[pair.PersonB] != nil {
