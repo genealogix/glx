@@ -133,11 +133,44 @@ type CensusResult struct {
 	PlaceID      string   // Place ID used for the census location
 	NewPersonIDs []string // IDs of newly created persons
 	MatchedIDs   []string // IDs of matched existing persons
+
+	// ids hands out the new entities' IDs; idErr is the first failure to do
+	// so, which BuildCensusEntitiesWithOptions returns. See newID.
+	ids   *EntityIDAllocator
+	idErr error
+}
+
+// addAssertion stores assertion under a new ID.
+func (r *CensusResult) addAssertion(assertion *Assertion) {
+	r.Assertions[r.newID(EntityTypeAssertions, assertion)] = assertion
+}
+
+// newID returns the ID for an entity generated from the template.
+func (r *CensusResult) newID(entityType EntityType, entity any) string {
+	id, err := r.ids.NewID(entityType, entity)
+	if err != nil && r.idErr == nil {
+		r.idErr = err
+	}
+
+	return id
+}
+
+// CensusOptions configures BuildCensusEntitiesWithOptions.
+type CensusOptions struct {
+	// IDs proposes the IDs of the generated entities. Nil gives random
+	// 8-character hex IDs.
+	IDs IDGenerator
 }
 
 // BuildCensusEntities generates GLX entities from a census template.
 // existing may be nil if no archive is loaded.
 func BuildCensusEntities(template *CensusTemplate, existing *GLXFile) (*CensusResult, error) {
+	return BuildCensusEntitiesWithOptions(template, existing, CensusOptions{})
+}
+
+// BuildCensusEntitiesWithOptions generates entities as BuildCensusEntities
+// does, with the given options.
+func BuildCensusEntitiesWithOptions(template *CensusTemplate, existing *GLXFile, opts CensusOptions) (*CensusResult, error) {
 	if err := validateCensusTemplate(template); err != nil {
 		return nil, err
 	}
@@ -154,6 +187,7 @@ func BuildCensusEntities(template *CensusTemplate, existing *GLXFile) (*CensusRe
 		Event:      make(map[string]*Event),
 		Persons:    make(map[string]*Person),
 		Assertions: make(map[string]*Assertion),
+		ids:        NewEntityIDAllocator(opts.IDs, existing),
 	}
 
 	// 1. Resolve or create place
@@ -170,11 +204,11 @@ func BuildCensusEntities(template *CensusTemplate, existing *GLXFile) (*CensusRe
 	}
 	result.SourceID = sourceID
 
-	// 3. Create citation (include household surname for uniqueness)
-	surname := lastWord(census.Household.Members[0].Name)
-	citationID := uniqueCitationID(censusSlugIDWithHousehold(EntityIDPrefixCitation, census.Year, census.Location, surname), existing, result)
+	// 3. Create citation
+	citation := buildCensusCitation(census, sourceID)
+	citationID := result.newID(EntityTypeCitations, citation)
 	result.CitationID = citationID
-	result.Citation[citationID] = buildCensusCitation(census, sourceID)
+	result.Citation[citationID] = citation
 
 	// 4. Resolve persons and build participants
 	participants, resolvedIDs, err := resolveCensusPersons(census, existing, result)
@@ -182,14 +216,18 @@ func BuildCensusEntities(template *CensusTemplate, existing *GLXFile) (*CensusRe
 		return nil, err
 	}
 
-	// 5. Create census event (include household surname for uniqueness)
-	eventID := uniqueEventID(censusSlugIDWithHousehold(EntityIDPrefixEvent, census.Year, census.Location, surname), existing, result)
+	// 5. Create census event
+	event := buildCensusEvent(census, placeID, participants)
+	eventID := result.newID(EntityTypeEvents, event)
 	result.EventID = eventID
-	result.Event[eventID] = buildCensusEvent(census, placeID, participants)
+	result.Event[eventID] = event
 
 	// 6. Generate assertions for each member (using resolved IDs, not re-derived)
 	if err := generateCensusAssertions(census, resolvedIDs, placeID, citationID, existing, result); err != nil {
 		return nil, err
+	}
+	if result.idErr != nil {
+		return nil, fmt.Errorf("assigning entity IDs: %w", result.idErr)
 	}
 
 	return result, nil
@@ -289,9 +327,10 @@ func resolveCensusPlace(census *CensusData, existing *GLXFile, result *CensusRes
 		}
 	}
 
-	// Create new place with collision check
-	placeID := uniquePlaceID(EntityID(EntityIDPrefixPlace, loc.Place), existing, result)
-	result.Place[placeID] = &Place{Name: loc.Place}
+	// Create new place
+	place := &Place{Name: loc.Place}
+	placeID := result.newID(EntityTypePlaces, place)
+	result.Place[placeID] = place
 
 	return placeID, nil
 }
@@ -359,8 +398,7 @@ func resolveCensusSource(census *CensusData, existing *GLXFile, result *CensusRe
 		}
 	}
 
-	// Create new source with collision check
-	sourceID := uniqueSourceID(censusSlugID(EntityIDPrefixSource, census.Year, census.Location), existing, result)
+	// Create new source
 	var srcNotes NoteList
 	if src.Notes != "" {
 		srcNotes = NoteList{src.Notes}
@@ -376,6 +414,7 @@ func resolveCensusSource(census *CensusData, existing *GLXFile, result *CensusRe
 	if src.CallNumber != "" {
 		newSource.Properties = map[string]any{"call_number": src.CallNumber}
 	}
+	sourceID := result.newID(EntityTypeSources, newSource)
 	result.Source[sourceID] = newSource
 
 	return sourceID, nil
@@ -510,9 +549,7 @@ func resolveCensusPerson(member *CensusHouseholdMember, existing *GLXFile, resul
 		}
 	}
 
-	// Create new person with unique ID
-	personID := uniquePersonID(EntityID(EntityIDPrefixPerson, member.Name), existing, result)
-
+	// Create new person
 	person := &Person{
 		Properties: map[string]any{
 			PersonPropertyName: member.Name,
@@ -522,6 +559,7 @@ func resolveCensusPerson(member *CensusHouseholdMember, existing *GLXFile, resul
 		person.Properties[PersonPropertySex] = strings.ToLower(member.Sex)
 	}
 
+	personID := result.newID(EntityTypePersons, person)
 	result.Persons[personID] = person
 
 	return personID, true, nil
@@ -579,16 +617,11 @@ func generateCensusAssertions(census *CensusData, resolvedIDs []string, placeID,
 		member := &census.Household.Members[i]
 		personID := resolvedIDs[i]
 
-		// Use personID slug (not name slug) for assertion IDs to avoid
-		// collisions when multiple members share the same name.
-		pidSlug := Slugify(personID)
-
 		// A tick-mark member is not named, so the record states nothing about
 		// them individually. Their presence in the household is the
 		// researcher's identification of the mark, asserted at low confidence.
 		if member.isUnnamed() {
-			assertionID := uniqueAssertionID(fmt.Sprintf("%s%s-residence-%s", EntityIDPrefixAssertion, pidSlug, yearStr), existing, result)
-			result.Assertions[assertionID] = &Assertion{
+			result.addAssertion(&Assertion{
 				Subject:    EntityRef{Person: personID},
 				Property:   PersonPropertyResidence,
 				Value:      placeID,
@@ -596,25 +629,24 @@ func generateCensusAssertions(census *CensusData, resolvedIDs []string, placeID,
 				Citations:  []string{citationID},
 				Confidence: ConfidenceLevelLow,
 				Notes:      NoteList{fmt.Sprintf("Counted, not named, in the %d census household of %s; identifying this person with a tick mark is an inference.", census.Year, census.Household.Members[0].Name)},
-			}
+			})
 
 			continue
 		}
 
 		// Birth year from age — assertion targets the birth event
 		if member.Age != nil {
-			birthEventID := findOrCreateBirthEvent(personID, pidSlug, existing, result)
+			birthEventID := findOrCreateBirthEvent(personID, existing, result)
 			birthYear := census.Year - *member.Age
 			dateValue := fmt.Sprintf("ABT %d", birthYear)
-			assertionID := uniqueAssertionID(fmt.Sprintf("%s%s-birth-year-%s", EntityIDPrefixAssertion, pidSlug, yearStr), existing, result)
-			result.Assertions[assertionID] = &Assertion{
+			result.addAssertion(&Assertion{
 				Subject:    EntityRef{Event: birthEventID},
 				Property:   "date",
 				Value:      dateValue,
 				Citations:  []string{citationID},
 				Confidence: ConfidenceLevelLow,
 				Notes:      NoteList{fmt.Sprintf("Estimated from age %d in %d census. Census ages are frequently off by 1-2 years.", *member.Age, census.Year)},
-			}
+			})
 			// Populate event date if empty so CLI tools can read it directly.
 			if evt := result.Event[birthEventID]; evt != nil && evt.Date == "" {
 				evt.Date = DateString(dateValue)
@@ -639,16 +671,15 @@ func generateCensusAssertions(census *CensusData, resolvedIDs []string, placeID,
 			birthplaceRef = resolveBirthplace(member.Birthplace, existing, result)
 		}
 		if birthplaceRef != "" {
-			birthEventID := findOrCreateBirthEvent(personID, pidSlug, existing, result)
-			assertionID := uniqueAssertionID(fmt.Sprintf("%s%s-birthplace-%s", EntityIDPrefixAssertion, pidSlug, yearStr), existing, result)
-			result.Assertions[assertionID] = &Assertion{
+			birthEventID := findOrCreateBirthEvent(personID, existing, result)
+			result.addAssertion(&Assertion{
 				Subject:    EntityRef{Event: birthEventID},
 				Property:   "place",
 				Value:      birthplaceRef,
 				Citations:  []string{citationID},
 				Confidence: ConfidenceLevelMedium,
 				Notes:      NoteList{birthplaceNote(census.Year, member.Birthplace, member.BirthplaceID)},
-			}
+			})
 			// Populate event place if empty so CLI tools can read it directly.
 			if evt := result.Event[birthEventID]; evt != nil && evt.PlaceID == "" {
 				evt.PlaceID = birthplaceRef
@@ -657,21 +688,19 @@ func generateCensusAssertions(census *CensusData, resolvedIDs []string, placeID,
 
 		// Sex (as recorded in the census)
 		if member.Sex != "" {
-			assertionID := uniqueAssertionID(fmt.Sprintf("%s%s-sex-%s", EntityIDPrefixAssertion, pidSlug, yearStr), existing, result)
-			result.Assertions[assertionID] = &Assertion{
+			result.addAssertion(&Assertion{
 				Subject:    EntityRef{Person: personID},
 				Property:   PersonPropertySex,
 				Value:      strings.ToLower(member.Sex),
 				Citations:  []string{citationID},
 				Confidence: ConfidenceLevelHigh,
 				Notes:      NoteList{fmt.Sprintf("Directly stated in %d census.", census.Year)},
-			}
+			})
 		}
 
 		// Occupation
 		if member.Occupation != "" {
-			assertionID := uniqueAssertionID(fmt.Sprintf("%s%s-occupation-%s", EntityIDPrefixAssertion, pidSlug, yearStr), existing, result)
-			result.Assertions[assertionID] = &Assertion{
+			result.addAssertion(&Assertion{
 				Subject:    EntityRef{Person: personID},
 				Property:   PersonPropertyOccupation,
 				Value:      member.Occupation,
@@ -679,12 +708,11 @@ func generateCensusAssertions(census *CensusData, resolvedIDs []string, placeID,
 				Citations:  []string{citationID},
 				Confidence: ConfidenceLevelHigh,
 				Notes:      NoteList{fmt.Sprintf("Directly stated in %d census.", census.Year)},
-			}
+			})
 		}
 
 		// Residence
-		assertionID := uniqueAssertionID(fmt.Sprintf("%s%s-residence-%s", EntityIDPrefixAssertion, pidSlug, yearStr), existing, result)
-		result.Assertions[assertionID] = &Assertion{
+		result.addAssertion(&Assertion{
 			Subject:    EntityRef{Person: personID},
 			Property:   PersonPropertyResidence,
 			Value:      placeID,
@@ -692,14 +720,12 @@ func generateCensusAssertions(census *CensusData, resolvedIDs []string, placeID,
 			Citations:  []string{citationID},
 			Confidence: ConfidenceLevelHigh,
 			Notes:      NoteList{fmt.Sprintf("Enumerated in %d census.", census.Year)},
-		}
+		})
 
 		// Custom properties
 		for prop, val := range member.Properties {
 			valStr := fmt.Sprint(val)
-			propSlug := Slugify(prop)
-			assertionID := uniqueAssertionID(fmt.Sprintf("%s%s-%s-%s", EntityIDPrefixAssertion, pidSlug, propSlug, yearStr), existing, result)
-			result.Assertions[assertionID] = &Assertion{
+			result.addAssertion(&Assertion{
 				Subject:    EntityRef{Person: personID},
 				Property:   prop,
 				Value:      valStr,
@@ -707,7 +733,7 @@ func generateCensusAssertions(census *CensusData, resolvedIDs []string, placeID,
 				Citations:  []string{citationID},
 				Confidence: ConfidenceLevelHigh,
 				Notes:      NoteList{fmt.Sprintf("Directly stated in %d census.", census.Year)},
-			}
+			})
 		}
 	}
 
@@ -751,86 +777,16 @@ func resolveBirthplace(name string, existing *GLXFile, result *CensusResult) str
 	// assertion value is a valid place reference. These auto-created places
 	// have only a name — no type, coordinates, or parent hierarchy. Over
 	// many census imports this can accumulate bare-bones place stubs.
-	placeID := uniquePlaceID(EntityID(EntityIDPrefixPlace, name), existing, result)
-	result.Place[placeID] = &Place{Name: name}
+	place := &Place{Name: name}
+	placeID := result.newID(EntityTypePlaces, place)
+	result.Place[placeID] = place
 
 	return placeID
 }
 
-// censusSlugID generates a deterministic entity ID from census data.
-// entityPrefix is the full entity prefix (e.g. EntityIDPrefixSource).
-func censusSlugID(entityPrefix string, year int, loc CensusLocation) string {
-	name := loc.Place
-	if name == "" {
-		name = loc.PlaceID
-	}
-	body := fmt.Sprintf("%s%d-census-%s", entityPrefix, year, Slugify(name))
-
-	return Slugify(body, WithSlugMaxLength(MaxEntityIDLength))
-}
-
-// censusSlugIDWithHousehold generates a deterministic entity ID that includes
-// the household surname for uniqueness across multiple households at the same
-// place/year. entityPrefix is the full entity prefix (e.g. EntityIDPrefixEvent).
-func censusSlugIDWithHousehold(entityPrefix string, year int, loc CensusLocation, surname string) string {
-	name := loc.Place
-	if name == "" {
-		name = loc.PlaceID
-	}
-	body := fmt.Sprintf("%s%d-census-%s-%s", entityPrefix, year, Slugify(name), Slugify(surname))
-
-	return Slugify(body, WithSlugMaxLength(MaxEntityIDLength))
-}
-
-// uniqueCensusID returns a candidate ID that doesn't collide with either map.
-// Slug truncation runs before the collision check so the un-truncated candidate
-// can't pass while its truncated form collides. On collision, -2/-3/… are
-// appended (counted against MaxEntityIDLength).
-func uniqueCensusID[T any](baseID string, archive, batch map[string]*T) string {
-	candidate := Slugify(baseID, WithSlugMaxLength(MaxEntityIDLength))
-	for suffix := 2; ; suffix++ {
-		_, inArchive := archive[candidate]
-		_, inBatch := batch[candidate]
-		if !inArchive && !inBatch {
-			return candidate
-		}
-		candidate = Slugify(baseID,
-			WithSlugSuffix(fmt.Sprintf("-%d", suffix)),
-			WithSlugMaxLength(MaxEntityIDLength),
-		)
-	}
-}
-
-func uniquePersonID(baseID string, existing *GLXFile, result *CensusResult) string {
-	var archive map[string]*Person
-	if existing != nil {
-		archive = existing.Persons
-	}
-
-	return uniqueCensusID(baseID, archive, result.Persons)
-}
-
-func uniqueSourceID(baseID string, existing *GLXFile, result *CensusResult) string {
-	var archive map[string]*Source
-	if existing != nil {
-		archive = existing.Sources
-	}
-
-	return uniqueCensusID(baseID, archive, result.Source)
-}
-
-func uniqueCitationID(baseID string, existing *GLXFile, result *CensusResult) string {
-	var archive map[string]*Citation
-	if existing != nil {
-		archive = existing.Citations
-	}
-
-	return uniqueCensusID(baseID, archive, result.Citation)
-}
-
 // findOrCreateBirthEvent locates an existing birth event for the person in
 // the archive or current batch, or creates a new one if none exists.
-func findOrCreateBirthEvent(personID, pidSlug string, existing *GLXFile, result *CensusResult) string {
+func findOrCreateBirthEvent(personID string, existing *GLXFile, result *CensusResult) string {
 	// Check existing archive
 	if existing != nil {
 		if id, _ := FindPersonEvent(existing, personID, EventTypeBirth); id != "" {
@@ -850,43 +806,17 @@ func findOrCreateBirthEvent(personID, pidSlug string, existing *GLXFile, result 
 	}
 
 	// Create new birth event
-	birthEventID := uniqueEventID(fmt.Sprintf("%sbirth-%s", EntityIDPrefixEvent, pidSlug), existing, result)
-	result.Event[birthEventID] = &Event{
+	birthEvent := &Event{
 		Type:  EventTypeBirth,
 		Title: "Birth",
 		Participants: []Participant{
 			{Person: personID, Role: ParticipantRolePrincipal},
 		},
 	}
+	birthEventID := result.newID(EntityTypeEvents, birthEvent)
+	result.Event[birthEventID] = birthEvent
 
 	return birthEventID
-}
-
-func uniqueEventID(baseID string, existing *GLXFile, result *CensusResult) string {
-	var archive map[string]*Event
-	if existing != nil {
-		archive = existing.Events
-	}
-
-	return uniqueCensusID(baseID, archive, result.Event)
-}
-
-func uniquePlaceID(baseID string, existing *GLXFile, result *CensusResult) string {
-	var archive map[string]*Place
-	if existing != nil {
-		archive = existing.Places
-	}
-
-	return uniqueCensusID(baseID, archive, result.Place)
-}
-
-func uniqueAssertionID(baseID string, existing *GLXFile, result *CensusResult) string {
-	var archive map[string]*Assertion
-	if existing != nil {
-		archive = existing.Assertions
-	}
-
-	return uniqueCensusID(baseID, archive, result.Assertions)
 }
 
 // lastWord returns the last whitespace-delimited word in a string.

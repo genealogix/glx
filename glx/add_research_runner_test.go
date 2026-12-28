@@ -45,13 +45,13 @@ func writeAddTestFile(t *testing.T, dir, rel, content string) {
 func TestAddResearchLog_HappyPath(t *testing.T) {
 	dir := initArchiveDir(t)
 	io, out, _ := TestIOStreams()
-	if err := addPerson(io, &addPersonOptions{ArchivePath: dir, Given: "Lewis", Surname: "Little"}); err != nil {
+	if err := addPerson(io, &addPersonOptions{ArchivePath: dir, OverrideID: "person-lewis-little", Given: "Lewis", Surname: "Little"}); err != nil {
 		t.Fatalf("setup person: %v", err)
 	}
 	out.Reset()
 
 	err := addResearchLog(io, &addResearchLogOptions{
-		ArchivePath: dir, Notes: []string{"start with probate"},
+		ArchivePath: dir, OverrideID: "research-log-lewis-little", Notes: []string{"start with probate"},
 		SubjectPerson: "person-lewis-little",
 		Objective:     "Verify the reported 1826 intestate death",
 		Status:        "in_progress",
@@ -78,31 +78,6 @@ func TestAddResearchLog_HappyPath(t *testing.T) {
 	}
 	if len(log.Notes) != 1 {
 		t.Errorf("notes: got %v", log.Notes)
-	}
-}
-
-func TestAddResearchLog_IDDerivation(t *testing.T) {
-	cases := []struct {
-		name string
-		opts addResearchLogOptions
-		want string
-	}{
-		{"title wins", addResearchLogOptions{Title: "1860 Census", Objective: "find them"}, "research-log-1860-census"},
-		{"objective when nothing else", addResearchLogOptions{Objective: "Find Jane Webb"}, "research-log-find-jane-webb"},
-		{"explicit id", addResearchLogOptions{OverrideID: "rl-death"}, "rl-death"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			dir := initArchiveDir(t)
-			io, out, _ := TestIOStreams()
-			tc.opts.ArchivePath = dir
-			if err := addResearchLog(io, &tc.opts); err != nil {
-				t.Fatalf("addResearchLog: %v", err)
-			}
-			if got := trailingLine(out.String()); got != tc.want {
-				t.Errorf("got %q, want %q", got, tc.want)
-			}
-		})
 	}
 }
 
@@ -146,7 +121,7 @@ func TestAddSearch_AppendsAndRollsUpCitation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	mustAdd(addSource(io, &addSourceOptions{ArchivePath: dir, Title: "Find a Grave"}))
+	mustAdd(addSource(io, &addSourceOptions{ArchivePath: dir, OverrideID: "source-find-a-grave", Title: "Find a Grave"}))
 	mustAdd(addCitation(io, &addCitationOptions{ArchivePath: dir, OverrideID: "citation-fag", Source: "source-find-a-grave"}))
 	mustAdd(addResearchLog(io, &addResearchLogOptions{ArchivePath: dir, OverrideID: "rl-death"}))
 	out.Reset()
@@ -435,18 +410,18 @@ func TestDetectYAMLIndent(t *testing.T) {
 func TestAddStudy_HappyPath(t *testing.T) {
 	dir := initArchiveDir(t)
 	io, out, _ := TestIOStreams()
-	if err := addPlace(io, &addPlaceOptions{ArchivePath: dir, Name: "Rowan NC"}); err != nil {
+	if err := addPlace(io, &addPlaceOptions{ArchivePath: dir, OverrideID: "place-rowan-nc", Name: "Rowan NC"}); err != nil {
 		t.Fatal(err)
 	}
 	out.Reset()
 
 	err := addStudy(io, &addStudyOptions{
-		ArchivePath: dir,
-		Title:       "Parents of Lewis Little",
-		Type:        "brick_wall",
-		Status:      "active",
-		DateRange:   "FROM 1750 TO 1822",
-		Places:      []string{"place-rowan-nc"},
+		ArchivePath: dir, OverrideID: "study-parents-of-lewis-little",
+		Title:     "Parents of Lewis Little",
+		Type:      "brick_wall",
+		Status:    "active",
+		DateRange: "FROM 1750 TO 1822",
+		Places:    []string{"place-rowan-nc"},
 	})
 	if err != nil {
 		t.Fatalf("addStudy: %v", err)
@@ -497,7 +472,7 @@ func TestAddSource_PropertyFlags(t *testing.T) {
 	dir := initArchiveDir(t)
 	io, _, _ := TestIOStreams()
 	err := addSource(io, &addSourceOptions{
-		ArchivePath:     dir,
+		ArchivePath: dir, OverrideID: "source-find-a-grave",
 		Title:           "Find a Grave",
 		URL:             "https://www.findagrave.com",
 		PublicationInfo: "Find a Grave, 1995-",
@@ -534,7 +509,7 @@ func TestAddPerson_ExternalIDs(t *testing.T) {
 	dir := initArchiveDir(t)
 	io, _, _ := TestIOStreams()
 	err := addPerson(io, &addPersonOptions{
-		ArchivePath: dir,
+		ArchivePath: dir, OverrideID: "person-lewis",
 		Given:       "Lewis",
 		ExternalIDs: []string{"wikitree:Little-20642", "familysearch:ark:/61903/1:1:X"},
 	})
@@ -563,15 +538,15 @@ func TestAddPerson_ExternalIDs(t *testing.T) {
 func TestAddEvent_PropertyFlags(t *testing.T) {
 	dir := initArchiveDir(t)
 	io, _, _ := TestIOStreams()
-	if err := addPerson(io, &addPersonOptions{ArchivePath: dir, Given: "Lewis", Surname: "Little"}); err != nil {
+	if err := addPerson(io, &addPersonOptions{ArchivePath: dir, OverrideID: "person-lewis-little", Given: "Lewis", Surname: "Little"}); err != nil {
 		t.Fatalf("addPerson: %v", err)
 	}
 	err := addEvent(io, &addEventOptions{
-		ArchivePath: dir,
-		Type:        "death",
-		Date:        "1826",
-		Principal:   "person-lewis-little",
-		Properties:  []string{"event_subtype=intestate", "description=Died at home, aged 60=ish"},
+		ArchivePath: dir, OverrideID: "event-death-lewis-little",
+		Type:       "death",
+		Date:       "1826",
+		Principal:  "person-lewis-little",
+		Properties: []string{"event_subtype=intestate", "description=Died at home, aged 60=ish"},
 	})
 	if err != nil {
 		t.Fatalf("addEvent: %v", err)

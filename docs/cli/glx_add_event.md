@@ -52,7 +52,7 @@ glx add event [flags]
       --dry-run[=true|false]         Print what would be created without writing files
       --force[=true|false]           Overwrite an existing entity with the chosen ID
   -h, --help[=true|false]            help for event
-      --id string                    Override the derived entity ID
+      --id string                    Entity ID to use as typed (default: a generated ID such as person-a3f8d2c1)
       --note stringArray             Free-text note (repeatable)
       --participant stringArray      Additional participant in the form person-id:role (repeatable)
       --place string                 Place ID for the event

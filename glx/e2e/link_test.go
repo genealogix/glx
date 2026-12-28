@@ -64,7 +64,9 @@ func TestLink_CreateSourceFromOutside(t *testing.T) {
 
 	require.Equal(t, 0, res.exitCode, res.stderr)
 	diff := diffTrees(before, snapshotTree(t, archive))
-	assert.Equal(t, []string{linkCitation, linkRepository, "sources/source-fs-index.glx"}, diff.created)
+	require.Len(t, diff.created, 3)
+	assert.Equal(t, []string{linkCitation, linkRepository}, diff.created[:2])
+	assert.Regexp(t, `^sources/source-`+hexID+`\.glx$`, diff.created[2])
 	assertArchiveValid(t, archive)
 }
 
