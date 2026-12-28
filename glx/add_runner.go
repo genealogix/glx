@@ -15,22 +15,21 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
-	"time"
+
+	"go.yaml.in/yaml/v3"
 
 	glxlib "github.com/genealogix/glx/go-glx"
 	"github.com/genealogix/glx/go-glx/glxdate"
 )
-
-// maxAddIDCollisions bounds the -2, -3, ... suffix search for derived IDs.
-const maxAddIDCollisions = 1000
 
 // maxVocabKeysInError bounds how many accepted keys a vocabulary rejection
 // lists inline before it defers to the vocabulary file.
@@ -47,11 +46,13 @@ type addCommonOptions struct {
 	Notes        []string
 }
 
-// addContext bundles the loaded archive and resolved id-taken sets for the
-// duration of a single add call. Built once at the start of each subcommand;
-// passed to the entity-specific build step.
+// addContext bundles the loaded archive and the source of new entity IDs for
+// the duration of a single add call. Built once at the start of each
+// subcommand; passed to the entity-specific build step.
 type addContext struct {
 	archive *glxlib.GLXFile
+	files   map[string][]byte
+	ids     *glxlib.EntityIDAllocator
 }
 
 // loadAddContext loads the archive and surfaces any duplicate-ID warnings
@@ -60,7 +61,7 @@ func loadAddContext(io *IOStreams, archivePath string) (*addContext, error) {
 	if err := refuseSingleFileArchive("add", archivePath); err != nil {
 		return nil, err
 	}
-	archive, duplicates, err := LoadArchiveWithOptions(archivePath, false)
+	archive, duplicates, files, err := loadArchiveForWrite(archivePath)
 	if err != nil {
 		return nil, fmt.Errorf("loading archive: %w", err)
 	}
@@ -68,7 +69,7 @@ func loadAddContext(io *IOStreams, archivePath string) (*addContext, error) {
 		io.Errorf("Warning: %s\n", d)
 	}
 
-	return &addContext{archive: archive}, nil
+	return &addContext{archive: archive, files: files, ids: glxlib.NewEntityIDAllocator(nil, archive)}, nil
 }
 
 // validEntityIDPattern matches the GLX entity-ID grammar: must start with an
@@ -92,64 +93,22 @@ func mustBeSafeID(id string) error {
 	return nil
 }
 
-// deriveOrOverrideID applies the rule "user-supplied --id wins, otherwise use
-// the derived base, otherwise -2/-3/… on collision". The resulting ID is
-// validated as a safe filename and (unless --force) checked for collisions
-// against `taken`.
-//
-// base is the already-slugified entity ID, typically produced via
-// glxlib.EntityID(prefix, descriptiveText). The caller is responsible for
-// any prefix, suffix, or length cap.
-func deriveOrOverrideID(base, overrideID string, taken map[string]struct{}, force bool) (string, error) {
-	if overrideID != "" {
-		if err := mustBeSafeID(overrideID); err != nil {
-			return "", err
-		}
-		if _, exists := taken[overrideID]; exists && !force {
-			return "", fmt.Errorf("%w: %s", ErrAddEntityExists, overrideID)
-		}
-
-		return overrideID, nil
+// newEntityID returns the ID to give entity: the user's --id as typed, or
+// else one from the archive's ID generator. An --id that is already in use is
+// refused unless --force is given; --force has no effect on generated IDs,
+// which are always unused.
+func newEntityID(ctx *addContext, entityType glxlib.EntityType, entity any, opts *addCommonOptions) (string, error) {
+	if opts.OverrideID == "" {
+		return ctx.ids.NewID(entityType, entity)
 	}
-
-	// Defense-in-depth: base is expected to arrive already slugified and capped
-	// via glxlib.EntityID(prefix, userText), so this never fires for a
-	// well-formed caller — but base ultimately derives from user input, so we
-	// fail fast rather than write an uncapped or invalid ID to disk.
-	if err := mustBeSafeID(base); err != nil {
+	if err := mustBeSafeID(opts.OverrideID); err != nil {
 		return "", err
 	}
-	if _, exists := taken[base]; !exists {
-		return base, nil
+	if !opts.Force && entityIDExists(ctx.archive, entityType, opts.OverrideID) {
+		return "", fmt.Errorf("%w: %s", ErrAddEntityExists, opts.OverrideID)
 	}
 
-	// Derived IDs always pick the next free suffix on collision. --force does
-	// NOT silently overwrite an entity the user didn't explicitly point at —
-	// it only applies when the caller supplied --id.
-	for i := 2; i <= maxAddIDCollisions; i++ {
-		suffix := fmt.Sprintf("-%d", i)
-		candidate := glxlib.Slugify(base, glxlib.WithSlugSuffix(suffix), glxlib.WithSlugMaxLength(glxlib.MaxEntityIDLength))
-		if err := mustBeSafeID(candidate); err != nil {
-			return "", err
-		}
-		if _, exists := taken[candidate]; !exists {
-			return candidate, nil
-		}
-	}
-
-	return "", fmt.Errorf("%w: %s", ErrAddIDExhausted, base)
-}
-
-// shortHash returns the first 8 hex chars of SHA-256(seed). If seed is empty,
-// uses the current UTC time so callers that pass no seed still get a unique
-// value per invocation.
-func shortHash(seed string) string {
-	if seed == "" {
-		seed = time.Now().UTC().Format(time.RFC3339Nano)
-	}
-	sum := sha256.Sum256([]byte(seed))
-
-	return hex.EncodeToString(sum[:])[:8]
+	return opts.OverrideID, nil
 }
 
 // validateVocabKey ensures `value` is a key in the archive's named vocabulary.
@@ -526,13 +485,90 @@ func finalizeAdd(io *IOStreams, opts *addCommonOptions, ctx *addContext, entityT
 		return nil
 	}
 
-	if _, err := writePartialArchive(opts.ArchivePath, partial); err != nil {
+	if opts.Force && opts.OverrideID != "" && entityIDExists(ctx.archive, entityType, entityID) {
+		added := installPartial(ctx.archive, partial)
+		err := replaceEntityInPlace(io, opts.ArchivePath, ctx, entityType, entityID)
+		uninstallPartial(ctx.archive, added)
+		if err != nil {
+			return err
+		}
+	} else if _, err := writePartialArchive(opts.ArchivePath, partial); err != nil {
+		if errors.Is(err, os.ErrExist) || errors.Is(err, ErrRenameTargetFileExists) {
+			return fmt.Errorf("%w: %s (destination occupied; reload the archive and retry): %w", ErrAddEntityExists, entityID, err)
+		}
+
 		return err
 	}
 
 	fmt.Fprintln(io.MachineOut, entityID)
 
 	return nil
+}
+
+// replaceEntityInPlace writes the entity as ctx.archive now holds it to the
+// file that defines it, refusing a stale snapshot or an unsupported filesystem
+// entry as writeArchiveInPlace does. The rest of the file keeps its comments
+// and any field GLX does not recognize; a file whose shape rules that out is
+// re-serialized with a warning.
+func replaceEntityInPlace(io *IOStreams, archivePath string, ctx *addContext, entityType glxlib.EntityType, entityID string) error {
+	if err := checkInPlaceJournal(archivePath); err != nil {
+		return err
+	}
+	ops, err := planInPlaceWrites(ctx.files, ctx.archive, rewriteChanged)
+	if err != nil || len(ops) == 0 {
+		return err
+	}
+
+	serializer := createSerializer(false, "  ")
+	var reserialized []string
+	for i := range ops {
+		op := &ops[i]
+		if op.oldData == nil || op.newData == nil {
+			continue
+		}
+		if data, ok := replaceEntityPreservingLayout(serializer, op.oldData, op.newData, entityType, entityID); ok {
+			op.newData = data
+		} else {
+			reserialized = append(reserialized, op.relPath)
+		}
+	}
+
+	ordered := orderFileOps(ops)
+	if err := preflightFileOps(archivePath, ordered); err != nil {
+		return err
+	}
+	if err := executeInPlaceOps(archivePath, ordered); err != nil {
+		return err
+	}
+	for _, relPath := range reserialized {
+		io.Errorf("Warning: %s was rewritten; its comments and unrecognized fields were not kept\n", filepath.ToSlash(relPath))
+	}
+
+	return nil
+}
+
+// replaceEntityPreservingLayout returns oldData with only the entity's YAML
+// node replaced by the one in newData, the re-serialized file. It reports
+// ok=false when the result would not load the same as newData.
+func replaceEntityPreservingLayout(serializer *glxlib.DefaultSerializer, oldData, newData []byte, entityType glxlib.EntityType, entityID string) ([]byte, bool) {
+	var oldDoc, newDoc yaml.Node
+	if yaml.Unmarshal(oldData, &oldDoc) != nil || yaml.Unmarshal(newData, &newDoc) != nil ||
+		len(oldDoc.Content) != 1 || len(newDoc.Content) != 1 {
+		return nil, false
+	}
+	oldNode := mappingValue(mappingValue(oldDoc.Content[0], entityType.String()), entityID)
+	newNode := mappingValue(mappingValue(newDoc.Content[0], entityType.String()), entityID)
+	if oldNode == nil || newNode == nil {
+		return nil, false
+	}
+	*oldNode = *newNode
+
+	want, err := serializer.DeserializeSingleFileBytes(newData)
+	if err != nil {
+		return nil, false
+	}
+
+	return encodePreservingLayout(serializer, &oldDoc, oldData, want)
 }
 
 // =============================================================================
@@ -581,12 +617,6 @@ func addPerson(io *IOStreams, opts *addPersonOptions) error {
 		return err
 	}
 
-	base := glxlib.EntityID(glxlib.EntityIDPrefixPerson, opts.Given+" "+opts.Surname)
-	id, err := deriveOrOverrideID(base, opts.OverrideID, idSet(ctx.archive.Persons), opts.Force)
-	if err != nil {
-		return err
-	}
-
 	person := &glxlib.Person{Properties: map[string]any{}}
 	if name := buildNameProperty(opts); name != nil {
 		person.Properties[glxlib.PersonPropertyName] = name
@@ -611,6 +641,11 @@ func addPerson(io *IOStreams, opts *addPersonOptions) error {
 	}
 	if len(person.Properties) == 0 {
 		person.Properties = nil
+	}
+
+	id, err := newEntityID(ctx, glxlib.EntityTypePersons, person, &opts.addCommonOptions)
+	if err != nil {
+		return err
 	}
 
 	partial := &glxlib.GLXFile{Persons: map[string]*glxlib.Person{id: person}}
@@ -685,21 +720,38 @@ func addPlace(io *IOStreams, opts *addPlaceOptions) error {
 		return err
 	}
 
-	base := glxlib.EntityID(glxlib.EntityIDPrefixPlace, opts.Name)
-	id, err := deriveOrOverrideID(base, opts.OverrideID, idSet(ctx.archive.Places), opts.Force)
-	if err != nil {
-		return err
+	place := &glxlib.Place{}
+	if previous := ctx.archive.Places[opts.OverrideID]; previous != nil && opts.Force {
+		// The flags cannot express a parent history or arbitrary place
+		// properties. Retain the loaded values rather than rebuilding a
+		// reduced place and silently discarding known dated information.
+		*place = *previous
+		if opts.Parent != "" && previous.HasTemporalParent() {
+			return fmt.Errorf("%w: %s; edit the place YAML to preserve its dated parents", ErrAddTemporalParentReplace, opts.OverrideID)
+		}
 	}
-
-	place := &glxlib.Place{
-		Name:      strings.TrimSpace(opts.Name),
-		ParentID:  opts.Parent,
-		Type:      opts.Type,
-		Latitude:  opts.Latitude,
-		Longitude: opts.Longitude,
+	if name := strings.TrimSpace(opts.Name); name != "" {
+		place.Name = name
+	}
+	if opts.Parent != "" {
+		place.ParentID = opts.Parent
+	}
+	if opts.Type != "" {
+		place.Type = opts.Type
+	}
+	if opts.Latitude != nil {
+		place.Latitude = opts.Latitude
+	}
+	if opts.Longitude != nil {
+		place.Longitude = opts.Longitude
 	}
 	if len(opts.Notes) > 0 {
 		place.Notes = glxlib.NoteList(opts.Notes)
+	}
+
+	id, err := newEntityID(ctx, glxlib.EntityTypePlaces, place, &opts.addCommonOptions)
+	if err != nil {
+		return err
 	}
 
 	partial := &glxlib.GLXFile{Places: map[string]*glxlib.Place{id: place}}
@@ -717,14 +769,14 @@ type addEventOptions struct {
 	Date         string
 	Place        string
 	Title        string
-	Principal    string
+	Principals   []string
 	Participants []string
 	Properties   []string
 }
 
 // addEvent mints an Event entity from the supplied flags. Participants are
-// assembled from --principal (which adds the named person with role
-// "principal") and repeated --participant flags.
+// assembled from repeated --principal flags (each adds the named person with
+// role "principal") and repeated --participant flags.
 func addEvent(io *IOStreams, opts *addEventOptions) error {
 	ctx, err := loadAddContext(io, opts.ArchivePath)
 	if err != nil {
@@ -738,9 +790,6 @@ func addEvent(io *IOStreams, opts *addEventOptions) error {
 		return err
 	}
 	if err := validateRefExists(ctx.archive, glxlib.EntityTypePlaces, opts.Place); err != nil {
-		return err
-	}
-	if err := validateRefExists(ctx.archive, glxlib.EntityTypePersons, opts.Principal); err != nil {
 		return err
 	}
 	if err := validateDateFlag("--date", opts.Date); err != nil {
@@ -761,20 +810,6 @@ func addEvent(io *IOStreams, opts *addEventOptions) error {
 		return ErrAddEventParticipantsRequired
 	}
 
-	descriptor := opts.Principal
-	if descriptor == "" {
-		descriptor = opts.Date
-	}
-	if descriptor == "" && len(participants) > 0 {
-		descriptor = participants[0].Person
-	}
-	descriptor = stripEntityPrefix(descriptor)
-	base := glxlib.EntityID(glxlib.EntityIDPrefixEvent, opts.Type+" "+descriptor)
-	id, err := deriveOrOverrideID(base, opts.OverrideID, idSet(ctx.archive.Events), opts.Force)
-	if err != nil {
-		return err
-	}
-
 	event := &glxlib.Event{
 		Title:        strings.TrimSpace(opts.Title),
 		Type:         opts.Type,
@@ -787,16 +822,21 @@ func addEvent(io *IOStreams, opts *addEventOptions) error {
 		event.Notes = glxlib.NoteList(opts.Notes)
 	}
 
+	id, err := newEntityID(ctx, glxlib.EntityTypeEvents, event, &opts.addCommonOptions)
+	if err != nil {
+		return err
+	}
+
 	partial := &glxlib.GLXFile{Events: map[string]*glxlib.Event{id: event}}
 
 	return finalizeAdd(io, &opts.addCommonOptions, ctx, glxlib.EntityTypeEvents, id, partial)
 }
 
-// buildEventParticipants resolves the --principal and repeated --participant
+// buildEventParticipants resolves the repeated --principal and --participant
 // flags into a Participant slice. Each participant person and role is
 // validated against the archive's vocab maps and persons map.
 func buildEventParticipants(archive *glxlib.GLXFile, opts *addEventOptions) ([]glxlib.Participant, error) {
-	parts := make([]glxlib.Participant, 0, 1+len(opts.Participants))
+	parts := make([]glxlib.Participant, 0, len(opts.Principals)+len(opts.Participants))
 	seen := make(map[string]struct{})
 	add := func(person, role string) error {
 		if err := validateRefExists(archive, glxlib.EntityTypePersons, person); err != nil {
@@ -814,8 +854,12 @@ func buildEventParticipants(archive *glxlib.GLXFile, opts *addEventOptions) ([]g
 
 		return nil
 	}
-	if opts.Principal != "" {
-		if err := add(opts.Principal, glxlib.ParticipantRolePrincipal); err != nil {
+	for _, person := range opts.Principals {
+		// An unset shell variable must not silently drop a participant (#1634).
+		if strings.TrimSpace(person) == "" {
+			return nil, ErrAddEventPrincipalEmpty
+		}
+		if err := add(person, glxlib.ParticipantRolePrincipal); err != nil {
 			return nil, err
 		}
 	}
@@ -862,12 +906,6 @@ func addRepository(io *IOStreams, opts *addRepositoryOptions) error {
 		return err
 	}
 
-	base := glxlib.EntityID(glxlib.EntityIDPrefixRepository, opts.Name)
-	id, err := deriveOrOverrideID(base, opts.OverrideID, idSet(ctx.archive.Repositories), opts.Force)
-	if err != nil {
-		return err
-	}
-
 	repo := &glxlib.Repository{
 		Name:       strings.TrimSpace(opts.Name),
 		Type:       opts.Type,
@@ -880,6 +918,11 @@ func addRepository(io *IOStreams, opts *addRepositoryOptions) error {
 	}
 	if len(opts.Notes) > 0 {
 		repo.Notes = glxlib.NoteList(opts.Notes)
+	}
+
+	id, err := newEntityID(ctx, glxlib.EntityTypeRepositories, repo, &opts.addCommonOptions)
+	if err != nil {
+		return err
 	}
 
 	partial := &glxlib.GLXFile{Repositories: map[string]*glxlib.Repository{id: repo}}
@@ -933,12 +976,6 @@ func addSource(io *IOStreams, opts *addSourceOptions) error {
 		return err
 	}
 
-	base := glxlib.EntityID(glxlib.EntityIDPrefixSource, opts.Title)
-	id, err := deriveOrOverrideID(base, opts.OverrideID, idSet(ctx.archive.Sources), opts.Force)
-	if err != nil {
-		return err
-	}
-
 	source := &glxlib.Source{
 		Title:        strings.TrimSpace(opts.Title),
 		Type:         opts.Type,
@@ -952,6 +989,11 @@ func addSource(io *IOStreams, opts *addSourceOptions) error {
 	}
 	if len(opts.Notes) > 0 {
 		source.Notes = glxlib.NoteList(opts.Notes)
+	}
+
+	id, err := newEntityID(ctx, glxlib.EntityTypeSources, source, &opts.addCommonOptions)
+	if err != nil {
+		return err
 	}
 
 	partial := &glxlib.GLXFile{Sources: map[string]*glxlib.Source{id: source}}
@@ -995,9 +1037,7 @@ type addCitationOptions struct {
 	ExternalIDs    []string
 }
 
-// addCitation mints a Citation entity from the supplied flags. The derived ID
-// includes a short hash of the URL/locator/text so two citations of the same
-// source do not collide on the source-derived slug.
+// addCitation mints a Citation entity from the supplied flags.
 func addCitation(io *IOStreams, opts *addCitationOptions) error {
 	ctx, err := loadAddContext(io, opts.ArchivePath)
 	if err != nil {
@@ -1025,31 +1065,10 @@ func addCitation(io *IOStreams, opts *addCitationOptions) error {
 		return err
 	}
 
-	// Hash one of the distinguishing fields so two citations of the same source
-	// don't collide on the source-derived slug. At least one is required:
-	// without --url/--locator/--text-from-source there is nothing
-	// evidence-bearing to distinguish citations of one source, and falling
-	// back to a timestamp would mint non-idempotent IDs.
-	hashSeed := opts.URL
-	if hashSeed == "" {
-		hashSeed = opts.Locator
-	}
-	if hashSeed == "" {
-		hashSeed = opts.TextFromSource
-	}
-	if hashSeed == "" && opts.OverrideID == "" {
+	// Without --url/--locator/--text-from-source there is nothing
+	// evidence-bearing to distinguish one citation of a source from another.
+	if opts.URL == "" && opts.Locator == "" && opts.TextFromSource == "" && opts.OverrideID == "" {
 		return ErrAddCitationDistinguisherRequired
-	}
-	sourceSlug := strings.TrimPrefix(opts.Source, glxlib.EntityIDPrefixSource)
-	hashSuffix := "-" + shortHash(hashSeed)
-	base := glxlib.Slugify(sourceSlug,
-		glxlib.WithSlugPrefix(glxlib.EntityIDPrefixCitation),
-		glxlib.WithSlugSuffix(hashSuffix),
-		glxlib.WithSlugMaxLength(glxlib.MaxEntityIDLength),
-	)
-	id, err := deriveOrOverrideID(base, opts.OverrideID, idSet(ctx.archive.Citations), opts.Force)
-	if err != nil {
-		return err
 	}
 
 	props := map[string]any{}
@@ -1081,6 +1100,11 @@ func addCitation(io *IOStreams, opts *addCitationOptions) error {
 	}
 	if len(opts.Notes) > 0 {
 		citation.Notes = glxlib.NoteList(opts.Notes)
+	}
+
+	id, err := newEntityID(ctx, glxlib.EntityTypeCitations, citation, &opts.addCommonOptions)
+	if err != nil {
+		return err
 	}
 
 	partial := &glxlib.GLXFile{Citations: map[string]*glxlib.Citation{id: citation}}
@@ -1244,13 +1268,6 @@ func addRelationship(io *IOStreams, opts *addRelationshipOptions) error {
 		return ErrAddRelationshipParticipantsRequired
 	}
 
-	descriptor := stripEntityPrefix(participants[0].Person) + "-" + stripEntityPrefix(participants[1].Person)
-	base := glxlib.EntityID(glxlib.EntityIDPrefixRelationship, opts.Type+" "+descriptor)
-	id, err := deriveOrOverrideID(base, opts.OverrideID, idSet(ctx.archive.Relationships), opts.Force)
-	if err != nil {
-		return err
-	}
-
 	rel := &glxlib.Relationship{
 		Type:         opts.Type,
 		Participants: participants,
@@ -1259,6 +1276,10 @@ func addRelationship(io *IOStreams, opts *addRelationshipOptions) error {
 	}
 	if len(opts.Notes) > 0 {
 		rel.Notes = glxlib.NoteList(opts.Notes)
+	}
+	id, err := newEntityID(ctx, glxlib.EntityTypeRelationships, rel, &opts.addCommonOptions)
+	if err != nil {
+		return err
 	}
 	if err := checkDuplicateRelationship(io, ctx.archive, rel, id, opts.Force); err != nil {
 		return err
@@ -1363,12 +1384,15 @@ type addAssertionOptions struct {
 	SubjectRelationship string
 	SubjectPlace        string
 
-	Property      string
-	Value         string
-	Participant   string // person-id:role; mutually exclusive with property/value
-	AssertionDate string
-	Confidence    string
-	Status        string
+	Property    string
+	Value       string
+	Participant string // person-id:role; mutually exclusive with property/value
+	// PayloadFlagSet records that a payload flag was given, even with an empty
+	// value, so an unset shell variable is not read as an existential assertion.
+	PayloadFlagSet bool
+	AssertionDate  string
+	Confidence     string
+	Status         string
 
 	Sources   []string
 	Citations []string
@@ -1406,12 +1430,12 @@ func addAssertion(io *IOStreams, opts *addAssertionOptions) error {
 		return err
 	}
 
-	id, err := deriveAssertionID(ctx.archive, opts, subjectID, participant)
+	assertion := buildAssertion(opts, subjectType, subjectID, participant)
+	id, err := newEntityID(ctx, glxlib.EntityTypeAssertions, assertion, &opts.addCommonOptions)
 	if err != nil {
 		return err
 	}
 
-	assertion := buildAssertion(opts, subjectType, subjectID, participant)
 	partial := &glxlib.GLXFile{Assertions: map[string]*glxlib.Assertion{id: assertion}}
 
 	return finalizeAdd(io, &opts.addCommonOptions, ctx, glxlib.EntityTypeAssertions, id, partial)
@@ -1419,21 +1443,30 @@ func addAssertion(io *IOStreams, opts *addAssertionOptions) error {
 
 // validateAssertionPayload enforces the "either --property+--value OR
 // --participant" payload contract. --property without --value (or vice
-// versa) is rejected — half a fact assertion is not a valid shape.
+// versa) is rejected — half a fact assertion is not a valid shape. With none
+// of them the assertion is existential: it attests that the subject exists, and
+// must cite something, since the evidence is all it says (#1376). A payload flag
+// given an empty value is refused, and an empty evidence ID cites nothing.
 func validateAssertionPayload(opts *addAssertionOptions) error {
 	hasProperty := opts.Property != ""
 	hasValue := opts.Value != ""
 	hasParticipant := opts.Participant != ""
 	hasFact := hasProperty && hasValue
 	hasPartialFact := (hasProperty || hasValue) && !hasFact
+	isGiven := func(id string) bool { return id != "" }
+	hasEvidence := slices.ContainsFunc(opts.Sources, isGiven) ||
+		slices.ContainsFunc(opts.Citations, isGiven) ||
+		slices.ContainsFunc(opts.Media, isGiven)
 
 	switch {
 	case hasPartialFact:
 		return ErrAddAssertionPayloadRequired
-	case !hasFact && !hasParticipant:
+	case !hasFact && !hasParticipant && (opts.PayloadFlagSet || !hasEvidence):
 		return ErrAddAssertionPayloadRequired
 	case hasFact && hasParticipant:
 		return ErrAddAssertionPayloadConflict
+	case slices.Contains(opts.Sources, "") || slices.Contains(opts.Citations, "") || slices.Contains(opts.Media, ""):
+		return ErrAddAssertionEmptyEvidence
 	}
 
 	return nil
@@ -1478,21 +1511,6 @@ func validateAssertionRefs(archive *glxlib.GLXFile, opts *addAssertionOptions) e
 	}
 
 	return nil
-}
-
-// deriveAssertionID computes the derived/overridden assertion ID.
-func deriveAssertionID(archive *glxlib.GLXFile, opts *addAssertionOptions, subjectID string, participant *glxlib.Participant) (string, error) {
-	descriptor := stripEntityPrefix(subjectID)
-	tail := opts.Property
-	if tail == "" && participant != nil {
-		tail = participant.Role
-	}
-	if tail == "" {
-		tail = "fact"
-	}
-	base := glxlib.EntityID(glxlib.EntityIDPrefixAssertion, descriptor+" "+tail)
-
-	return deriveOrOverrideID(base, opts.OverrideID, idSet(archive.Assertions), opts.Force)
 }
 
 // buildAssertion assembles the Assertion struct from the validated inputs.
@@ -1572,43 +1590,6 @@ func assertionSubjectRef(entityType glxlib.EntityType, id string) glxlib.EntityR
 // =============================================================================
 // small helpers
 // =============================================================================
-
-// idSet returns a set of the keys in `m`. Generic over the value type so each
-// entity-type map can be passed directly.
-func idSet[T any](m map[string]*T) map[string]struct{} {
-	out := make(map[string]struct{}, len(m))
-	for k := range m {
-		out[k] = struct{}{}
-	}
-
-	return out
-}
-
-// stripEntityPrefix removes any known entity-type prefix from an ID so that
-// derived IDs built from references read as "<new-prefix>-<distinguishing>"
-// rather than "<new-prefix>-<old-prefix>-<distinguishing>".
-func stripEntityPrefix(id string) string {
-	prefixes := []string{
-		glxlib.EntityIDPrefixPerson,
-		glxlib.EntityIDPrefixEvent,
-		glxlib.EntityIDPrefixRelationship,
-		glxlib.EntityIDPrefixPlace,
-		glxlib.EntityIDPrefixSource,
-		glxlib.EntityIDPrefixCitation,
-		glxlib.EntityIDPrefixRepository,
-		glxlib.EntityIDPrefixAssertion,
-		glxlib.EntityIDPrefixMedia,
-		glxlib.EntityTypeResearchLogs.IDPrefix(),
-		glxlib.EntityTypeStudies.IDPrefix(),
-	}
-	for _, prefix := range prefixes {
-		if rest, ok := strings.CutPrefix(id, prefix); ok {
-			return rest
-		}
-	}
-
-	return id
-}
 
 // copyStrings returns a fresh copy of `s`, or nil if `s` is empty. Used when
 // assigning user-supplied slices to entity fields to avoid the runner's caller

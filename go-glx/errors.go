@@ -45,6 +45,8 @@ var (
 	ErrUnsupportedEntityType    = errors.New("unsupported entity type")
 	ErrCaseInsensitiveCollision = errors.New("case-insensitive filename collision: two entity IDs produce the same lowercase filename")
 	ErrUnsafeEntityID           = errors.New("entity ID contains unsafe characters for use as filename")
+	ErrGeneratedIDInvalid       = errors.New("generated entity ID does not match the entity ID format")
+	ErrEntityIDsExhausted       = errors.New("no unused entity ID found")
 	ErrVocabularyNotFound       = errors.New("vocabulary not found")
 	ErrUnexpectedNoteRecord     = errors.New("unexpected note record type")
 	ErrUnexpectedSharedRecord   = errors.New("unexpected shared note record type")
@@ -63,6 +65,7 @@ var (
 	ErrMergeConflictingFlags  = errors.New("--keep-newest and --keep-oldest are mutually exclusive")
 	ErrMergeInvalidNotesStrat = errors.New("invalid notes strategy")
 	ErrMergeNotAPerson        = errors.New("entity is not a person")
+	ErrMergeIdentityDisproven = errors.New("the archive concludes these are different people")
 )
 
 // StructuredValidationError wraps a list of ValidationErrors for structured error handling.

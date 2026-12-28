@@ -14,7 +14,9 @@ Create an Assertion entity in the archive.
 Exactly one of --subject-person, --subject-event, --subject-relationship,
 --subject-place is required. The payload is either --property + --value (for
 fact assertions) or --participant person-id:role (for participant assertions);
-the two payload forms are mutually exclusive.
+the two payload forms are mutually exclusive. With neither, the assertion is
+existential: it says the evidence shows that the subject exists, which is how
+to source a relationship. It needs at least one --source, --citation or --media.
 
 --confidence is validated against the confidence_levels vocabulary. --source,
 --citation, and --media are each repeatable and must reference existing
@@ -39,6 +41,11 @@ glx add assertion [flags]
     --participant person-anna:godparent \
     --citation citation-fs-jungk \
     --archive ./archive
+
+  # Existential assertion (the evidence shows this relationship exists)
+  glx add assertion --subject-relationship rel-johann-anna \
+    --citation citation-fs-jungk --status proven \
+    --archive ./archive
 ```
 
 ### Options
@@ -51,7 +58,7 @@ glx add assertion [flags]
       --dry-run[=true|false]          Print what would be created without writing files
       --force[=true|false]            Overwrite an existing entity with the chosen ID
   -h, --help[=true|false]             help for assertion
-      --id string                     Override the derived entity ID
+      --id string                     Entity ID to use as typed (default: a generated ID such as person-a3f8d2c1)
       --media stringArray             Media ID supporting the assertion (repeatable)
       --note stringArray              Free-text note (repeatable)
       --participant string            Participant assertion in the form person-id:role (mutually exclusive with --property/--value)

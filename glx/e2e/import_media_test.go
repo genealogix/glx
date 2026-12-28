@@ -122,13 +122,18 @@ func TestImport_MediaFilenameCollisionsPreserveBytes(t *testing.T) {
 					require.Len(t, media, len(tt.input))
 					seenHashes := make(map[[32]byte]bool)
 					for i, want := range tt.want {
-						id := fmt.Sprintf("media-%d", i+1)
-						entity := media[id]
-						require.NotNil(t, entity, id)
-						assert.Equal(t, "media/files/"+want, entity.URI, id)
+						title := fmt.Sprintf("Image %d", i+1)
+						var entity *glxlib.Media
+						for _, m := range media {
+							if m.Title == title {
+								entity = m
+							}
+						}
+						require.NotNil(t, entity, title)
+						assert.Equal(t, "media/files/"+want, entity.URI, title)
 						actual, readErr := os.ReadFile(filepath.Join(mediaRoot, filepath.FromSlash(entity.URI)))
 						require.NoError(t, readErr)
-						assert.Equal(t, payloads[i], actual, "media reference %s must retain its own image", id)
+						assert.Equal(t, payloads[i], actual, "%s must retain its own image", title)
 						seenHashes[sha256.Sum256(actual)] = true
 					}
 					assert.Len(t, seenHashes, len(tt.input), "every distinct source image must survive")
@@ -167,8 +172,7 @@ func TestImport_PreservesExistingMediaFiles(t *testing.T) {
 				require.Equal(t, 0, res.exitCode, res.stderr)
 				res = runGLX(t, work, "import", second, "-o", secondOutput, "--format", format)
 				require.Equal(t, 0, res.exitCode, res.stderr)
-				media := importedMediaEntity(t, secondOutput, format, "media-1")
-				require.Equal(t, "media/files/photo-2.jpg", media.URI)
+				media := importedMediaEntity(t, secondOutput, format, "media/files/photo-2.jpg")
 				actual, err := os.ReadFile(filepath.Join(mediaRoot, filepath.FromSlash(media.URI)))
 				require.NoError(t, err)
 				require.Equal(t, secondBytes, actual)
@@ -176,8 +180,7 @@ func TestImport_PreservesExistingMediaFiles(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, firstBytes, original, "prior import's image must survive")
 				if format == "single" {
-					firstMedia := importedMediaEntity(t, firstOutput, format, "media-1")
-					require.Equal(t, "media/files/Photo.JPG", firstMedia.URI)
+					importedMediaEntity(t, firstOutput, format, "media/files/Photo.JPG")
 				}
 			})
 		}
@@ -208,8 +211,7 @@ func TestImport_GEDCOM7DestinationCollisionKeepsDecodedOriginalName(t *testing.T
 
 				res := runGLX(t, work, "import", src, "-o", output, "--format", format)
 				require.Equal(t, 0, res.exitCode, res.stderr)
-				media := importedMediaEntity(t, output, format, "media-1")
-				require.Equal(t, "media/files/CharlotteBrontë-2.jpg", media.URI)
+				media := importedMediaEntity(t, output, format, "media/files/CharlotteBrontë-2.jpg")
 				require.Equal(t, decoded, media.Properties[glxlib.MediaPropertyOriginalFilename])
 				actual, err := os.ReadFile(filepath.Join(outputRoot, filepath.FromSlash(media.URI)))
 				require.NoError(t, err)
@@ -229,21 +231,30 @@ func TestImport_MixedFileAndBLOBDestinations(t *testing.T) {
 				work := t.TempDir()
 				fileBytes := []byte{1, 2, 3, 4}
 				gedcom := "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n2 FORM LINEAGE-LINKED\n1 CHAR UTF-8\n" +
-					"0 @M1@ OBJE\n1 FILE blob-media-2.bin\n" +
+					"0 @M1@ OBJE\n1 FILE scan.bin\n" +
 					"0 @M2@ OBJE\n1 FORM PICT\n1 BLOB\n2 CONT ....\n0 TRLR\n"
-				src := writeMediaTestArchive(t, work, extension, gedcom, "blob-media-2.bin", fileBytes)
+				src := writeMediaTestArchive(t, work, extension, gedcom, "scan.bin", fileBytes)
 				output := filepath.Join(work, "archive")
 				mediaRoot := output
 				if format == "single" {
 					output += ".glx"
 					mediaRoot = work
 				}
+				// The BLOB's file is named after its media ID. Occupy that name.
+				blobName := ""
+				for _, name := range trialImportFiles(t, src, filepath.Join("media", "files")) {
+					if name != "scan.bin" {
+						blobName = strings.TrimSuffix(name, ".bin")
+					}
+				}
+				require.Regexp(t, `^blob-media-[0-9a-f]{8}$`, blobName)
+				filesDir := filepath.Join(mediaRoot, "media", "files")
+				require.NoError(t, os.MkdirAll(filesDir, 0o755))
+				require.NoError(t, os.WriteFile(filepath.Join(filesDir, blobName+".bin"), []byte("occupied"), 0o600))
 				res := runGLX(t, work, "import", src, "-o", output, "--format", format)
 				require.Equal(t, 0, res.exitCode, res.stderr)
-				fileMedia := importedMediaEntity(t, output, format, "media-1")
-				blobMedia := importedMediaEntity(t, output, format, "media-2")
-				require.Equal(t, "media/files/blob-media-2.bin", fileMedia.URI)
-				require.Equal(t, "media/files/blob-media-2-2.bin", blobMedia.URI)
+				fileMedia := importedMediaEntity(t, output, format, "media/files/scan.bin")
+				blobMedia := importedMediaEntity(t, output, format, "media/files/"+blobName+"-2.bin")
 				fileActual, err := os.ReadFile(filepath.Join(mediaRoot, filepath.FromSlash(fileMedia.URI)))
 				require.NoError(t, err)
 				require.Equal(t, fileBytes, fileActual)
@@ -257,8 +268,8 @@ func TestImport_MixedFileAndBLOBDestinations(t *testing.T) {
 				after, err := os.ReadDir(filepath.Join(mediaRoot, "media", "files"))
 				require.NoError(t, err)
 				require.Len(t, after, len(before), "re-import must reuse both FILE and BLOB bytes")
-				require.Equal(t, fileMedia.URI, importedMediaEntity(t, output, format, "media-1").URI)
-				require.Equal(t, blobMedia.URI, importedMediaEntity(t, output, format, "media-2").URI)
+				importedMediaEntity(t, output, format, fileMedia.URI)
+				importedMediaEntity(t, output, format, blobMedia.URI)
 			})
 		}
 	}
@@ -271,8 +282,8 @@ func TestImport_FileAndBLOBOnSameMediaKeepActiveFileURI(t *testing.T) {
 				work := t.TempDir()
 				fileBytes := []byte{1, 2, 3, 4}
 				gedcom := "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n2 FORM LINEAGE-LINKED\n1 CHAR UTF-8\n" +
-					"0 @M1@ OBJE\n1 FILE blob-media-1.bin\n1 BLOB\n2 CONT ....\n0 TRLR\n"
-				src := writeMediaTestArchive(t, filepath.Join(work, "source"), extension, gedcom, "blob-media-1.bin", fileBytes)
+					"0 @M1@ OBJE\n1 FILE scan.bin\n1 BLOB\n2 CONT ....\n0 TRLR\n"
+				src := writeMediaTestArchive(t, filepath.Join(work, "source"), extension, gedcom, "scan.bin", fileBytes)
 				outputRoot := filepath.Join(work, "output")
 				output := outputRoot
 				if format == "single" {
@@ -280,12 +291,11 @@ func TestImport_FileAndBLOBOnSameMediaKeepActiveFileURI(t *testing.T) {
 				}
 				filesDir := filepath.Join(outputRoot, "media", "files")
 				require.NoError(t, os.MkdirAll(filesDir, 0o755))
-				require.NoError(t, os.WriteFile(filepath.Join(filesDir, "blob-media-1.bin"), []byte("occupied"), 0o600))
+				require.NoError(t, os.WriteFile(filepath.Join(filesDir, "scan.bin"), []byte("occupied"), 0o600))
 				for range 2 {
 					res := runGLX(t, work, "import", src, "-o", output, "--format", format)
 					require.Equal(t, 0, res.exitCode, res.stderr)
-					media := importedMediaEntity(t, output, format, "media-1")
-					require.Equal(t, "media/files/blob-media-1-2.bin", media.URI)
+					media := importedMediaEntity(t, output, format, "media/files/scan-2.bin")
 					actual, err := os.ReadFile(filepath.Join(outputRoot, filepath.FromSlash(media.URI)))
 					require.NoError(t, err)
 					require.Equal(t, fileBytes, actual)
@@ -368,7 +378,28 @@ func writeMediaTestArchive(t *testing.T, dir, extension, gedcom, name string, pa
 	return src
 }
 
-func importedMediaEntity(t *testing.T, output, format, id string) *glxlib.Media {
+// trialImportFiles imports src into a scratch archive and returns the names
+// of the files in its dir. Importing one file always gives the same IDs, so a
+// test can use them to learn the names an import will choose.
+func trialImportFiles(t *testing.T, src, dir string) []string {
+	t.Helper()
+	output := filepath.Join(t.TempDir(), "trial")
+	res := runGLX(t, t.TempDir(), "import", src, "-o", output)
+	require.Equal(t, 0, res.exitCode, res.stderr)
+	entries, err := os.ReadDir(filepath.Join(output, dir))
+	require.NoError(t, err)
+	var names []string
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			names = append(names, entry.Name())
+		}
+	}
+
+	return names
+}
+
+// importedMediaEntity returns the media of the archive that has the ID or URI.
+func importedMediaEntity(t *testing.T, output, format, idOrURI string) *glxlib.Media {
 	t.Helper()
 	files := []string{output}
 	if format == "multi" {
@@ -381,11 +412,13 @@ func importedMediaEntity(t *testing.T, output, format, id string) *glxlib.Media 
 		require.NoError(t, err)
 		var fragment glxlib.GLXFile
 		require.NoError(t, yaml.Unmarshal(data, &fragment))
-		if media := fragment.Media[id]; media != nil {
-			return media
+		for id, media := range fragment.Media {
+			if id == idOrURI || media.URI == idOrURI {
+				return media
+			}
 		}
 	}
-	t.Fatalf("media %s missing from %s", id, output)
+	t.Fatalf("media %s missing from %s", idOrURI, output)
 
 	return nil
 }
@@ -560,21 +593,6 @@ func TestImport_URLOnlyMediaPreservesExternalMetadata(t *testing.T) {
 		for _, obstruction := range []string{"media-directory-link", "media-file-link"} {
 			t.Run(extension+"/"+obstruction, func(t *testing.T) {
 				work := t.TempDir()
-				output := filepath.Join(work, "archive")
-				require.NoError(t, os.MkdirAll(output, 0o755))
-				external := t.TempDir()
-				externalFile := filepath.Join(external, "media-1.glx")
-				require.NoError(t, os.WriteFile(externalFile, []byte("external metadata"), 0o600))
-				link := filepath.Join(output, "media")
-				target := external
-				if obstruction == "media-file-link" {
-					require.NoError(t, os.Mkdir(link, 0o755))
-					link = filepath.Join(link, "media-1.glx")
-					target = externalFile
-				}
-				if err := os.Symlink(target, link); err != nil {
-					t.Skipf("symlinks unavailable: %v", err)
-				}
 				version := "5.5.1"
 				if extension == "gdz" {
 					version = "7.0"
@@ -592,6 +610,22 @@ func TestImport_URLOnlyMediaPreservesExternalMetadata(t *testing.T) {
 				}
 				source := filepath.Join(work, "remote."+extension)
 				require.NoError(t, os.WriteFile(source, input, 0o600))
+				metadataName := trialImportFiles(t, source, "media")[0]
+				output := filepath.Join(work, "archive")
+				require.NoError(t, os.MkdirAll(output, 0o755))
+				external := t.TempDir()
+				externalFile := filepath.Join(external, metadataName)
+				require.NoError(t, os.WriteFile(externalFile, []byte("external metadata"), 0o600))
+				link := filepath.Join(output, "media")
+				target := external
+				if obstruction == "media-file-link" {
+					require.NoError(t, os.Mkdir(link, 0o755))
+					link = filepath.Join(link, metadataName)
+					target = externalFile
+				}
+				if err := os.Symlink(target, link); err != nil {
+					t.Skipf("symlinks unavailable: %v", err)
+				}
 				before, err := os.Lstat(link)
 				require.NoError(t, err)
 				result := runGLX(t, work, "import", source, "-o", output, "--format", "multi")

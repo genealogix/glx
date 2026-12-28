@@ -707,7 +707,7 @@ var editInputErrors = []error{
 	ErrAddRefNotFound,
 	ErrAddInvalidID,
 	ErrAddEntityExists,
-	ErrAddIDExhausted,
+	glxlib.ErrEntityIDsExhausted,
 	ErrAddPersonNameRequired,
 	ErrAddRelationshipTypeRequired,
 	ErrAddRelationshipParticipantsRequired,

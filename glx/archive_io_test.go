@@ -16,6 +16,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -1105,4 +1106,30 @@ func TestWriteArchiveInPlace(t *testing.T) {
 		}
 	})
 
+}
+
+// A failure part way must not leave a citation without the source it cites.
+func TestCreateFiles_FailureRemovesCreatedFiles(t *testing.T) {
+	dir := t.TempDir()
+	ops := []fileOp{
+		{relPath: filepath.Join("citations", "citation-a.glx"), newData: []byte("a")},
+		{relPath: filepath.Join("sources", "source-a.glx"), newData: []byte("b")},
+	}
+	err := createFiles(dir, ops, func(path string, data []byte, perm os.FileMode) error {
+		if filepath.Base(path) == "source-a.glx" {
+			return os.ErrPermission
+		}
+
+		return atomicCreateFile(path, data, perm)
+	})
+	if !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("createFiles() error = %v, want %v", err, os.ErrPermission)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("createFiles() left %v behind", entries)
+	}
 }

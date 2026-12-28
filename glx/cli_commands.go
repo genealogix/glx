@@ -322,6 +322,9 @@ var (
 	// properties.source_path (#1144). Package-level, like the other flags,
 	// because importGEDCOM is called directly by many tests.
 	importMediaSourcePaths bool
+	// importAddToExisting lets an import add its people to an archive that
+	// already has others; see refuseOtherPersons.
+	importAddToExisting bool
 )
 
 var importCmd = &cobra.Command{
@@ -342,6 +345,12 @@ The imported archive will include:
 - All sources and citations
 - All repositories and media
 - Evidence-based assertions
+
+Each record gets an ID such as person-a3f8d2c1, whose 8 hex characters are
+derived from the contents of the file. Importing the same file again with the
+same --platform gives the same IDs. A changed file gets all new IDs, so import
+a newer export of a tree into a new folder. An import into a folder that already
+has other people stops before writing unless --add-to-existing is given.
 
 Output formats:
 - multi: Multi-file directory structure (default, one file per entity)
@@ -394,6 +403,7 @@ func init() {
 	importCmd.Flags().IntVar(&importShowFirstErrors, "show-first-errors", defaultShowFirstErrors, "Number of validation errors to show (0 for all)")
 	importCmd.Flags().StringVar(&importPlatform, "platform", "", "Force a platform adapter instead of detecting it from HEAD.SOUR (see --list-platforms)")
 	importCmd.Flags().BoolVar(&importListPlatforms, "list-platforms", false, "List the platform adapters and exit")
+	importCmd.Flags().BoolVar(&importAddToExisting, "add-to-existing", false, "Add the imported people beside other people already in the output folder")
 	importCmd.Flags().BoolVar(&importMediaSourcePaths, "media-source-paths", false,
 		"Record each media file's path as written in the GEDCOM (properties.source_path); off by default because folder names can be private")
 }
@@ -462,7 +472,8 @@ referenced start/end events are fully redacted (this covers marriages
 between living spouses). On every other event that names a living person
 as a non-subject participant, the per-participant Properties and Notes are
 scrubbed so fields like name_as_recorded do not leak. Assertions whose
-subject or participant is a living person are dropped.
+subject or participant is a living person, or whose subject is a
+relationship that names one, are dropped.
 
 Free-text fields on Sources, Citations, Repositories, and Media are NOT
 scanned. If you have included living-person names or contact information
@@ -1566,6 +1577,10 @@ low-confidence residence assertion, and are treated as found in that census
 by analyze, coverage, and households. household.neighbors records nearby
 households on the page (name, person, position, page, line).
 
+Each new record gets an ID such as person-a3f8d2c1, with 8 random hex
+characters. Use --verbose to list the IDs of the new persons. A preview with
+--dry-run shows example IDs; the real run picks others.
+
 Use --dry-run to preview what would be generated without writing files.`,
 	Example: `  # Import a census template
   glx census add --from 1860-census-lane.yaml --archive my-archive
@@ -1826,6 +1841,7 @@ Unknown or unrecorded sex stays neutral.
 
 Persons already linked by a direct relationship (parent-child, spouse, etc.)
 are automatically skipped since they are known to be distinct individuals.
+Pairs linked only as possibly_same_person are still listed.
 Pairs whose dated parent-role evidence makes them generationally impossible
 to be the same person (e.g., a documented adult parent vs. a newborn at the
 same time) are also suppressed automatically.
@@ -2261,15 +2277,38 @@ var (
 	mergeInto      string
 	mergePreview   bool
 	mergeThreshold float64
+	mergeSameIDs   bool
 )
 
 var mergeCmd = &cobra.Command{
 	Use:   "merge <source>",
 	Short: "Merge another archive into the destination archive",
 	Long: `Combine two GLX archives by merging all content from the source
-into the destination. Duplicate or conflicting items (entities,
-vocabularies, property definitions, and metadata) are reported and skipped
-(the destination version is kept).
+into the destination. Duplicate or conflicting vocabularies, property
+definitions, and metadata are reported and skipped (the destination version is
+kept).
+
+Two archives built separately can use one ID for different things: two GEDCOM
+imports can both have a person-1. When a source entity differs from the
+destination's entity with the same ID, both are kept. The source's gets a new
+ID (person-1-2), everything in the source that refers to it follows, and the
+merge lists the new IDs. This works for every entity type and any style of ID.
+Entities that are identical in both archives are merged. A source reference to
+an entity the source lacks gets a new ID as well, and is reported, rather than
+naming the destination's entity.
+
+When a source person looks like someone the destination already has, with a
+similar name and a birth or death year at most two years apart, the two are
+linked with a possibly_same_person relationship for you to review. Join them with
+` + "`glx merge-persons`" + `, or mark the link disproven.
+
+Pass --same-ids when the archives are two edited copies of one archive. An ID
+then always means the same entity: if the copies differ, the destination's
+version is kept and the difference is reported. No links are added.
+
+Without --same-ids, merge each source only once. Merging it again, even after
+it was updated, adds the records that got new IDs, and those that refer to
+them, a second time.
 
 For multi-file archives, media binaries referenced by source Media entities
 are copied from the source's media/files/ into the destination's
@@ -2304,10 +2343,11 @@ func init() {
 	mergeCmd.Flags().StringVar(&mergeInto, "into", ".", "Destination archive path")
 	mergeCmd.Flags().BoolVar(&mergePreview, "preview", false, "Show detailed merge preview with duplicate detection")
 	mergeCmd.Flags().Float64Var(&mergeThreshold, "threshold", defaultMergeThreshold, "Similarity threshold for duplicate detection in preview (0.0-1.0)")
+	mergeCmd.Flags().BoolVar(&mergeSameIDs, "same-ids", false, "Treat a shared ID as the same entity, as in two edited copies of one archive")
 }
 
 func runMerge(_ *cobra.Command, args []string) error {
-	return mergeArchives(args[0], mergeInto, mergePreview, mergeThreshold)
+	return mergeArchives(args[0], mergeInto, mergeOptions{Preview: mergePreview, Threshold: mergeThreshold, SameIDs: mergeSameIDs})
 }
 
 // ============================================================================

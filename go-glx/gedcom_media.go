@@ -35,7 +35,7 @@ func convertMedia(objeRecord *GEDCOMRecord, conv *ConversionContext) error {
 
 	mediaIDs := make([]string, 0, 1)
 	for _, part := range splitOBJEFiles(objeRecord) {
-		mediaID := generateMediaID(conv)
+		mediaID := conv.newID(EntityTypeMedia, &Media{})
 		mediaIDs = append(mediaIDs, mediaID)
 		conv.Logger.LogInfof("Converting OBJE %s -> %s", objeRecord.XRef, mediaID)
 		media := convertMediaCommon(part, mediaID, conv)
@@ -116,7 +116,7 @@ func splitOBJEFiles(obje *GEDCOMRecord) []*GEDCOMRecord {
 func convertEmbeddedMedia(objeRecord *GEDCOMRecord, conv *ConversionContext) []string {
 	mediaIDs := make([]string, 0, 1)
 	for _, part := range splitOBJEFiles(objeRecord) {
-		mediaID := generateMediaID(conv)
+		mediaID := conv.newID(EntityTypeMedia, &Media{})
 		mediaIDs = append(mediaIDs, mediaID)
 		conv.Logger.LogInfo("Converting embedded OBJE -> " + mediaID)
 		media := convertMediaCommon(part, mediaID, conv)
