@@ -3,7 +3,7 @@ module github.com/genealogix/glx
 go 1.27.5
 
 require (
-	github.com/brianvoe/gofakeit/v7 v7.18.11
+	github.com/brianvoe/gofakeit/v7 v7.19.2
 	github.com/go-git/go-git/v5 v5.19.5
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
