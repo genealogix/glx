@@ -10,14 +10,10 @@ on:
       - '.golangci.yml'
       - '.golangci-lint-version'
       - '.github/workflows/lint.yml'
+  # No path filter here: a run filtered out at the trigger never reports, so a
+  # required check would wait forever (#927). The `changes` job scopes
+  # golangci-lint instead: a job skipped by `if:` reports success.
   pull_request:
-    paths:
-      - '**.go'
-      - 'go.mod'
-      - 'go.sum'
-      - '.golangci.yml'
-      - '.golangci-lint-version'
-      - '.github/workflows/lint.yml'
 
 permissions:
   contents: read
@@ -31,7 +27,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Same pattern as validate-spec.yml, which explains it in full (#1034). Keep
+  # the filter in step with the push paths above.
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      # Always 'true' off pull_request.
+      relevant: ${{ github.event_name != 'pull_request' || steps.filter.outputs.relevant == 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # `token: ''` detects changes with git diff instead of the API.
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        if: github.event_name == 'pull_request'
+        with:
+          token: ''
+          filters: |
+            relevant:
+              - '**/*.go'
+              - 'go.mod'
+              - 'go.sum'
+              - '.golangci.yml'
+              - '.golangci-lint-version'
+              - '.github/workflows/lint.yml'
+
   golangci-lint:
+    needs: changes
+    # Fails open: a broken `changes` job runs this one rather than skipping it.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.relevant == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
