@@ -8,9 +8,11 @@ A group photo can depict several people. A scan can contain multiple passages wo
 
 ## Proposal
 
-Add a repeatable, structured `media.properties.regions` property. The property's value comes from an archive-owned `media_region_types` vocabulary. Start with `face`, `text`, and `artifact`. The property uses existing `value` / `fields` syntax; typed nested references, bounds and kind-specific constraints would need implementation. Do not change the meaning of `subjects` or `crop`.
+Add a repeatable, structured `media.properties.regions` property. The property's value comes from an archive-owned `media_region_types` vocabulary. Start with `face`, `text`, and `artifact`. The property uses existing `value` / `fields` syntax; typed nested references (see [Nested Person references](#nested-person-references)), bounds and kind-specific constraints would need implementation. Do not change the meaning of `subjects` or `crop`.
 
-V1 adds a **new top-level vocabulary collection**, `media_region_types`. It is not recognized by current GLX readers. Like other [archive-owned vocabularies](../../specification/4-entity-types/vocabularies.md), it can be declared in any archive `.glx` file; `vocabularies/media-region-types.glx` is the suggested path, not part of resolution. Future schema, loader, standard template, init/import, and split/join support must register and preserve the collection. If an archive defines it, its definitions replace the standard set as a whole. Readers that cannot act on a kind should still round-trip its value and fields.
+V1 adds a **new top-level vocabulary collection**, `media_region_types`. Current GLX readers do not recognize it: the loader ignores the unknown top-level key, so loading and saving an archive with one of them loses the collection. Like other [archive-owned vocabularies](../../specification/4-entity-types/vocabularies.md), it can be declared in any archive `.glx` file; `vocabularies/media-region-types.glx` is the suggested path, not part of resolution. V1 must register and preserve the collection in the schema, loader, serializer, init/import, and split/join. The round-trip guarantee applies only to readers that implement the collection: they must keep its definitions, and keep the value and fields of any region whose kind they cannot act on.
+
+The canonical standard set is a new template, `specification/5-standard-vocabularies/media-region-types.glx`, containing the `face`, `text`, and `artifact` entries shown below. V1 adds it to the embedded templates and to the documented list of standard vocabularies, and adds `regions` and `region_basis` to the standard `media-properties.glx`. The existing fallback rules apply. An archive that does not define `media_region_types` uses the standard set; one that does define it replaces the standard set as a whole, so kinds it leaves out are unknown in that archive. The two property definitions fall back individually.
 
 | Field | Meaning |
 | --- | --- |
@@ -24,6 +26,12 @@ V1 uses a single coordinate frame for still images: the full decoded raster afte
 
 Every nonempty region set has one `region_basis`, shared by all its regions. Its `hash` is canonical `sha256:` plus the lowercase hexadecimal SHA-256 digest of the original encoded bytes, not of decoded pixels. This binding does not change when the optional Media `hash` changes. Verify the actual bytes against the basis digest and the decoded, oriented dimensions against the basis dimensions before using the boxes. A failed comparison means stale; unavailable bytes mean unverified. A comparable declared Media hash that disagrees is a metadata inconsistency. Declarations that use different algorithms cannot be compared as strings, and equal declarations do not replace the byte check. Readers can still check internal bounds against the declared basis when bytes are unavailable. Keep stale or unverified regions readable; do not project them onto replacement pixels or use them for recognition. Reconfirm or remap the whole set and update its basis atomically, or remove the stale regions before changing the basis. The basis and the regions are also one unit in a three-way merge: if one side changes `region_basis` and the other changes `regions`, the merge must report a conflict, even when a per-property or text merge would succeed. The current merge driver resolves each property independently, so V1 must add this rule. Thumbnails and cropped views are derivatives. A NAS resolver or deployment-specific mount can supply media bytes without changing the tags or committing machine paths, credentials, or master scans. No resolver is introduced here.
 
+### Nested Person references
+
+Today a field definition accepts only `value_type`, so it cannot mark a nested value as a reference. V1 adds an optional `reference_type` to field definitions, with the same allowed values as the property-level key and mutually exclusive with the field's `value_type`. `person` is declared with `reference_type: persons`, and its value is a Person ID.
+
+A nested reference has the same contract as a property-level one. A missing target is a validation error, and every operation that finds or rewrites property-level references, including rename, must also visit nested ones. An operation that deletes a Person must report the regions that reference it and either refuse or remove their `person` field; it must not leave a dangling ID or delete the region itself. Readers without this support treat `person` as an opaque string and must not claim to have validated it.
+
 ## Public-domain examples
 
 Boxes below were marked by hand on the **exact bundled JPEGs**. The annotations do not infer anybody's identity from a face. The Library of Congress catalog identifies both people in the photograph.
@@ -36,7 +44,7 @@ Alexander Gardner, 1862. [Library of Congress, LC-DIG-cwpb-01131](https://www.lo
 
 U.S. Congress, 1919. [National Archives, NAID 596314](https://docsteach.org/document/nineteenth-amendment/). Public domain. [Source JPEG](https://www.archives.gov/files/milestone-documents/images/doc-063-big.jpg).
 
-The following is **proposed syntax**, not a fixture for today's validator. Person records are omitted here. The `media_properties` declarations reuse repeatable structured entries (`external_ids`) and a single fields-only map (`crop`). The V1 region validator, not the vocabulary declarations alone, requires the basis map and its fields, enforces stable unique IDs and bounds, resolves `person` as a Person reference (including on rename or deletion), and restricts `person` to `face` and `text` to `text`. A future multipage profile must define its own reproducible page raster.
+The following is **proposed syntax**, not a fixture for today's validator. Person records are omitted here. The `media_properties` declarations reuse repeatable structured entries (`external_ids`) and a single fields-only map (`crop`); `reference_type` on the `person` field is the proposed extension described above. The V1 region validator, not the vocabulary declarations alone, requires the basis map and its fields, enforces stable unique IDs and bounds, and restricts `person` to `face` and `text` to `text`. A future multipage profile must define its own reproducible page raster.
 
 ```yaml
 media_region_types:
@@ -64,7 +72,7 @@ media_properties:
       y: {label: Top edge, value_type: integer}
       width: {label: Region width, value_type: integer}
       height: {label: Region height, value_type: integer}
-      person: {label: Confirmed person ID, value_type: string}
+      person: {label: Confirmed person, reference_type: persons}
       text: {label: Transcription, value_type: string}
       label: {label: Display label, value_type: string}
 media:
@@ -142,7 +150,7 @@ Expose the same operations and validation in both entry points. Proposed names a
 - `media_region_add` / `media_region_update` / `media_region_remove`: address a stable media/region ID pair. Accept an expected annotation basis hash, current media hash, and record revision so a stale edit can't label the wrong pixels or overwrite somebody else's change. Ordinary edits must not silently rebind a stale set. Make retries idempotent. Use explicit field changes; do not replace a whole array for a single edit.
 - Permit an agent to add an unidentified region or propose an identity for review. Do not turn recognition suggestions into confirmed person associations by default. Preview batch writes and any affected citations or assertions before applying them.
 
-Test duplicate IDs, missing Person references, out-of-bounds boxes, all eight EXIF orientations, same-dimension replacements both with and without a Media hash update, unchanged bytes with an MD5 Media hash and a SHA-256 basis, stale edits, missing media, and lossless round trips of supported and unknown kinds. Also test that two independent edits on one photo do not overwrite each other, that a merge conflicts when one side changes the basis and the other changes the regions, that moving a box or reassigning its person invalidates its cached vector, and that living-person redaction removes regions naming a living person from every output format. No CLI or MCP implementation is proposed in this PR.
+Test duplicate IDs, missing Person references, rename and deletion of a referenced Person, archives with and without their own `media_region_types`, out-of-bounds boxes, all eight EXIF orientations, same-dimension replacements both with and without a Media hash update, unchanged bytes with an MD5 Media hash and a SHA-256 basis, stale edits, missing media, and lossless round trips of supported and unknown kinds. Also test that two independent edits on one photo do not overwrite each other, that a merge conflicts when one side changes the basis and the other changes the regions, that moving a box or reassigning its person invalidates its cached vector, and that living-person redaction removes regions naming a living person from every output format. No CLI or MCP implementation is proposed in this PR.
 
 ## IPTC/XMP interoperability
 
