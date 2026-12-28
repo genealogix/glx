@@ -332,8 +332,10 @@ func (ids *mergeIDAllocator) next(id string) string {
 const (
 	// possibleDuplicateCandidate is the FindCrossArchiveDuplicates score from
 	// which a pair is considered, low because that score counts relatives, events
-	// and place IDs in common, which independent archives do not share.
-	possibleDuplicateCandidate = 0.5
+	// and place IDs in common, which independent archives do not share. A pair
+	// that reaches possibleDuplicateScore can start as low as 0.27: name, death
+	// year and both places compared, with relatives and events on both sides.
+	possibleDuplicateCandidate = 0.25
 	// possibleDuplicateScore is how well names, dates and places must agree
 	// for a merge to record the pair in the archive.
 	possibleDuplicateScore = 0.8

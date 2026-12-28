@@ -312,6 +312,35 @@ func TestPossibleDuplicateLinks(t *testing.T) {
 	require.ErrorIs(t, AddPossibleDuplicateLinks(nil, links), ErrNilArchive)
 }
 
+// Relatives and events with IDs of their own hold the first score down, which
+// must not hide a pair whose names, dates and places agree.
+func TestPossibleDuplicateLinks_SeparateRelativesDoNotHideAMatch(t *testing.T) {
+	archive := func(person, relative, birth, death string) *GLXFile {
+		return &GLXFile{
+			Persons: map[string]*Person{person: mergeTestPerson("Ada Finch"), relative: mergeTestPerson(relative)},
+			Places:  map[string]*Place{"born-" + person: {Name: "Leeds"}, "died-" + person: {Name: "Hull"}},
+			Events: map[string]*Event{
+				"birth-" + person: mergeTestEvent(EventTypeBirth, birth, "born-"+person, person),
+				"death-" + person: mergeTestEvent(EventTypeDeath, death, "died-"+person, person),
+			},
+			Relationships: map[string]*Relationship{"marriage-" + person: {
+				Type:         RelationshipTypeMarriage,
+				Participants: []Participant{{Person: person, Role: "spouse"}, {Person: relative, Role: "spouse"}},
+			}},
+		}
+	}
+	dest, source := archive("ada-a", "tom", "1850", "1900"), archive("ada-b", "will", "1852", "1902")
+
+	found, err := FindCrossArchiveDuplicates(dest, source, DuplicateOptions{Threshold: 0.5})
+	require.NoError(t, err)
+	require.Empty(t, found.Pairs, "the first score is below an even one")
+
+	links, err := FindPossibleDuplicateLinks(dest, source)
+	require.NoError(t, err)
+	require.Len(t, links, 1)
+	assert.Equal(t, "ada-b", links[0].SourcePerson)
+}
+
 func TestPossibleDuplicateLinks_TwinsAreNotLinked(t *testing.T) {
 	archive := func(id, name string) *GLXFile {
 		return &GLXFile{
