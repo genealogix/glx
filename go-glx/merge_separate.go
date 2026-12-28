@@ -17,6 +17,7 @@ package glx
 import (
 	"maps"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -27,6 +28,9 @@ type ReassignedID struct {
 	EntityType EntityType
 	OldID      string
 	NewID      string
+	// Missing says that the source refers to OldID but has no such entity, so
+	// NewID names none either.
+	Missing bool
 }
 
 type mergeEntityKey struct {
@@ -48,6 +52,9 @@ type mergeEntityKey struct {
 // source's records with an ID dest uses do: two people recorded only as
 // "John Smith" are not one because their IDs match. The same goes when both
 // archives have records about the person but none in common.
+//
+// A reference to an entity that other lacks gets a new ID too when dest has
+// one under that ID, so that it stays missing instead of naming dest's.
 //
 // differentMedia names media whose files differ although their entities may
 // not: this library cannot read them, so the caller has to compare them.
@@ -79,13 +86,20 @@ func SeparateSharedIDs(dest, other *GLXFile, differentMedia ...string) (*GLXFile
 		key := mergeEntityKey{entity.kind, entity.id}
 		if distinct[key] {
 			newIDs[key] = ids.next(entity.id)
-			reassigned = append(reassigned, ReassignedID{entity.kind, entity.id, newIDs[key]})
+			reassigned = append(reassigned, ReassignedID{EntityType: entity.kind, OldID: entity.id, NewID: newIDs[key]})
 		}
 	})
+	for _, key := range missingSharedEntities(dest, other, prepared) {
+		newIDs[key] = ids.next(key.id)
+		reassigned = append(reassigned, ReassignedID{EntityType: key.kind, OldID: key.id, NewID: newIDs[key], Missing: true})
+	}
 
 	separated := cloneMergeArchive(other)
 	reassignReferences(separated, prepared, newIDs)
 	for _, entity := range reassigned {
+		if entity.Missing {
+			continue
+		}
 		moveMapKey(separated, entity.EntityType, entity.OldID, entity.NewID)
 	}
 
@@ -114,6 +128,27 @@ func mergeReferenceDefinitions(archive *GLXFile) (*GLXFile, error) {
 	}
 
 	return prepared, nil
+}
+
+// missingSharedEntities returns the entities that other refers to but lacks and
+// whose ID dest uses, in the order other refers to them.
+func missingSharedEntities(dest, other, prepared *GLXFile) []mergeEntityKey {
+	var missing []mergeEntityKey
+	seen := make(map[mergeEntityKey]bool)
+	forMergeEntities(other, prepared, func(entity mergeEntity) {
+		walkMergeEntityReferences(entity, prepared, func(kind EntityType, id string) {
+			key := mergeEntityKey{kind, id}
+			if seen[key] {
+				return
+			}
+			seen[key] = true
+			if mergeEntityByID(dest, kind, id).IsValid() && !mergeEntityByID(other, kind, id).IsValid() {
+				missing = append(missing, key)
+			}
+		})
+	})
+
+	return missing
 }
 
 // distinctSharedEntities returns the entities of other whose ID dest uses for
@@ -171,6 +206,9 @@ func distinctSharedEntities(dest, destPrepared, other, prepared *GLXFile, differ
 		if key := (mergeEntityKey{EntityTypeMedia, id}); shared[key] {
 			mark(key)
 		}
+	}
+	for _, key := range missingSharedEntities(dest, other, prepared) {
+		mark(key)
 	}
 	for len(pending) > 0 {
 		key := pending[len(pending)-1]
@@ -353,7 +391,7 @@ type PossibleDuplicateLink struct {
 
 // FindPossibleDuplicateLinks returns the people other would add to dest who
 // look like someone dest already has. A name is not enough: a birth or death
-// year has to agree as well. Neither are dates and places when the given names
+// year has to agree within two years as well. Neither are dates and places when the given names
 // differ, as those of twins do. Call it before MergeArchive, on the archive
 // SeparateSharedIDs returned, and AddPossibleDuplicateLinks after.
 func FindPossibleDuplicateLinks(dest, other *GLXFile) ([]PossibleDuplicateLink, error) {
@@ -428,12 +466,38 @@ func possibleDuplicateEvidence(dest, other *vitalPlaceNames, pair DuplicatePair)
 
 // comparePlaceNames rescores a place signal by name: the duplicate score
 // compares place IDs, which differ between archives for the same place.
-func comparePlaceNames(signal *DuplicateSignal, a, b string) {
-	signal.HasData = a != "" && b != ""
+// Places of one name in different jurisdictions are different places.
+func comparePlaceNames(signal *DuplicateSignal, a, b vitalPlace) {
+	signal.HasData = a.name != "" && b.name != ""
 	signal.Score = 0
-	if signal.HasData && strings.EqualFold(a, b) {
-		signal.Score, signal.Detail = 1, a
+	if signal.HasData && strings.EqualFold(a.name, b.name) && compatibleJurisdictions(a.within, b.within) {
+		signal.Score, signal.Detail = 1, a.name
 	}
+}
+
+// compatibleJurisdictions reports whether one list holds everything the other
+// names. Archives differ in how many levels they record, often none.
+func compatibleJurisdictions(a, b []string) bool {
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	for _, name := range a {
+		if !containsFold(b, name) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func containsFold(names []string, name string) bool {
+	return slices.ContainsFunc(names, func(other string) bool { return strings.EqualFold(name, other) })
+}
+
+// vitalPlace is a place's own name and the distinct jurisdictions it is in.
+type vitalPlace struct {
+	name   string
+	within []string
 }
 
 // vitalPlaceNames looks up where people were born and died. It reads the events
@@ -448,27 +512,44 @@ func newVitalPlaceNames(archive *GLXFile) *vitalPlaceNames {
 	return &vitalPlaceNames{places: archive.Places, events: buildDuplicateIndex(archive)}
 }
 
-func (names *vitalPlaceNames) birth(personID string) string {
+func (names *vitalPlaceNames) birth(personID string) vitalPlace {
 	return names.of(names.events.personBirthEvent[personID])
 }
 
-func (names *vitalPlaceNames) death(personID string) string {
+func (names *vitalPlaceNames) death(personID string) vitalPlace {
 	return names.of(names.events.personDeathEvent[personID])
 }
 
-// of returns the name of an event's place, without the jurisdictions some
-// archives write after a comma.
-func (names *vitalPlaceNames) of(event *Event) string {
+// of returns the name of an event's place and its jurisdictions, which some
+// archives write after a comma and others record as parent places.
+func (names *vitalPlaceNames) of(event *Event) vitalPlace {
 	if event == nil || names.places[event.PlaceID] == nil {
-		return ""
+		return vitalPlace{}
 	}
-	name, _, _ := strings.Cut(names.places[event.PlaceID].Name, ",")
+	name, rest, _ := strings.Cut(names.places[event.PlaceID].Name, ",")
+	found := vitalPlace{name: strings.TrimSpace(name)}
+	add := func(jurisdictions string) {
+		for jurisdiction := range strings.SplitSeq(jurisdictions, ",") {
+			jurisdiction = strings.TrimSpace(jurisdiction)
+			if jurisdiction != "" && !containsFold(found.within, jurisdiction) {
+				found.within = append(found.within, jurisdiction)
+			}
+		}
+	}
+	add(rest)
+	seen := map[string]bool{event.PlaceID: true}
+	for id := names.places[event.PlaceID].ParentAt(event.Date); names.places[id] != nil && !seen[id]; id = names.places[id].ParentAt(event.Date) {
+		seen[id] = true
+		add(names.places[id].Name)
+	}
 
-	return strings.TrimSpace(name)
+	return found
 }
 
 // AddPossibleDuplicateLinks records links in the merged archive, defining the
-// relationship type if the archive's vocabulary lacks it.
+// relationship type if the archive's vocabulary lacks it. An archive without
+// relationship types uses the standard ones, so it gets all of them: a
+// vocabulary of one type would leave its other relationships undefined.
 func AddPossibleDuplicateLinks(archive *GLXFile, links []PossibleDuplicateLink) error {
 	if len(links) == 0 {
 		return nil
@@ -482,8 +563,8 @@ func AddPossibleDuplicateLinks(archive *GLXFile, links []PossibleDuplicateLink) 
 			return err
 		}
 		types := maps.Clone(archive.RelationshipTypes)
-		if types == nil {
-			types = make(map[string]*VocabularyEntry)
+		if len(types) == 0 {
+			types = maps.Clone(standard.RelationshipTypes)
 		}
 		types[RelationshipTypePossiblySamePerson] = standard.RelationshipTypes[RelationshipTypePossiblySamePerson]
 		archive.RelationshipTypes = types

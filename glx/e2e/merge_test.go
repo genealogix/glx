@@ -286,3 +286,55 @@ func TestMerge_KeepsPeopleWithReusedIDs(t *testing.T) {
 	assert.Contains(t, sameIDs.stdout, "2 persons")
 	assert.NotContains(t, sameIDs.stdout, "New IDs")
 }
+
+// A media file kept outside the destination archive cannot be compared, which
+// must not stop the merge.
+func TestMerge_SharedMediaLinkedOutsideDestination(t *testing.T) {
+	source, dest := copyExample(t, "minimal"), copyExample(t, "minimal")
+	metadata := "media:\n  media-shared:\n    uri: media/files/photo.jpg\n    title: Shared photograph\n"
+	for _, root := range []string{source, dest} {
+		require.NoError(t, os.WriteFile(filepath.Join(root, "media.glx"), []byte(metadata), 0o600))
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "media/files"), 0o755))
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(source, "media/files/photo.jpg"), []byte("photo"), 0o600))
+	outside := filepath.Join(t.TempDir(), "photo.jpg")
+	require.NoError(t, os.WriteFile(outside, []byte("outside"), 0o600))
+	if err := os.Symlink(outside, filepath.Join(dest, "media/files/photo.jpg")); err != nil {
+		t.Skipf("cannot create symlinks: %v", err)
+	}
+
+	result := runGLX(t, dest, "merge", source, "--preview")
+
+	require.Zero(t, result.exitCode, result.stderr)
+	assert.Contains(t, result.stdout, "No new entities to merge.")
+}
+
+func TestMerge_LinkIsCountedAndKeepsSingleFileValid(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"one", "two"} {
+		records := "persons:\n  p-" + name + ": {properties: {name: John Smith}}\n  q-" + name + ": {properties: {name: Ann " + name + "}}\n" +
+			"events:\n  e-" + name + ": {type: birth, date: '1850', participants: [{person: p-" + name + ", role: principal}]}\n" +
+			"relationships:\n  r-" + name + ": {type: marriage, participants: [{person: p-" + name + "}, {person: q-" + name + "}]}\n"
+		require.NoError(t, os.WriteFile(filepath.Join(root, name+".glx"), []byte(records), 0o600))
+	}
+
+	merged := runGLX(t, root, "merge", "two.glx", "--into", "one.glx")
+	require.Zero(t, merged.exitCode, merged.stderr)
+	assert.Contains(t, merged.stdout, "2 relationships", "the marriage and the link")
+	validated := runGLX(t, root, "validate", "one.glx")
+	assert.Zero(t, validated.exitCode, validated.stdout+validated.stderr)
+}
+
+func TestMerge_ReportsReferencesMissingFromSource(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "dest.glx"), []byte("persons:\n  person-9: {properties: {name: Eve Reed}}\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "source.glx"), []byte("persons:\n  person-3: {properties: {name: Bea Brook}}\n"+
+		"relationships:\n  relationship-1: {type: parent_child, participants: [{person: person-9, role: parent}, {person: person-3, role: child}]}\n"), 0o600))
+
+	merged := runGLX(t, root, "merge", "source.glx", "--into", "dest.glx")
+
+	require.Zero(t, merged.exitCode, merged.stderr)
+	assert.Contains(t, merged.stdout, "Missing from the source (1")
+	assert.Contains(t, merged.stdout, "persons: person-9 → person-9-2")
+	assert.NotContains(t, merged.stdout, "New IDs")
+}

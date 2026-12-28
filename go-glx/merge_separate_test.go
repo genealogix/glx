@@ -60,12 +60,12 @@ func TestSeparateSharedIDs_FollowsEveryReference(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []ReassignedID{
-		{EntityTypePersons, "person-1", "person-1-2"},
-		{EntityTypePersons, "person-ada", "person-ada-2"},
-		{EntityTypePlaces, "place-1", "place-1-2"},
-		{EntityTypePlaces, "place-2", "place-2-2"},
-		{EntityTypeSources, "source-1", "source-1-2"},
-		{EntityTypeSources, "source-census-1850", "source-census-1850-2"},
+		{EntityType: EntityTypePersons, OldID: "person-1", NewID: "person-1-2"},
+		{EntityType: EntityTypePersons, OldID: "person-ada", NewID: "person-ada-2"},
+		{EntityType: EntityTypePlaces, OldID: "place-1", NewID: "place-1-2"},
+		{EntityType: EntityTypePlaces, OldID: "place-2", NewID: "place-2-2"},
+		{EntityType: EntityTypeSources, OldID: "source-1", NewID: "source-1-2"},
+		{EntityType: EntityTypeSources, OldID: "source-census-1850", NewID: "source-census-1850-2"},
 	}, reassigned)
 	assert.Equal(t, "Ada Finch", PersonDisplayName(got.Persons["person-1-2"]))
 	assert.Equal(t, []any{map[string]any{"value": "place-1-2", "date": "1850"}}, got.Persons["person-1-2"].Properties["residence"])
@@ -104,9 +104,9 @@ func TestSeparateSharedIDs_IdenticalEntities(t *testing.T) {
 	_, reassigned, err = SeparateSharedIDs(archive("Ann"), archive("Mary"))
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []ReassignedID{
-		{EntityTypePersons, "person-1", "person-1-2"},
-		{EntityTypePersons, "person-2", "person-2-2"},
-		{EntityTypeRelationships, "relationship-1", "relationship-1-2"},
+		{EntityType: EntityTypePersons, OldID: "person-1", NewID: "person-1-2"},
+		{EntityType: EntityTypePersons, OldID: "person-2", NewID: "person-2-2"},
+		{EntityType: EntityTypeRelationships, OldID: "relationship-1", NewID: "relationship-1-2"},
 	}, reassigned)
 
 	_, _, err = SeparateSharedIDs(nil, source)
@@ -248,6 +248,24 @@ func TestSeparateSharedIDs_SameNameWithoutSharedRecords(t *testing.T) {
 	assert.Equal(t, "person-1-2", got.Events["event-2"].Participants[0].Person)
 }
 
+// A reference the source cannot resolve must not name dest's entity (#1668).
+func TestSeparateSharedIDs_MissingEntityStaysMissing(t *testing.T) {
+	dest := &GLXFile{Persons: map[string]*Person{"person-9": mergeTestPerson("Eve Reed")}}
+	source := &GLXFile{
+		Persons: map[string]*Person{"person-3": mergeTestPerson("Bea Brook")},
+		Relationships: map[string]*Relationship{"relationship-1": {Type: "parent_child", Participants: []Participant{
+			{Person: "person-9", Role: "parent"}, {Person: "person-3", Role: "child"},
+		}}},
+	}
+
+	got, reassigned, err := SeparateSharedIDs(dest, source)
+
+	require.NoError(t, err)
+	assert.Equal(t, []ReassignedID{{EntityType: EntityTypePersons, OldID: "person-9", NewID: "person-9-2", Missing: true}}, reassigned)
+	assert.Equal(t, "person-9-2", got.Relationships["relationship-1"].Participants[0].Person)
+	assert.Len(t, got.Persons, 1, "no entity is made up for it")
+}
+
 func TestSeparateSharedIDs_NewIDsAreFreeAndShort(t *testing.T) {
 	long := "person-" + strings.Repeat("a", MaxEntityIDLength-len("person-"))
 	dest := &GLXFile{
@@ -377,4 +395,49 @@ func TestPossibleDuplicateLinks_BaptismAndBurialPlaces(t *testing.T) {
 	links, err = FindPossibleDuplicateLinks(archive("person-1", "Hull"), archive("person-2", "Hull, Yorkshire"))
 	require.NoError(t, err)
 	assert.Len(t, links, 1)
+}
+
+func TestPossibleDuplicateLinks_SameTownNameElsewhere(t *testing.T) {
+	archive := func(person, date, place, parent string) *GLXFile {
+		result := &GLXFile{
+			Persons: map[string]*Person{person: mergeTestPerson("John Smith")},
+			Places:  map[string]*Place{"place-" + person: {Name: place}},
+			Events:  map[string]*Event{"event-" + person: mergeTestEvent(EventTypeBirth, date, "place-"+person, person)},
+		}
+		if parent != "" {
+			result.Places["parent-"+person] = &Place{Name: parent}
+			result.Places["place-"+person].ParentID = "parent-" + person
+		}
+
+		return result
+	}
+	for _, tc := range []struct {
+		name, placeA, parentA, placeB, parentB string
+		links                                  int
+	}{
+		{"other state in the name", "Springfield, Illinois", "", "Springfield, Massachusetts", "", 0},
+		{"other state, one country", "Springfield, Illinois, USA", "", "Springfield, Massachusetts, USA", "", 0},
+		{"other state as parent", "Springfield", "Illinois", "Springfield", "Massachusetts", 0},
+		{"state in the name and as parent", "Springfield, Illinois", "", "Springfield", "illinois", 1},
+		{"more levels", "Springfield, Illinois", "", "Springfield, Illinois, USA", "", 1},
+		{"no state on one side", "Springfield", "", "Springfield, Illinois", "", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			links, err := FindPossibleDuplicateLinks(archive("person-1", "1850", tc.placeA, tc.parentA), archive("person-2", "1852", tc.placeB, tc.parentB))
+			require.NoError(t, err)
+			assert.Len(t, links, tc.links)
+		})
+	}
+}
+
+func TestAddPossibleDuplicateLinks_KeepsStandardRelationshipTypes(t *testing.T) {
+	links := []PossibleDuplicateLink{{RelationshipID: "relationship-1", DestPerson: "a", SourcePerson: "b"}}
+	archive := &GLXFile{RelationshipTypes: map[string]*VocabularyEntry{}}
+	require.NoError(t, AddPossibleDuplicateLinks(archive, links))
+	assert.Contains(t, archive.RelationshipTypes, RelationshipTypeMarriage)
+	assert.Contains(t, archive.RelationshipTypes, RelationshipTypePossiblySamePerson)
+
+	custom := &GLXFile{RelationshipTypes: map[string]*VocabularyEntry{"custom": {Label: "Custom"}}}
+	require.NoError(t, AddPossibleDuplicateLinks(custom, links))
+	assert.Len(t, custom.RelationshipTypes, 2, "a vocabulary of the archive's own only gains the link's type")
 }

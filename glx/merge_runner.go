@@ -236,6 +236,7 @@ func mergeArchives(srcPath, destPath string, opts mergeOptions) error {
 	if err := glxlib.AddPossibleDuplicateLinks(dest, links); err != nil {
 		return fmt.Errorf("linking people in both archives: %w", err)
 	}
+	result.NewRelationships += len(links)
 
 	// Plan source media binary copies after the merge, so equality is judged
 	// on the URIs the source archive wrote. A source entity the merge added is
@@ -266,6 +267,7 @@ func mergeArchives(srcPath, destPath string, opts mergeOptions) error {
 	// Report
 	termPrintf("Merging %s into %s\n\n", srcPath, destPath)
 	printMergeReport(result)
+	reassigned = printMissingReferences(reassigned)
 	printReassignedIDs(reassigned, dest, opts.Preview)
 	printPossibleDuplicateLinks(links, dest)
 
@@ -377,6 +379,27 @@ func warnOrphanSourceMedia(srcPath string, src *glxlib.GLXFile) {
 		"Warning: source has %d file(s) under %s; single-file destination cannot hold binaries, so they will not be copied. Merged Media URIs may dangle.\n",
 		len(entries), glxlib.MediaFilesDir,
 	)
+}
+
+// printMissingReferences lists the references to entities the source lacks,
+// which need fixing by hand, and returns the entities it does have.
+func printMissingReferences(reassigned []glxlib.ReassignedID) []glxlib.ReassignedID {
+	var present, missing []glxlib.ReassignedID
+	for _, entity := range reassigned {
+		if entity.Missing {
+			missing = append(missing, entity)
+		} else {
+			present = append(present, entity)
+		}
+	}
+	if len(missing) > 0 {
+		termPrintf("\n  Missing from the source (%d — the destination uses the ID, so references to it got a new one):\n", len(missing))
+		for _, entity := range missing {
+			termPrintf("    %s: %s → %s\n", entity.EntityType, entity.OldID, entity.NewID)
+		}
+	}
+
+	return present
 }
 
 // printReassignedIDs says which source entities got a new ID: people by name,
