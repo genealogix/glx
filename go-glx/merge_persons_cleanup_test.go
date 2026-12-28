@@ -401,3 +401,64 @@ func TestCollectMergeAffectedPeople_FollowsEventBoundaries(t *testing.T) {
 	require.True(t, people["a"])
 	require.True(t, people["b"])
 }
+
+func TestMergePersons_RefusesDisprovenIdentity(t *testing.T) {
+	claim := func(property, value, status string) *Assertion {
+		return &Assertion{Subject: EntityRef{Relationship: "r-same"}, Property: property, Value: value, Status: status, Sources: []string{"s"}}
+	}
+	participant := func(status string) *Assertion {
+		a := claim("", "", status)
+		a.Participant = &Participant{Person: "person-keep"}
+
+		return a
+	}
+	second := func(status string) *Assertion {
+		a := claim("", "", status)
+		a.Subject.Relationship = "r-same-2"
+
+		return a
+	}
+	for name, test := range map[string]struct {
+		assertions []*Assertion
+		refused    bool
+	}{
+		"disproven":                 {[]*Assertion{claim("", "", "disproven")}, true},
+		"exists disproven":          {[]*Assertion{claim("exists", "true", "disproven")}, true},
+		"denial proven":             {[]*Assertion{claim("exists", "false", "proven")}, true},
+		"denial disproven":          {[]*Assertion{claim("exists", "false", "disproven")}, false},
+		"denial speculative":        {[]*Assertion{claim("exists", "false", "speculative")}, false},
+		"disproven and speculative": {[]*Assertion{claim("", "", "speculative"), claim("", "", "disproven")}, true},
+		"disproven and proven":      {[]*Assertion{claim("", "", "proven"), claim("", "", "disproven")}, false},
+		"other property disproven":  {[]*Assertion{claim("started_on", "1850", "disproven")}, false},
+		"participant proven":        {[]*Assertion{claim("", "", "disproven"), participant("proven")}, true},
+		"participant disproven":     {[]*Assertion{participant("disproven")}, true},
+		"second link proven":        {[]*Assertion{claim("", "", "disproven"), second("proven")}, false},
+		"second link disproven":     {[]*Assertion{claim("", "", "speculative"), second("disproven")}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			archive := newTwoPersonArchive()
+			archive.Relationships = map[string]*Relationship{
+				"r-same":   {Type: RelationshipTypePossiblySamePerson, Participants: []Participant{{Person: "person-keep"}, {Person: "person-drop"}}},
+				"r-same-2": {Type: RelationshipTypePossiblySamePerson, Participants: []Participant{{Person: "person-drop"}, {Person: "person-keep"}}},
+			}
+			archive.Sources = map[string]*Source{"s": {Title: "Deed books"}}
+			archive.Assertions = map[string]*Assertion{}
+			for i, a := range test.assertions {
+				archive.Assertions[fmt.Sprintf("a-%d", i)] = a
+			}
+			require.NoError(t, MergeStandardVocabularies(archive))
+			before := cloneMergeArchive(archive)
+
+			_, err := MergePersons(archive, "person-keep", "person-drop", MergePersonsOptions{})
+			if !test.refused {
+				require.NoError(t, err)
+
+				return
+			}
+			require.ErrorIs(t, err, ErrMergeIdentityDisproven)
+			assert.Equal(t, before.Persons, archive.Persons)
+			assert.Equal(t, before.Relationships, archive.Relationships)
+			assert.Equal(t, before.Assertions, archive.Assertions)
+		})
+	}
+}
