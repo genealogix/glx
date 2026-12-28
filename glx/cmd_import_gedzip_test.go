@@ -1232,21 +1232,27 @@ func buildInvalidMediaGEDZIP(t *testing.T, corruption string) string {
 func TestImportGEDZIP_UnreadableBlobKeepsExistingReference(t *testing.T) {
 	for _, format := range []string{FormatMulti, FormatSingle} {
 		t.Run(format, func(t *testing.T) {
-			output := filepath.Join(t.TempDir(), "archive")
-			for _, blob := range []string{"....", "!!!!"} {
-				gedcom := "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n0 @M1@ OBJE\n1 BLOB " + blob + "\n0 TRLR\n"
-				input := buildGEDZIP(t, map[string][]byte{"gedcom.ged": []byte(gedcom)})
-				var err error
-				stdout := captureStdout(t, func() {
-					err = importGEDCOM(input, output, format, true, false, defaultShowFirstErrors)
-				})
-				require.NoError(t, err)
-				if blob == "!!!!" {
-					require.Contains(t, stdout, "keeping the existing")
-				}
+			gedcom := "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n0 @M1@ OBJE\n1 BLOB !!!!\n0 TRLR\n"
+			input := buildGEDZIP(t, map[string][]byte{"gedcom.ged": []byte(gedcom)})
+			// The BLOB's file is named after the media ID, which importing the
+			// same file again repeats.
+			imported, _, err := glxlib.ImportGEDCOM(strings.NewReader(gedcom), nil)
+			require.NoError(t, err)
+			require.Len(t, imported.Media, 1)
+			var blobName string
+			for id := range imported.Media {
+				blobName = "blob-" + id + ".bin"
 			}
+			output := filepath.Join(t.TempDir(), "archive")
+			filesDir := filepath.Join(importMediaDir(output, format), glxlib.MediaFilesDir)
+			require.NoError(t, os.MkdirAll(filesDir, 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(filesDir, blobName), []byte{0, 0, 0}, filePermissions))
+			stdout := captureStdout(t, func() {
+				err = importGEDCOM(input, output, format, true, false, defaultShowFirstErrors)
+			})
+			require.NoError(t, err)
+			require.Contains(t, stdout, "keeping the existing")
 			var archive *glxlib.GLXFile
-			var err error
 			if format == FormatSingle {
 				archive, err = readSingleFileArchive(ensureGLXExtension(output), false)
 			} else {
@@ -1254,9 +1260,10 @@ func TestImportGEDZIP_UnreadableBlobKeepsExistingReference(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.Len(t, archive.Media, 1)
-			require.Equal(t, "media/files/blob-media-1.bin", archive.Media["media-1"].URI)
-			filesDir := filepath.Join(importMediaDir(output, format), glxlib.MediaFilesDir)
-			actual, err := os.ReadFile(filepath.Join(filesDir, "blob-media-1.bin"))
+			for _, media := range archive.Media {
+				require.Equal(t, "media/files/"+blobName, media.URI)
+			}
+			actual, err := os.ReadFile(filepath.Join(filesDir, blobName))
 			require.NoError(t, err)
 			require.Equal(t, []byte{0, 0, 0}, actual)
 			entries, err := os.ReadDir(filesDir)

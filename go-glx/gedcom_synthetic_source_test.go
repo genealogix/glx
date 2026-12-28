@@ -74,7 +74,7 @@ func TestSyntheticSourceDeduplication(t *testing.T) {
 			}
 			assert.Len(t, conv.GLX.Sources, wantCount)
 			assert.Equal(t, wantCount, conv.Stats.SourcesCreated)
-			assert.Equal(t, wantCount, conv.SourceCounter, "reuse must not consume a source ID")
+			assert.Len(t, conv.ids.taken[EntityTypeSources], wantCount, "reuse must not consume a source ID")
 			assert.Equal(t, secondID, createSyntheticSourceFromEmbeddedCitation(tt.second, conv), "reuse the first matching ID")
 			assert.Equal(t, wantCount, conv.Stats.SourcesCreated)
 		})
@@ -150,7 +150,7 @@ func TestImportEmbeddedSourcesPreservesEvidence(t *testing.T) {
 0 TRLR
 `
 			for range 2 { // Independent imports must each create their own sources.
-				archive, result, err := ImportGEDCOM(strings.NewReader(gedcom), nil)
+				archive, result, err := ImportGEDCOMWithOptions(strings.NewReader(gedcom), nil, ImportOptions{IDs: sequentialIDs{}})
 				require.NoError(t, err)
 				require.Empty(t, result.Statistics.Errors)
 				require.Len(t, archive.Sources, 4, "two explicit sources, one Bible synthetic, one placeholder")
@@ -271,7 +271,7 @@ func TestImportEmbeddedSourcesPreservesCensusContext(t *testing.T) {
 2 OBJE @M1@
 0 TRLR
 `
-			archive, result, err := ImportGEDCOM(strings.NewReader(gedcom), nil)
+			archive, result, err := ImportGEDCOMWithOptions(strings.NewReader(gedcom), nil, ImportOptions{IDs: sequentialIDs{}})
 			require.NoError(t, err)
 			require.Empty(t, result.Statistics.Errors)
 			require.Len(t, archive.Sources, 5, "one plain source and four distinct census contexts")
@@ -330,7 +330,7 @@ func TestImportEmbeddedCensusSourceWithoutUnusedDraft(t *testing.T) {
 2 NOTE Boarder
 0 TRLR
 `
-	archive, result, err := ImportGEDCOM(strings.NewReader(gedcom), nil)
+	archive, result, err := ImportGEDCOMWithOptions(strings.NewReader(gedcom), nil, ImportOptions{IDs: sequentialIDs{}})
 	require.NoError(t, err)
 	require.Len(t, archive.Sources, 1, "register only the enriched source, not a discarded plain draft")
 	assert.Equal(t, 1, result.Statistics.SourcesCreated)
@@ -358,7 +358,7 @@ func TestImportCensusMixedEvidencePreservesAttachmentPolicy(t *testing.T) {
 2 OBJE @M1@
 0 TRLR
 `
-	archive, result, err := ImportGEDCOM(strings.NewReader(gedcom), nil)
+	archive, result, err := ImportGEDCOMWithOptions(strings.NewReader(gedcom), nil, ImportOptions{IDs: sequentialIDs{}})
 	require.NoError(t, err)
 	require.Len(t, archive.Sources, 3, "explicit record, plain citation source, and media-enriched bare source")
 	assert.Equal(t, len(archive.Sources), result.Statistics.SourcesCreated)
@@ -398,7 +398,7 @@ func TestImportEmbeddedSourcesPreservesMediaContext(t *testing.T) {
 2 SOUR Register
 0 TRLR
 `
-	archive, result, err := ImportGEDCOM(strings.NewReader(gedcom), nil)
+	archive, result, err := ImportGEDCOMWithOptions(strings.NewReader(gedcom), nil, ImportOptions{IDs: sequentialIDs{}})
 	require.NoError(t, err)
 	require.Len(t, archive.Sources, 3, "each media context and the plain source remain distinct")
 	assert.Equal(t, len(archive.Sources), result.Statistics.SourcesCreated)

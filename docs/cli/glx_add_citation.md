@@ -48,7 +48,7 @@ glx add citation [flags]
       --external-id stringArray      External ID in the form type:value (repeatable)
       --force[=true|false]           Overwrite an existing entity with the chosen ID
   -h, --help[=true|false]            help for citation
-      --id string                    Override the derived entity ID
+      --id string                    Entity ID to use as typed (default: a generated ID such as person-a3f8d2c1)
       --locator string               Locator (page number, entry, etc.)
       --note stringArray             Free-text note (repeatable)
       --repository string            Repository ID (optional override)
