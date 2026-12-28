@@ -603,7 +603,7 @@ func rewriteMergedPersonReferences(archive, prepared *GLXFile, oldID, newID stri
 // rewriteTypedReferences rewrites every reference to the target entity type's
 // oldID across archive as newID, and returns how many it rewrote. A
 // reference is a field tagged with that refType, an EntityRef naming that
-// type, an assertion value whose property is declared a reference to it, or a
+// type, an assertion value that names it (assertionValueReferenceType), or a
 // property value whose definition in prepared declares that reference_type.
 // Anything else stays unchanged, including free text that happens to equal
 // oldID and references to a same-ID entity of another type (#1440).
@@ -619,8 +619,7 @@ func rewriteTypedReferences(archive, prepared *GLXFile, target EntityType, oldID
 }
 
 // rewriteStructuralReferences rewrites the entity's refType-tagged fields and
-// EntityRefs naming target's oldID, and an assertion value whose property is
-// declared a reference to target.
+// EntityRefs naming target's oldID, and an assertion value that names it.
 func rewriteStructuralReferences(entity mergeEntity, prepared *GLXFile, target EntityType, oldID, newID string, record func(string, any, any)) {
 	// A temporal place parent (#225) lives in ParentHistory, which carries no
 	// refType tag and is authoritative on write, so the walk below cannot see
@@ -642,11 +641,30 @@ func rewriteStructuralReferences(entity mergeEntity, prepared *GLXFile, target E
 	})
 	if entity.kind == EntityTypeAssertions {
 		a, _ := reflect.TypeAssert[*Assertion](entity.value.Addr())
-		if def := ConflictProperty(prepared, a.Subject, a.Property); def != nil && def.ReferenceType == string(target) && a.Value == oldID {
+		if a.Value == oldID && assertionValueReferenceType(prepared, a) == target {
 			record("value", oldID, newID)
 			a.Value = newID
 		}
 	}
+}
+
+// assertionValueReferenceType returns the entity type an assertion's value
+// names, or "" when the value is not a reference. The property's definition
+// decides. An undefined property on an event or relationship that is a
+// participant role (`property: parent` on a parent_child relationship) names
+// the person in that role (#1642).
+func assertionValueReferenceType(prepared *GLXFile, a *Assertion) EntityType {
+	if def := ConflictProperty(prepared, a.Subject, a.Property); def != nil {
+		return EntityType(def.ReferenceType)
+	}
+	if a.Subject.Event == "" && a.Subject.Relationship == "" {
+		return ""
+	}
+	if _, isRole := prepared.ParticipantRoles[a.Property]; isRole {
+		return EntityTypePersons
+	}
+
+	return ""
 }
 
 // rewritePropertyReferences rewrites property values whose definition

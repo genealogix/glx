@@ -17,6 +17,7 @@ package e2e
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -190,4 +191,36 @@ func TestRename_HelpMentionsFlags(t *testing.T) {
 	assert.Contains(t, res.stdout, "--archive")
 	assert.Contains(t, res.stdout, "--dry-run")
 	assert.Contains(t, res.stdout, "rename <old-id> <new-id>")
+}
+
+// TestRename_ParticipantRoleAssertionValue guards #1642: an assertion whose
+// property is a participant role names a person in its value.
+func TestRename_ParticipantRoleAssertionValue(t *testing.T) {
+	archive := t.TempDir()
+	require.Zero(t, runGLX(t, archive, "init", "--no-git").exitCode)
+	write := func(name, data string) {
+		require.NoError(t, os.WriteFile(filepath.Join(archive, name), []byte(data), 0o600))
+	}
+	write("persons/people.glx", "persons:\n  p-a: {}\n  p-b: {}\n  p-c: {}\n")
+	write("sources/s-1.glx", "sources:\n  s-1:\n    title: Register\n")
+	write("relationships/r-1.glx", "relationships:\n  r-1:\n    type: biological_parent_child\n    participants:\n"+
+		"      - person: p-a\n        role: parent\n      - person: p-b\n        role: parent\n      - person: p-c\n        role: child\n")
+	assertion := func(id, subject, property string) string {
+		return "  " + id + ":\n    subject:\n      " + subject + "\n    property: " + property + "\n    value: p-b\n    sources: [s-1]\n"
+	}
+	write("assertions/all.glx", "assertions:\n"+
+		assertion("as-role", "relationship: r-1", "parent")+
+		assertion("as-text", "relationship: r-1", "description")+
+		assertion("as-person", "person: p-a", "parent"))
+
+	res := runGLX(t, archive, "rename", "p-b", "p-z")
+
+	require.Zero(t, res.exitCode, res.stderr)
+	data, err := os.ReadFile(filepath.Join(archive, "assertions/all.glx"))
+	require.NoError(t, err)
+	_, rest, found := strings.Cut(string(data), "as-role:")
+	require.True(t, found, string(data))
+	role, _, _ := strings.Cut(rest, "as-text:")
+	assert.Contains(t, role, "value: p-z")
+	assert.Equal(t, 2, strings.Count(string(data), "value: p-b"), "free text and person properties are left alone:\n%s", data)
 }
