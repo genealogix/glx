@@ -133,12 +133,12 @@ func retainUnscopedAssociation(hostID string, participant *Participant, associat
 
 		return
 	}
-	id := generateRelationshipID(conv)
-	conv.GLX.Relationships[id] = &Relationship{
+	relationship := &Relationship{
 		Type:         "associate",
 		Participants: []Participant{{Person: hostID, Role: ParticipantRoleAssociate}, {Person: participant.Person, Role: ParticipantRoleAssociate}},
 		Notes:        notes,
 	}
+	conv.GLX.Relationships[conv.newID(EntityTypeRelationships, relationship)] = relationship
 	conv.Stats.RelationshipsCreated++
 	conv.addWarning(association.Line, GedcomTagAsso, fmt.Sprintf("Association with %s retained as an associate relationship; no unique event context", participant.Person))
 }
