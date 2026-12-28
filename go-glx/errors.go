@@ -65,6 +65,7 @@ var (
 	ErrMergeConflictingFlags  = errors.New("--keep-newest and --keep-oldest are mutually exclusive")
 	ErrMergeInvalidNotesStrat = errors.New("invalid notes strategy")
 	ErrMergeNotAPerson        = errors.New("entity is not a person")
+	ErrMergeIdentityDisproven = errors.New("the archive concludes these are different people")
 )
 
 // StructuredValidationError wraps a list of ValidationErrors for structured error handling.
