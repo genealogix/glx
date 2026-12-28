@@ -240,6 +240,8 @@ person-a1b2c3d4
 echo "person-$(openssl rand -hex 4)"
 ```
 
+`glx import`, `glx add` and `glx census add` give new records hex IDs. To choose one yourself, pass `--id` to `glx add`.
+
 Either format is stable across writes. Avoid IDs differing only by case (e.g., `Person-A` and `person-a`) — they collide on case-insensitive filesystems and are rejected at serialize time.
 
 ## Validation

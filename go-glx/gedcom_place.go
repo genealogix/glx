@@ -192,8 +192,6 @@ func createOrGetPlace(name, parentID string, level int, latitude, longitude *flo
 	}
 
 	// Create new place
-	placeID := generatePlaceID(conv)
-
 	place := &Place{
 		Name:       name,
 		Type:       inferPlaceType(name, level),
@@ -206,6 +204,7 @@ func createOrGetPlace(name, parentID string, level int, latitude, longitude *flo
 		place.ParentID = parentID
 	}
 
+	placeID := conv.newID(EntityTypePlaces, place)
 	conv.GLX.Places[placeID] = place
 	conv.PlaceIDMap[key] = placeID
 	conv.Stats.PlacesCreated++
