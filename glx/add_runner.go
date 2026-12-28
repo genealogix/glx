@@ -669,14 +669,14 @@ type addEventOptions struct {
 	Date         string
 	Place        string
 	Title        string
-	Principal    string
+	Principals   []string
 	Participants []string
 	Properties   []string
 }
 
 // addEvent mints an Event entity from the supplied flags. Participants are
-// assembled from --principal (which adds the named person with role
-// "principal") and repeated --participant flags.
+// assembled from repeated --principal flags (each adds the named person with
+// role "principal") and repeated --participant flags.
 func addEvent(io *IOStreams, opts *addEventOptions) error {
 	ctx, err := loadAddContext(io, opts.ArchivePath)
 	if err != nil {
@@ -690,9 +690,6 @@ func addEvent(io *IOStreams, opts *addEventOptions) error {
 		return err
 	}
 	if err := validateRefExists(ctx.archive, glxlib.EntityTypePlaces, opts.Place); err != nil {
-		return err
-	}
-	if err := validateRefExists(ctx.archive, glxlib.EntityTypePersons, opts.Principal); err != nil {
 		return err
 	}
 	if err := validateDateFlag("--date", opts.Date); err != nil {
@@ -735,11 +732,11 @@ func addEvent(io *IOStreams, opts *addEventOptions) error {
 	return finalizeAdd(io, &opts.addCommonOptions, ctx, glxlib.EntityTypeEvents, id, partial)
 }
 
-// buildEventParticipants resolves the --principal and repeated --participant
+// buildEventParticipants resolves the repeated --principal and --participant
 // flags into a Participant slice. Each participant person and role is
 // validated against the archive's vocab maps and persons map.
 func buildEventParticipants(archive *glxlib.GLXFile, opts *addEventOptions) ([]glxlib.Participant, error) {
-	parts := make([]glxlib.Participant, 0, 1+len(opts.Participants))
+	parts := make([]glxlib.Participant, 0, len(opts.Principals)+len(opts.Participants))
 	seen := make(map[string]struct{})
 	add := func(person, role string) error {
 		if err := validateRefExists(archive, glxlib.EntityTypePersons, person); err != nil {
@@ -757,8 +754,12 @@ func buildEventParticipants(archive *glxlib.GLXFile, opts *addEventOptions) ([]g
 
 		return nil
 	}
-	if opts.Principal != "" {
-		if err := add(opts.Principal, glxlib.ParticipantRolePrincipal); err != nil {
+	for _, person := range opts.Principals {
+		// An unset shell variable must not silently drop a participant (#1634).
+		if strings.TrimSpace(person) == "" {
+			return nil, ErrAddEventPrincipalEmpty
+		}
+		if err := add(person, glxlib.ParticipantRolePrincipal); err != nil {
 			return nil, err
 		}
 	}
