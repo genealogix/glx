@@ -44,7 +44,7 @@ glx add study [flags]
       --dry-run[=true|false]         Print what would be created without writing files
       --force[=true|false]           Overwrite an existing entity with the chosen ID
   -h, --help[=true|false]            help for study
-      --id string                    Override the derived entity ID
+      --id string                    Entity ID to use as typed (default: a generated ID such as person-a3f8d2c1)
       --note stringArray             Free-text note (repeatable)
       --place stringArray            Place ID in scope (repeatable)
       --skip-validate[=true|false]   Skip whole-archive validation after adding (vocab and reference checks still run)
