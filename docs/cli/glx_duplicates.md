@@ -25,6 +25,7 @@ Unknown or unrecorded sex stays neutral.
 
 Persons already linked by a direct relationship (parent-child, spouse, etc.)
 are automatically skipped since they are known to be distinct individuals.
+Pairs linked only as possibly_same_person are still listed.
 Pairs whose dated parent-role evidence makes them generationally impossible
 to be the same person (e.g., a documented adult parent vs. a newborn at the
 same time) are also suppressed automatically.

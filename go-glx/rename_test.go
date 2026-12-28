@@ -581,3 +581,28 @@ func TestRenameEntity_AssertionParticipantUsesSubjectVocabulary(t *testing.T) {
 		})
 	}
 }
+
+// An undefined property that is a participant role names a person (#1642).
+func TestRenameEntity_ParticipantRoleAssertionValue(t *testing.T) {
+	claim := func(subject EntityRef, property string) *Assertion {
+		return &Assertion{Subject: subject, Property: property, Value: "p-b"}
+	}
+	relationship := EntityRef{Relationship: "r-1"}
+	archive := &GLXFile{
+		Persons:       map[string]*Person{"p-a": {}, "p-b": {}},
+		Relationships: map[string]*Relationship{"r-1": {Type: "parent_child"}},
+		Assertions: map[string]*Assertion{
+			"as-role":   claim(relationship, "parent"),
+			"as-text":   claim(relationship, "remark"),
+			"as-person": claim(EntityRef{Person: "p-a"}, "parent"),
+		},
+		ParticipantRoles: map[string]*VocabularyEntry{"parent": {Label: "Parent"}},
+	}
+
+	_, err := RenameEntity(archive, "p-b", "p-z")
+
+	require.NoError(t, err)
+	assert.Equal(t, "p-z", archive.Assertions["as-role"].Value)
+	assert.Equal(t, "p-b", archive.Assertions["as-text"].Value, "not a role")
+	assert.Equal(t, "p-b", archive.Assertions["as-person"].Value, "a person has no participants")
+}

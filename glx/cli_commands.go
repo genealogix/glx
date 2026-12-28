@@ -472,7 +472,8 @@ referenced start/end events are fully redacted (this covers marriages
 between living spouses). On every other event that names a living person
 as a non-subject participant, the per-participant Properties and Notes are
 scrubbed so fields like name_as_recorded do not leak. Assertions whose
-subject or participant is a living person are dropped.
+subject or participant is a living person, or whose subject is a
+relationship that names one, are dropped.
 
 Free-text fields on Sources, Citations, Repositories, and Media are NOT
 scanned. If you have included living-person names or contact information
@@ -1818,6 +1819,7 @@ Unknown or unrecorded sex stays neutral.
 
 Persons already linked by a direct relationship (parent-child, spouse, etc.)
 are automatically skipped since they are known to be distinct individuals.
+Pairs linked only as possibly_same_person are still listed.
 Pairs whose dated parent-role evidence makes them generationally impossible
 to be the same person (e.g., a documented adult parent vs. a newborn at the
 same time) are also suppressed automatically.
@@ -2226,15 +2228,38 @@ var (
 	mergeInto      string
 	mergePreview   bool
 	mergeThreshold float64
+	mergeSameIDs   bool
 )
 
 var mergeCmd = &cobra.Command{
 	Use:   "merge <source>",
 	Short: "Merge another archive into the destination archive",
 	Long: `Combine two GLX archives by merging all content from the source
-into the destination. Duplicate or conflicting items (entities,
-vocabularies, property definitions, and metadata) are reported and skipped
-(the destination version is kept).
+into the destination. Duplicate or conflicting vocabularies, property
+definitions, and metadata are reported and skipped (the destination version is
+kept).
+
+Two archives built separately can use one ID for different things: two GEDCOM
+imports can both have a person-1. When a source entity differs from the
+destination's entity with the same ID, both are kept. The source's gets a new
+ID (person-1-2), everything in the source that refers to it follows, and the
+merge lists the new IDs. This works for every entity type and any style of ID.
+Entities that are identical in both archives are merged. A source reference to
+an entity the source lacks gets a new ID as well, and is reported, rather than
+naming the destination's entity.
+
+When a source person looks like someone the destination already has, with a
+similar name and a birth or death year at most two years apart, the two are
+linked with a possibly_same_person relationship for you to review. Join them with
+` + "`glx merge-persons`" + `, or mark the link disproven.
+
+Pass --same-ids when the archives are two edited copies of one archive. An ID
+then always means the same entity: if the copies differ, the destination's
+version is kept and the difference is reported. No links are added.
+
+Without --same-ids, merge each source only once. Merging it again, even after
+it was updated, adds the records that got new IDs, and those that refer to
+them, a second time.
 
 For multi-file archives, media binaries referenced by source Media entities
 are copied from the source's media/files/ into the destination's
@@ -2269,10 +2294,11 @@ func init() {
 	mergeCmd.Flags().StringVar(&mergeInto, "into", ".", "Destination archive path")
 	mergeCmd.Flags().BoolVar(&mergePreview, "preview", false, "Show detailed merge preview with duplicate detection")
 	mergeCmd.Flags().Float64Var(&mergeThreshold, "threshold", defaultMergeThreshold, "Similarity threshold for duplicate detection in preview (0.0-1.0)")
+	mergeCmd.Flags().BoolVar(&mergeSameIDs, "same-ids", false, "Treat a shared ID as the same entity, as in two edited copies of one archive")
 }
 
 func runMerge(_ *cobra.Command, args []string) error {
-	return mergeArchives(args[0], mergeInto, mergePreview, mergeThreshold)
+	return mergeArchives(args[0], mergeInto, mergeOptions{Preview: mergePreview, Threshold: mergeThreshold, SameIDs: mergeSameIDs})
 }
 
 // ============================================================================
