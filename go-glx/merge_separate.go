@@ -292,10 +292,8 @@ func reassignReferences(archive, prepared *GLXFile, newIDs map[mergeEntityKey]st
 		})
 		if entity.kind == EntityTypeAssertions {
 			a, _ := reflect.TypeAssert[*Assertion](entity.value.Addr())
-			if def := ConflictProperty(prepared, a.Subject, a.Property); def != nil {
-				if newID, ok := newIDs[mergeEntityKey{EntityType(def.ReferenceType), a.Value}]; ok {
-					a.Value = newID
-				}
+			if newID, ok := newIDs[mergeEntityKey{assertionValueReferenceType(prepared, a), a.Value}]; ok {
+				a.Value = newID
 			}
 		}
 		editMergeProperties(entity, func(kind EntityType, id, _ string, _ any) (string, bool) {
@@ -325,7 +323,7 @@ func mergeEntityByID(archive *GLXFile, kind EntityType, id string) reflect.Value
 
 // walkMergeEntityReferences visits every reference an entity makes: its
 // structural reference fields, a place's dated parents, an assertion value
-// whose property is a reference, and vocabulary-typed property values.
+// that names an entity, and vocabulary-typed property values.
 func walkMergeEntityReferences(entity mergeEntity, prepared *GLXFile, visit func(EntityType, string)) {
 	walkMergeStructural(entity.value, "", func(kind EntityType, _ string, value reflect.Value) {
 		visit(kind, value.String())
@@ -338,8 +336,8 @@ func walkMergeEntityReferences(entity mergeEntity, prepared *GLXFile, visit func
 		}
 	case EntityTypeAssertions:
 		a, _ := reflect.TypeAssert[*Assertion](entity.value.Addr())
-		if def := ConflictProperty(prepared, a.Subject, a.Property); def != nil && def.ReferenceType != "" && a.Value != "" {
-			visit(EntityType(def.ReferenceType), a.Value)
+		if kind := assertionValueReferenceType(prepared, a); kind != "" && a.Value != "" {
+			visit(kind, a.Value)
 		}
 	}
 	walkMergeTypedReferences(entity, func(kind EntityType, id, _ string, _ any) {
