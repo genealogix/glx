@@ -271,7 +271,7 @@ func printCensusSummary(result *glxlib.CensusResult) {
 	if len(result.NewPersonIDs) > 0 {
 		termPrintf("\n  New persons (%d):\n", len(result.NewPersonIDs))
 		for _, id := range result.NewPersonIDs {
-			termPrintf("    + %s\n", id)
+			termPrintf("    + %s  %s\n", id, glxlib.PersonDisplayName(result.Persons[id]))
 		}
 	}
 

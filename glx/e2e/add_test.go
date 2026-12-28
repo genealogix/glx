@@ -24,6 +24,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// hexID matches the part after the entity type in an ID the CLI makes up.
+const hexID = "[0-9a-f]{8}"
+
 // TestAdd_ProgressLineIsSingular pins the user-facing shape of the "Adding"
 // line. It used to interpolate the plural EntityType — the YAML key and
 // directory name — straight against the ID ("Adding persons person-x"), which
@@ -39,12 +42,12 @@ func TestAdd_ProgressLineIsSingular(t *testing.T) {
 		{
 			name: "person",
 			args: []string{"add", "person", "--given", "Michael David", "--surname", "Hollnagel"},
-			want: "Adding person: person-michael-david-hollnagel",
+			want: "Adding person: person-",
 		},
 		{
 			name: "place",
 			args: []string{"add", "place", "--name", "Liepen", "--type", "locality"},
-			want: "Adding place: place-liepen",
+			want: "Adding place: place-",
 		},
 	}
 
@@ -54,7 +57,7 @@ func TestAdd_ProgressLineIsSingular(t *testing.T) {
 
 			require.Equal(t, 0, res.exitCode, res.stderr)
 			// Progress is diagnostic output on stderr; stdout is the ID alone.
-			assert.Contains(t, res.stderr, tc.want+"\n")
+			assert.Regexp(t, "(?m)^"+tc.want+hexID+"$", res.stderr)
 			assert.NotContains(t, res.stdout, "Adding")
 		})
 	}
@@ -70,7 +73,7 @@ func TestAdd_LastStdoutLineIsTheBareID(t *testing.T) {
 
 	require.Equal(t, 0, res.exitCode, res.stderr)
 	lines := strings.Split(strings.TrimRight(res.stdout, "\n"), "\n")
-	assert.Equal(t, "person-anna-jungk", lines[len(lines)-1])
+	assert.Regexp(t, "^person-"+hexID+"$", lines[len(lines)-1])
 }
 
 // TestAdd_QuietDropsTheProgressLineButKeepsTheID checks that the progress line
@@ -83,27 +86,26 @@ func TestAdd_QuietDropsTheProgressLineButKeepsTheID(t *testing.T) {
 
 	require.Equal(t, 0, res.exitCode, res.stderr)
 	assert.NotContains(t, res.stdout, "Adding")
-	assert.Equal(t, "person-quiet-person", strings.TrimSpace(res.stdout))
+	assert.Regexp(t, "^person-"+hexID+"\n$", res.stdout)
 }
 
 // Each add subcommand run against basic-family creates exactly one file named
-// after the new ID and touches nothing else. The IDs are derived from the
-// flags, so they are part of the contract being checked.
+// after the new ID and touches nothing else. Without --id the ID is hex.
 func TestAdd_EachSubcommandCreatesExactlyOneFile(t *testing.T) {
 	cases := []struct {
 		name string
 		args []string
-		id   string
+		id   string // pattern
 		dir  string
 	}{
-		{"person", []string{"person", "--given", "Jane", "--surname", "Doe", "--sex", "female"}, "person-jane-doe", "persons"},
-		{"place", []string{"place", "--name", "Chatham", "--type", "city", "--parent", "place-illinois"}, "place-chatham", "places"},
-		{"event", []string{"event", "--type", "death", "--date", "1920", "--principal", "person-robert-thompson", "--place", "place-springfield"}, "event-death-robert-thompson", "events"},
-		{"repository", []string{"repository", "--name", "State Archive", "--type", "archive"}, "repository-state-archive", "repositories"},
-		{"source", []string{"source", "--title", "Illinois Deaths", "--type", "vital_record"}, "source-illinois-deaths", "sources"},
+		{"person", []string{"person", "--given", "Jane", "--surname", "Doe", "--sex", "female"}, "person-" + hexID, "persons"},
+		{"place", []string{"place", "--name", "Chatham", "--type", "city", "--parent", "place-illinois"}, "place-" + hexID, "places"},
+		{"event", []string{"event", "--type", "death", "--date", "1920", "--principal", "person-robert-thompson", "--place", "place-springfield"}, "event-" + hexID, "events"},
+		{"repository", []string{"repository", "--name", "State Archive", "--type", "archive"}, "repository-" + hexID, "repositories"},
+		{"source", []string{"source", "--title", "Illinois Deaths", "--type", "vital_record"}, "source-" + hexID, "sources"},
 		{"citation", []string{"citation", "--source", "source-sangamon-births", "--id", "citation-e2e", "--locator", "p. 9"}, "citation-e2e", "citations"},
-		{"relationship", []string{"relationship", "--type", "parent_child", "--parent", "person-robert-thompson", "--child", "person-mary-thompson"}, "relationship-parent-child-robert-thompson-mary-thompson", "relationships"},
-		{"assertion", []string{"assertion", "--subject-person", "person-mary-thompson", "--property", "sex", "--value", "female", "--citation", "citation-robert-birth"}, "assertion-mary-thompson-sex", "assertions"},
+		{"relationship", []string{"relationship", "--type", "parent_child", "--parent", "person-robert-thompson", "--child", "person-mary-thompson"}, "relationship-" + hexID, "relationships"},
+		{"assertion", []string{"assertion", "--subject-person", "person-mary-thompson", "--property", "sex", "--value", "female", "--citation", "citation-robert-birth"}, "assertion-" + hexID, "assertions"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -113,11 +115,12 @@ func TestAdd_EachSubcommandCreatesExactlyOneFile(t *testing.T) {
 			res := runGLX(t, archive, append([]string{"add"}, tc.args...)...)
 
 			require.Equal(t, 0, res.exitCode, res.stderr)
-			assert.Equal(t, tc.id+"\n", res.stdout, "stdout must be the created ID and nothing else")
-			assert.Contains(t, res.stderr, "Adding "+tc.name+": "+tc.id)
+			require.Regexp(t, "^"+tc.id+"\n$", res.stdout, "stdout must be the created ID and nothing else")
+			id := strings.TrimSpace(res.stdout)
+			assert.Contains(t, res.stderr, "Adding "+tc.name+": "+id)
 			diff := diffTrees(before, snapshotTree(t, archive))
 			assert.Empty(t, diff.changed)
-			assert.Equal(t, []string{tc.dir + "/" + tc.id + ".glx"}, diff.created)
+			assert.Equal(t, []string{tc.dir + "/" + id + ".glx"}, diff.created)
 			assert.Empty(t, diff.removed)
 			assertArchiveValid(t, archive)
 		})
@@ -131,11 +134,11 @@ func TestAdd_StdoutIsOnlyTheID(t *testing.T) {
 
 	plain := runGLX(t, archive, "add", "person", "--given", "Anna", "--surname", "Müller")
 	require.Equal(t, 0, plain.exitCode, plain.stderr)
-	assert.Equal(t, "person-anna-mueller\n", plain.stdout)
+	assert.Regexp(t, "^person-"+hexID+"\n$", plain.stdout)
 
 	quiet := runGLX(t, archive, "add", "person", "--given", "Otto", "--surname", "Müller", "--quiet")
 	require.Equal(t, 0, quiet.exitCode, quiet.stderr)
-	assert.Equal(t, "person-otto-mueller\n", quiet.stdout)
+	assert.Regexp(t, "^person-"+hexID+"\n$", quiet.stdout)
 	assert.Empty(t, quiet.stderr, "--quiet silences the progress line")
 }
 
@@ -145,7 +148,7 @@ func TestAdd_ArchiveFlagFromOutside(t *testing.T) {
 	res := runGLX(t, t.TempDir(), "add", "person", "--given", "Jane", "--surname", "Doe", "--archive", archive)
 
 	require.Equal(t, 0, res.exitCode, res.stderr)
-	assert.FileExists(t, filepath.Join(archive, "persons", "person-jane-doe.glx"))
+	assert.FileExists(t, filepath.Join(archive, "persons", strings.TrimSpace(res.stdout)+".glx"))
 }
 
 func TestAdd_DryRunWritesNothing(t *testing.T) {
@@ -155,21 +158,20 @@ func TestAdd_DryRunWritesNothing(t *testing.T) {
 	res := runGLX(t, archive, "add", "person", "--given", "Jane", "--surname", "Doe", "--dry-run")
 
 	require.Equal(t, 0, res.exitCode, res.stderr)
-	assert.Equal(t, "person-jane-doe\n", res.stdout, "a dry run still reports the ID it would create")
+	assert.Regexp(t, "^person-"+hexID+"\n$", res.stdout, "a dry run still reports an ID")
 	assert.Contains(t, res.stderr, "dry run")
 	assertTreeUnchanged(t, before, archive)
 }
 
-// A second add of the same derived ID does not overwrite: it picks the next
-// free suffix. An explicit --id that is taken is refused unless --force.
+// A second add of the same person does not overwrite the first. An explicit --id that is taken is refused unless --force.
 func TestAdd_IDCollisions(t *testing.T) {
 	archive := copyExample(t, "basic-family")
-	first := runGLX(t, archive, "add", "person", "--given", "Jane", "--surname", "Doe")
+	first := runGLX(t, archive, "add", "person", "--id", "person-jane-doe", "--given", "Jane", "--surname", "Doe")
 	require.Equal(t, 0, first.exitCode, first.stderr)
 
 	second := runGLX(t, archive, "add", "person", "--given", "Jane", "--surname", "Doe")
 	require.Equal(t, 0, second.exitCode, second.stderr)
-	assert.Equal(t, "person-jane-doe-2\n", second.stdout)
+	assert.Regexp(t, "^person-"+hexID+"\n$", second.stdout)
 
 	before := snapshotTree(t, archive)
 	taken := runGLX(t, archive, "add", "person", "--id", "person-jane-doe", "--given", "Other")

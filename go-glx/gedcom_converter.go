@@ -89,7 +89,7 @@ func (conv *ConversionContext) Convert(records []*GEDCOMRecord) error {
 	// between individuals can be resolved regardless of file order. Fixes #527.
 	for _, record := range grouped[GedcomTagIndi] {
 		if _, exists := conv.PersonIDMap[record.XRef]; !exists {
-			conv.PersonIDMap[record.XRef] = generatePersonID(conv)
+			conv.PersonIDMap[record.XRef] = newPersonID(record, conv)
 		}
 	}
 
@@ -155,8 +155,6 @@ func (conv *ConversionContext) Convert(records []*GEDCOMRecord) error {
 
 			// Create relationship for each parent
 			for _, parentID := range parents {
-				relationshipID := generateRelationshipID(conv)
-
 				relationship := &Relationship{
 					Type: relType,
 					Participants: []Participant{
@@ -166,6 +164,7 @@ func (conv *ConversionContext) Convert(records []*GEDCOMRecord) error {
 					Properties: make(map[string]any),
 				}
 
+				relationshipID := conv.newID(EntityTypeRelationships, relationship)
 				conv.GLX.Relationships[relationshipID] = relationship
 				conv.Stats.RelationshipsCreated++
 			}
