@@ -58,7 +58,7 @@ glx add assertion [flags]
       --dry-run[=true|false]          Print what would be created without writing files
       --force[=true|false]            Overwrite an existing entity with the chosen ID
   -h, --help[=true|false]             help for assertion
-      --id string                     Override the derived entity ID
+      --id string                     Entity ID to use as typed (default: a generated ID such as person-a3f8d2c1)
       --media stringArray             Media ID supporting the assertion (repeatable)
       --note stringArray              Free-text note (repeatable)
       --participant string            Participant assertion in the form person-id:role (mutually exclusive with --property/--value)
