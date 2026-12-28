@@ -196,9 +196,8 @@ func distinctSharedEntities(dest, destPrepared, other, prepared *GLXFile, differ
 	for target, keys := range referrers {
 		sameRecords[target] = len(keys)
 	}
-	destMentions := mentionedPersons(dest, destPrepared)
-	for id := range mentionedPersons(other, prepared) {
-		if key := (mergeEntityKey{EntityTypePersons, id}); shared[key] && sameRecords[key] == 0 && destMentions[id] {
+	for _, key := range commonlyMentionedPersons(dest, destPrepared, other, prepared) {
+		if shared[key] && sameRecords[key] == 0 {
 			mark(key)
 		}
 	}
@@ -238,6 +237,20 @@ func mergeEntityFileNames(archive *GLXFile) map[mergeEntityKey]string {
 	}
 
 	return fileNames
+}
+
+// commonlyMentionedPersons returns the people that records of both archives
+// refer to.
+func commonlyMentionedPersons(dest, destPrepared, other, prepared *GLXFile) []mergeEntityKey {
+	var common []mergeEntityKey
+	destMentions := mentionedPersons(dest, destPrepared)
+	for id := range mentionedPersons(other, prepared) {
+		if destMentions[id] {
+			common = append(common, mergeEntityKey{EntityTypePersons, id})
+		}
+	}
+
+	return common
 }
 
 // mentionedPersons returns the IDs of the people that other records refer to.
