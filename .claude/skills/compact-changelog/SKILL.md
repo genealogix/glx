@@ -11,7 +11,7 @@ allowed-tools:
   - Bash(grep:*)
   - Bash(head:*)
   - Bash(go run ./tools/refcheck:*)
-model: claude-opus-5-5
+model: claude-opus-5-6
 disable-model-invocation: true
 argument-hint: "[target-version]"
 ---
