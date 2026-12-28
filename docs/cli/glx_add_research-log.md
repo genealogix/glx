@@ -17,8 +17,8 @@ once, then append searches to it with "glx add search".
 
 At most one of --subject-person, --subject-event, --subject-relationship,
 --subject-place may be given. --status is validated against the
-research_log_status_types vocabulary. The derived ID is "research-log-" plus
-the --title, else the subject, else the --objective; --id overrides it.
+research_log_status_types vocabulary. The ID is "research-log-" plus
+8 random hex characters unless --id gives another.
 Repeated --citation IDs are included once, in the order first supplied.
 
 ```
@@ -48,7 +48,7 @@ glx add research-log [flags]
       --dry-run[=true|false]          Print what would be created without writing files
       --force[=true|false]            Overwrite an existing entity with the chosen ID
   -h, --help[=true|false]             help for research-log
-      --id string                     Override the derived entity ID
+      --id string                     Entity ID to use as typed (default: a generated ID such as person-a3f8d2c1)
       --note stringArray              Free-text note (repeatable)
       --objective string              Research question or goal
       --researcher string             Name or identifier of the researcher

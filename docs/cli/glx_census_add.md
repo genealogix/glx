@@ -30,6 +30,10 @@ low-confidence residence assertion, and are treated as found in that census
 by analyze, coverage, and households. household.neighbors records nearby
 households on the page (name, person, position, page, line).
 
+Each new record gets an ID such as person-a3f8d2c1, with 8 random hex
+characters. Use --verbose to list the IDs of the new persons. A preview with
+--dry-run shows example IDs; the real run picks others.
+
 Use --dry-run to preview what would be generated without writing files.
 
 ```

@@ -51,7 +51,7 @@ glx add source [flags]
       --dry-run[=true|false]         Print what would be created without writing files
       --force[=true|false]           Overwrite an existing entity with the chosen ID
   -h, --help[=true|false]            help for source
-      --id string                    Override the derived entity ID
+      --id string                    Entity ID to use as typed (default: a generated ID such as person-a3f8d2c1)
       --information-type string      Information type (vocabulary key in information_types, e.g. primary, secondary)
       --language string              Source language (e.g. en, de, la)
       --note stringArray             Free-text note (repeatable)

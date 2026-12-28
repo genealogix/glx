@@ -27,12 +27,6 @@ func convertSource(sourRecord *GEDCOMRecord, conv *ConversionContext) error {
 		return fmt.Errorf("%w: expected %s, got %s", ErrUnexpectedSourceRecord, GedcomTagSour, sourRecord.Tag)
 	}
 
-	// Generate source ID
-	sourceID := generateSourceID(conv)
-	conv.SourceIDMap[sourRecord.XRef] = sourceID
-
-	conv.Logger.LogInfof("Converting SOUR %s -> %s", sourRecord.XRef, sourceID)
-
 	// Create source entity with properties map
 	source := &Source{
 		Properties: make(map[string]any),
@@ -148,6 +142,10 @@ func convertSource(sourRecord *GEDCOMRecord, conv *ConversionContext) error {
 	}
 
 	// Store source
+	sourceID := conv.newID(EntityTypeSources, source)
+	conv.SourceIDMap[sourRecord.XRef] = sourceID
+
+	conv.Logger.LogInfof("Converting SOUR %s -> %s", sourRecord.XRef, sourceID)
 	conv.GLX.Sources[sourceID] = source
 	conv.Stats.SourcesCreated++
 
