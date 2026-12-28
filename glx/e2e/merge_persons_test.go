@@ -232,12 +232,12 @@ media:
 assertions:
   rejected:
     subject: {relationship: resolved}
-    status: disproven
+    status: speculative
     confidence: high
     citations: [record]
     sources: [register]
     media: [scan]
-    notes: Original rejected claim
+    notes: Original open claim
   accepted:
     subject: {person: drop}
     property: name
@@ -256,7 +256,7 @@ research_logs:
 	before := snapshotTree(t, dir)
 	preview := runGLX(t, dir, "merge-persons", "keep", "drop", "--dry-run", "-y")
 	require.Equal(t, 0, preview.exitCode, preview.stderr)
-	for _, text := range []string{"Assertion removed: rejected", "status: disproven", "subject", "properties.identity_case[0]"} {
+	for _, text := range []string{"Assertion removed: rejected", "status: speculative", "subject", "properties.identity_case[0]"} {
 		assert.Contains(t, preview.stdout, text)
 	}
 	assertTreeUnchanged(t, before, dir)
@@ -320,4 +320,36 @@ func TestMergePersons_ReportsDuplicateEventParticipant(t *testing.T) {
 	res = runGLX(t, archive, "validate", ".")
 	require.Equal(t, 0, res.exitCode, res.stderr)
 	assert.Contains(t, res.stdout+res.stderr, "events[ev-bapt].participants[2]: person 'p-elisabeth' already appears with role 'godparent' at participants[1]")
+}
+
+// A disproven possibly_same_person relationship says the two records are
+// different people, so the merge is refused and the conclusion kept (#1605).
+func TestMergePersons_RefusesDisprovenIdentity(t *testing.T) {
+	for name, property := range map[string]string{"existential": "", "exists": "    property: exists\n    value: \"true\"\n"} {
+		t.Run(name, func(t *testing.T) {
+			archive := archiveWithDuplicate(t)
+			write := func(file, data string) {
+				require.NoError(t, os.WriteFile(filepath.Join(archive, file), []byte(data), 0o600))
+			}
+			write("relationships/rel-same.glx", fmt.Sprintf("relationships:\n  rel-same:\n    type: possibly_same_person\n    participants:\n      - person: %s\n      - person: %s\n", mergeKeepID, mergeDropID))
+			write("sources/src-deeds.glx", "sources:\n  src-deeds:\n    title: Deed books\n")
+			assertion := func(id, status string) string {
+				return "  " + id + ":\n    subject:\n      relationship: rel-same\n" + property + "    sources: [src-deeds]\n    status: " + status + "\n"
+			}
+			write("assertions/identity.glx", "assertions:\n"+assertion("a-not-same", "disproven"))
+			before := snapshotTree(t, archive)
+
+			for _, flag := range []string{"--dry-run", "--yes"} {
+				result := runGLX(t, archive, "merge-persons", mergeKeepID, mergeDropID, flag)
+				assertExitWithStderr(t, result, "different people")
+				assert.Contains(t, result.stderr, "a-not-same")
+				assertTreeUnchanged(t, before, archive)
+			}
+
+			// A proven assertion supports the identity, so the merge goes ahead.
+			write("assertions/identity.glx", "assertions:\n"+assertion("a-not-same", "disproven")+assertion("a-same", "proven"))
+			result := runGLX(t, archive, "merge-persons", mergeKeepID, mergeDropID, "--yes")
+			require.Zero(t, result.exitCode, result.stderr)
+		})
+	}
 }

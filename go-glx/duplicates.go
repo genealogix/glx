@@ -88,6 +88,16 @@ const (
 	weightEvents       = 0.05
 )
 
+// Signal names that FindPossibleDuplicateLinks tells apart.
+const (
+	signalBirthYear           = "Birth year"
+	signalBirthPlace          = "Birth place"
+	signalDeathYear           = "Death year"
+	signalDeathPlace          = "Death place"
+	signalSharedRelationships = "Shared relationships"
+	signalSharedEvents        = "Shared events"
+)
+
 // Detail strings used when a scoring dimension reports HasData=false.
 const noDataDetail = "no data"
 
@@ -527,6 +537,9 @@ func buildDuplicateIndex(archive *GLXFile) *duplicateIndex {
 		if rel == nil || standing.Relationship(relID) == RelationshipStandingDisproven {
 			continue
 		}
+		if rel.Type == RelationshipTypePossiblySamePerson {
+			continue // a suspected duplicate, not two people who are related
+		}
 		roles := make(map[string]string)
 		var (
 			personIDs []string
@@ -698,27 +711,27 @@ func scorePair(idA, idB string, personA, personB *Person, archive *GLXFile, idx 
 	birthA := idx.personBirthEvent[idA]
 	birthB := idx.personBirthEvent[idB]
 	byScore, byDetail, byHas := scoreEventYearSimilarity(birthA, birthB)
-	signals = append(signals, DuplicateSignal{"Birth year", weightBirthYear, byScore, byDetail, byHas})
+	signals = append(signals, DuplicateSignal{signalBirthYear, weightBirthYear, byScore, byDetail, byHas})
 
 	bpScore, bpDetail, bpHas := scoreEventPlaceSimilarity(birthA, birthB, archive)
-	signals = append(signals, DuplicateSignal{"Birth place", weightBirthPlace, bpScore, bpDetail, bpHas})
+	signals = append(signals, DuplicateSignal{signalBirthPlace, weightBirthPlace, bpScore, bpDetail, bpHas})
 
 	// Death year and place
 	deathA := idx.personDeathEvent[idA]
 	deathB := idx.personDeathEvent[idB]
 	dyScore, dyDetail, dyHas := scoreEventYearSimilarity(deathA, deathB)
-	signals = append(signals, DuplicateSignal{"Death year", weightDeathYear, dyScore, dyDetail, dyHas})
+	signals = append(signals, DuplicateSignal{signalDeathYear, weightDeathYear, dyScore, dyDetail, dyHas})
 
 	dpScore, dpDetail, dpHas := scoreEventPlaceSimilarity(deathA, deathB, archive)
-	signals = append(signals, DuplicateSignal{"Death place", weightDeathPlace, dpScore, dpDetail, dpHas})
+	signals = append(signals, DuplicateSignal{signalDeathPlace, weightDeathPlace, dpScore, dpDetail, dpHas})
 
 	// Shared relationships
 	relScore, relDetail, relHas := scoreSharedRelationships(idA, idB, idx)
-	signals = append(signals, DuplicateSignal{"Shared relationships", weightRelationship, relScore, relDetail, relHas})
+	signals = append(signals, DuplicateSignal{signalSharedRelationships, weightRelationship, relScore, relDetail, relHas})
 
 	// Shared events
 	evScore, evDetail, evHas := scoreSharedEvents(idA, idB, idx)
-	signals = append(signals, DuplicateSignal{"Shared events", weightEvents, evScore, evDetail, evHas})
+	signals = append(signals, DuplicateSignal{signalSharedEvents, weightEvents, evScore, evDetail, evHas})
 
 	// Renormalize across dimensions that have data on both sides.
 	var weightedSum, effectiveWeight float64

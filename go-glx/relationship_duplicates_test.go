@@ -120,6 +120,23 @@ func TestDuplicateRelationships_DisprovenLeftOut(t *testing.T) {
 		"a disproven alternative does not block recording the link")
 }
 
+// Two marriages naming only the same husband may be to different wives (#1243).
+func TestDuplicateRelationships_UnnamedSpouse(t *testing.T) {
+	first, second := marriageRel("", ""), marriageRel("e-1850", "")
+	first.Participants = first.Participants[:1]
+	second.Participants = second.Participants[:1]
+	archive := &GLXFile{Relationships: map[string]*Relationship{"rel-1": first, "rel-2": second}}
+
+	assert.Empty(t, DuplicateRelationships(archive))
+
+	// The same wedding, or the same divorce, is the same marriage.
+	first.StartEvent = "e-1850"
+	assert.Equal(t, map[string][]string{"rel-2": {"rel-1"}}, DuplicateRelationships(archive))
+	assert.Equal(t, []string{"rel-1"}, FindDuplicateRelationship(archive, second, "rel-2"))
+	first.StartEvent, first.EndEvent, second.EndEvent = "", "e-1860", "e-1860"
+	assert.Equal(t, map[string][]string{"rel-2": {"rel-1"}}, DuplicateRelationships(archive))
+}
+
 func TestFindDuplicateRelationship(t *testing.T) {
 	archive := &GLXFile{Relationships: map[string]*Relationship{
 		"rel-1": pcRel(RelationshipTypeParentChild, "p-f", "p-c"),
