@@ -879,7 +879,11 @@ glx merge cousin-research/ --into my-family-archive/
 glx merge cousin-research/ --into my-family-archive/ --preview
 ```
 
-The command copies all entities from the source into the destination. Duplicate entity IDs are reported and skipped (the destination version is kept). Both single-file and multi-file archives are supported.
+The command copies all entities from the source into the destination. When both archives use one ID for different records, as two GEDCOM imports do, the source's record gets a new ID and both are kept. Records that are identical in both archives are merged.
+
+If someone in the source looks like a person you already have, the merge links the two with a `possibly_same_person` relationship. Review each link, then join the records with [`glx merge-persons`](../cli/glx_merge-persons.md) or mark the link disproven.
+
+For two edited copies of one archive, add `--same-ids`: a shared ID then always means the same record, and the destination version is kept where they differ. Without it, merge each source only once: merging it again adds the records that got new IDs a second time. Both single-file and multi-file archives are supported.
 
 ::: tip
 Run `glx merge <source> --into <dest> --preview` first to see what would change. Then `glx validate` after merging to verify the combined archive is clean.
