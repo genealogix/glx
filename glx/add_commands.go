@@ -363,7 +363,9 @@ var addAssertionCmd = &cobra.Command{
 Exactly one of --subject-person, --subject-event, --subject-relationship,
 --subject-place is required. The payload is either --property + --value (for
 fact assertions) or --participant person-id:role (for participant assertions);
-the two payload forms are mutually exclusive.
+the two payload forms are mutually exclusive. With neither, the assertion is
+existential: it says the evidence shows that the subject exists, which is how
+to source a relationship. It needs at least one --source, --citation or --media.
 
 --confidence is validated against the confidence_levels vocabulary. --source,
 --citation, and --media are each repeatable and must reference existing
@@ -379,6 +381,11 @@ entities.`,
   glx add assertion --subject-event event-christening-johann \
     --participant person-anna:godparent \
     --citation citation-fs-jungk \
+    --archive ./archive
+
+  # Existential assertion (the evidence shows this relationship exists)
+  glx add assertion --subject-relationship rel-johann-anna \
+    --citation citation-fs-jungk --status proven \
     --archive ./archive`,
 	Args: cobra.NoArgs,
 	RunE: runAddAssertion,
@@ -617,6 +624,12 @@ func init() {
 	addAssertionCmd.Flags().StringArrayVar(&addAssertionOpts.Sources, "source", nil, "Source ID supporting the assertion (repeatable)")
 	addAssertionCmd.Flags().StringArrayVar(&addAssertionOpts.Citations, "citation", nil, "Citation ID supporting the assertion (repeatable)")
 	addAssertionCmd.Flags().StringArrayVar(&addAssertionOpts.Media, "media", nil, "Media ID supporting the assertion (repeatable)")
+	addAssertionCmd.PreRunE = func(cmd *cobra.Command, _ []string) error {
+		flags := cmd.Flags()
+		addAssertionOpts.PayloadFlagSet = flags.Changed("property") || flags.Changed("value") || flags.Changed("participant")
+
+		return nil
+	}
 
 	// research-log
 	addCommonFlags(addResearchLogCmd, &addResearchLogOpts.addCommonOptions)
