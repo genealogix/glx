@@ -129,7 +129,7 @@ func convertRepository(repoRecord *GEDCOMRecord, conv *ConversionContext) error 
 	}
 
 	// Generate new repository ID
-	repositoryID := generateRepositoryID(conv)
+	repositoryID := conv.newID(EntityTypeRepositories, repository)
 	conv.RepositoryIDMap[repoRecord.XRef] = repositoryID
 	conv.RepositoryNameMap[dedupeKey] = repositoryID
 
