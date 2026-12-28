@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **`glx merge-persons` refuses two people the archive says are different** — When an assertion disproves a `possibly_same_person` relationship between them and none proves any, the merge used to go ahead and delete that conclusion. It now stops, names the assertion and writes nothing. Go SDK: `MergePersons` returns `ErrMergeIdentityDisproven`.
+time: 2026-12-28T19:05:04Z
+custom:
+  Issue: "#1605"

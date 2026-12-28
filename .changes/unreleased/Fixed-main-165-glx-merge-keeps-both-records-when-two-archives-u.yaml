@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **`glx merge` keeps both records when two archives use one ID for different things** — Two GEDCOM imports can both have a `person-1`, so merging them could give a child from one a parent from the other, and dropped every other source record whose ID was taken. A source record that differs from the destination's record with the same ID now gets a new ID, references to it follow, and the merge lists the new IDs. This applies to every entity type and any style of ID, and to media records that match but have different files. A source reference to a record the source lacks no longer attaches to the destination's record with that ID. A source person whose name is similar to that of someone in the destination, and whose birth or death year is at most two years apart, is linked to them with a `possibly_same_person` relationship for review. `glx duplicates` still lists pairs linked that way, which it used to skip. **Behavior change:** to merge two edited copies of one archive, pass the new `--same-ids` flag, which keeps the destination's version of each shared ID as before. Without it, merging the same source again adds the records that got new IDs a second time. Go SDK: `SeparateSharedIDs`, `FindPossibleDuplicateLinks` and `AddPossibleDuplicateLinks`; `MergeArchive` is unchanged.
+time: 2026-12-28T18:50:34Z
+custom:
+  Issue: "#1668"

@@ -21,8 +21,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	glxlib "github.com/genealogix/glx/go-glx"
 )
@@ -243,10 +247,10 @@ func TestAdd_EventWithPrincipalAndPlace(t *testing.T) {
 	}
 	if err := addEvent(io, &addEventOptions{
 		ArchivePath: dir, OverrideID: "event-christening-johann-jungk",
-		Type:      "christening",
-		Date:      "1725-02-25",
-		Place:     "place-enkirch",
-		Principal: "person-johann-jungk",
+		Type:       "christening",
+		Date:       "1725-02-25",
+		Place:      "place-enkirch",
+		Principals: []string{"person-johann-jungk"},
 	}); err != nil {
 		t.Fatalf("addEvent: %v", err)
 	}
@@ -338,7 +342,7 @@ func TestAdd_RejectsInvalidDates(t *testing.T) {
 
 	event := func(date string) func() error {
 		return func() error {
-			return addEvent(io, &addEventOptions{ArchivePath: dir, Type: "baptism", Date: date, Principal: "pa"})
+			return addEvent(io, &addEventOptions{ArchivePath: dir, Type: "baptism", Date: date, Principals: []string{"pa"}})
 		}
 	}
 	cases := map[string]func() error{
@@ -610,8 +614,8 @@ func TestAdd_AssertionFactOnEvent(t *testing.T) {
 	}
 	if err := addEvent(io, &addEventOptions{
 		ArchivePath: dir, OverrideID: "event-christening-johann",
-		Type:      "christening",
-		Principal: "person-johann",
+		Type:       "christening",
+		Principals: []string{"person-johann"},
 	}); err != nil {
 		t.Fatalf("addEvent: %v", err)
 	}
@@ -661,8 +665,8 @@ func TestAdd_AssertionParticipantPayload(t *testing.T) {
 	}
 	if err := addEvent(io, &addEventOptions{
 		ArchivePath: dir, OverrideID: "event-christening-subject",
-		Type:      "christening",
-		Principal: "person-subject",
+		Type:       "christening",
+		Principals: []string{"person-subject"},
 	}); err != nil {
 		t.Fatalf("addEvent: %v", err)
 	}
@@ -690,6 +694,103 @@ func TestAdd_AssertionParticipantPayload(t *testing.T) {
 	}
 	if assertion.Property != "" || assertion.Value != "" {
 		t.Errorf("participant-only assertion should not have property/value; got prop=%q val=%q", assertion.Property, assertion.Value)
+	}
+}
+
+// An assertion with evidence and no payload says its subject exists (#1376).
+func TestAdd_AssertionExistential(t *testing.T) {
+	dir := initArchiveDir(t)
+	io, _, _ := TestIOStreams()
+	common := addCommonOptions{ArchivePath: dir}
+	if err := addPerson(io, &addPersonOptions{ArchivePath: dir, OverrideID: "person-p", Given: "P"}); err != nil {
+		t.Fatalf("addPerson: %v", err)
+	}
+	if err := addSource(io, &addSourceOptions{ArchivePath: dir, OverrideID: "source-register", Title: "Register"}); err != nil {
+		t.Fatalf("addSource: %v", err)
+	}
+
+	err := addAssertion(io, &addAssertionOptions{addCommonOptions: common, SubjectPerson: "person-p"})
+	if !errors.Is(err, ErrAddAssertionPayloadRequired) {
+		t.Errorf("without evidence: expected ErrAddAssertionPayloadRequired, got %v", err)
+	}
+
+	err = addAssertion(io, &addAssertionOptions{ArchivePath: dir, OverrideID: "assertion-p-exists", SubjectPerson: "person-p", Sources: []string{"source-register"}})
+	if err != nil {
+		t.Fatalf("addAssertion: %v", err)
+	}
+	archive := readBackArchive(t, dir)
+	assertion, ok := archive.Assertions["assertion-p-exists"]
+	if !ok {
+		t.Fatalf("expected assertion-p-exists; have %v", assertionKeys(archive))
+	}
+	if assertion.Property != "" || assertion.Value != "" || assertion.Participant != nil {
+		t.Errorf("existential assertion has a payload: %+v", assertion)
+	}
+}
+
+// A payload flag given an empty value, as from an unset shell variable, must not
+// be read as an existential assertion, and an empty evidence ID cites nothing.
+func TestAdd_AssertionRejectsEmptyFlagValues(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		opts addAssertionOptions
+	}{
+		{"empty payload flag", addAssertionOptions{PayloadFlagSet: true, Sources: []string{"source-register"}}},
+		{"empty source", addAssertionOptions{Sources: []string{""}}},
+		{"empty citation", addAssertionOptions{Citations: []string{""}}},
+		{"empty media", addAssertionOptions{Media: []string{""}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validateAssertionPayload(&tc.opts); !errors.Is(err, ErrAddAssertionPayloadRequired) {
+				t.Errorf("expected ErrAddAssertionPayloadRequired, got %v", err)
+			}
+		})
+	}
+}
+
+// An empty evidence ID is refused even when another evidence flag has a value.
+func TestAdd_AssertionRejectsEmptyEvidenceBesideValidID(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		opts addAssertionOptions
+	}{
+		{"empty source", addAssertionOptions{Sources: []string{"source-register", ""}}},
+		{"empty citation", addAssertionOptions{Sources: []string{"source-register"}, Citations: []string{""}}},
+		{"empty media", addAssertionOptions{Sources: []string{"source-register"}, Media: []string{""}}},
+		{"fact payload", addAssertionOptions{Property: "occupation", Value: "smith", Sources: []string{"source-register"}, Citations: []string{""}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validateAssertionPayload(&tc.opts); !errors.Is(err, ErrAddAssertionEmptyEvidence) {
+				t.Errorf("expected ErrAddAssertionEmptyEvidence, got %v", err)
+			}
+		})
+	}
+}
+
+func TestAddAssertionCmd_RecordsEmptyPayloadFlags(t *testing.T) {
+	for _, name := range []string{"property", "value", "participant"} {
+		t.Run(name, func(t *testing.T) {
+			flag := addAssertionCmd.Flags().Lookup(name)
+			t.Cleanup(func() {
+				flag.Changed = false
+				addAssertionOpts.PayloadFlagSet = false
+			})
+			if err := addAssertionCmd.PreRunE(addAssertionCmd, nil); err != nil {
+				t.Fatalf("PreRunE: %v", err)
+			}
+			if addAssertionOpts.PayloadFlagSet {
+				t.Fatal("PayloadFlagSet is true before any payload flag was given")
+			}
+			if err := addAssertionCmd.Flags().Set(name, ""); err != nil {
+				t.Fatalf("set --%s: %v", name, err)
+			}
+			if err := addAssertionCmd.PreRunE(addAssertionCmd, nil); err != nil {
+				t.Fatalf("PreRunE: %v", err)
+			}
+			if !addAssertionOpts.PayloadFlagSet {
+				t.Errorf("an empty --%s was not recorded", name)
+			}
+		})
 	}
 }
 
@@ -747,8 +848,8 @@ func TestAdd_AssertionRequiresExactlyOneSubject(t *testing.T) {
 	}
 	if err := addEvent(io, &addEventOptions{
 		ArchivePath: dir, OverrideID: "event-birth-p",
-		Type:      "birth",
-		Principal: "person-p",
+		Type:       "birth",
+		Principals: []string{"person-p"},
 	}); err != nil {
 		t.Fatalf("setup event: %v", err)
 	}
@@ -865,7 +966,7 @@ func TestAdd_GeneratedIDsAreHex(t *testing.T) {
 		return addPlace(io, &addPlaceOptions{addCommonOptions: common, Name: "Leeds"})
 	})
 	newID("event", func(io *IOStreams) error {
-		return addEvent(io, &addEventOptions{addCommonOptions: common, Type: "birth", Principal: person})
+		return addEvent(io, &addEventOptions{addCommonOptions: common, Type: "birth", Principals: []string{person}})
 	})
 	newID("relationship", func(io *IOStreams) error {
 		return addRelationship(io, &addRelationshipOptions{addCommonOptions: common, Type: "marriage", Spouses: []string{person, other}})
@@ -1421,7 +1522,7 @@ func TestAdd_BadReferences(t *testing.T) {
 			return addEvent(io, &addEventOptions{addCommonOptions: addCommonOptions{ArchivePath: dir}, Type: "birth", Place: "place-nope"})
 		}},
 		{name: "event bad principal", run: func() error {
-			return addEvent(io, &addEventOptions{addCommonOptions: addCommonOptions{ArchivePath: dir}, Type: "birth", Principal: "person-nope"})
+			return addEvent(io, &addEventOptions{ArchivePath: dir, Type: "birth", Principals: []string{"person-nope"}})
 		}},
 		{name: "event bad participant ref", run: func() error {
 			return addEvent(io, &addEventOptions{addCommonOptions: addCommonOptions{ArchivePath: dir}, Type: "birth", Participants: []string{"person-nope:principal"}})
@@ -1658,7 +1759,7 @@ func TestAdd_CobraWrappersDelegateCleanly(t *testing.T) {
 	addEventOpts = addEventOptions{
 		addCommonOptions: addCommonOptions{ArchivePath: dir, SkipValidate: true},
 		Type:             "birth",
-		Principal:        "person-wrapper",
+		Principals:       []string{"person-wrapper"},
 	}
 	if err := runAddEvent(nil, nil); err != nil {
 		t.Fatalf("runAddEvent: %v", err)
@@ -1817,5 +1918,89 @@ func TestAdd_RelationshipRefusesRecordedLinks(t *testing.T) {
 	}
 	if !strings.Contains(errOut.String(), "person-hans to person-ann in rel-family") {
 		t.Errorf("expected a recorded-link warning on stderr, got %q", errOut.String())
+	}
+}
+
+func TestFinalizeAdd_RefusesOccupiedDestination(t *testing.T) {
+	for _, force := range []bool{false, true} {
+		t.Run(strconv.FormatBool(force), func(t *testing.T) {
+			dir := initArchiveDir(t)
+			streams, out, _ := TestIOStreams()
+			streams.Out = io.Discard
+			loaded, err := loadAddContext(streams, dir)
+			require.NoError(t, err)
+			partial := &glxlib.GLXFile{Places: map[string]*glxlib.Place{"place-new": {Name: "New"}}}
+			// An occupied destination is supplied directly to the writer; no
+			// concurrent process or timing-dependent reproduction is needed.
+			path := filepath.Join(dir, "places", "place-new.glx")
+			require.NoError(t, os.MkdirAll(filepath.Dir(path), dirPermissions))
+			require.NoError(t, os.WriteFile(path, []byte("original"), filePermissions))
+			err = finalizeAdd(streams, &addCommonOptions{ArchivePath: dir, OverrideID: "place-new", Force: force}, loaded, glxlib.EntityTypePlaces, "place-new", partial)
+			require.ErrorIs(t, err, ErrAddEntityExists)
+			data, err := os.ReadFile(path)
+			require.NoError(t, err)
+			assert.Equal(t, "original", string(data))
+			assert.Empty(t, out.String(), "a failed add must not echo an ID")
+		})
+	}
+}
+
+func TestFinalizeAdd_ForceRefusesChangedFile(t *testing.T) {
+	dir := initArchiveDir(t)
+	streams, _, _ := TestIOStreams()
+	require.NoError(t, addPlace(streams, &addPlaceOptions{ArchivePath: dir, OverrideID: "place-x", Name: "Original"}))
+	loaded, err := loadAddContext(streams, dir)
+	require.NoError(t, err)
+	path := filepath.Join(dir, "places", "place-x.glx")
+	changed := []byte("places:\n  place-x:\n    name: Changed\n")
+	require.NoError(t, os.WriteFile(path, changed, filePermissions))
+	partial := &glxlib.GLXFile{Places: map[string]*glxlib.Place{"place-x": {Name: "Replacement"}}}
+	err = finalizeAdd(streams, &addCommonOptions{ArchivePath: dir, OverrideID: "place-x", Force: true}, loaded, glxlib.EntityTypePlaces, "place-x", partial)
+	require.ErrorIs(t, err, ErrRenameFileChanged)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, changed, data)
+}
+
+func TestAdd_PlaceForcePreservesDatedValues(t *testing.T) {
+	dir := initArchiveDir(t)
+	streams, _, _ := TestIOStreams()
+	original := temporalParentArchive()
+	original.Places["place-wayne-in"].Properties = map[string]any{
+		"population": []any{map[string]any{"value": 100, "date": "1814"}},
+	}
+	require.NoError(t, writeMultiFileArchive(dir, original, false))
+	before := readBackArchive(t, dir).Places["place-wayne-in"]
+	err := addPlace(streams, &addPlaceOptions{
+		ArchivePath: dir, OverrideID: "place-wayne-in", Force: true, Notes: []string{"Updated description"},
+		Name: "Updated County",
+	})
+	require.NoError(t, err)
+	after := readBackArchive(t, dir).Places["place-wayne-in"]
+	assert.Equal(t, "Updated County", after.Name)
+	assert.Equal(t, before.ParentHistory, after.ParentHistory)
+	assert.Equal(t, before.Properties, after.Properties)
+	assert.Equal(t, before.Type, after.Type)
+	assert.Equal(t, before.EffectiveParentID(), after.EffectiveParentID())
+	assert.Equal(t, glxlib.NoteList{"Updated description"}, after.Notes)
+}
+
+func TestAdd_PlaceForceRefusesTemporalParentReplacement(t *testing.T) {
+	for _, dryRun := range []bool{false, true} {
+		t.Run(strconv.FormatBool(dryRun), func(t *testing.T) {
+			dir := initArchiveDir(t)
+			streams, _, _ := TestIOStreams()
+			require.NoError(t, writeMultiFileArchive(dir, temporalParentArchive(), false))
+			before, err := collectGLXFilesFromDir(dir)
+			require.NoError(t, err)
+			err = addPlace(streams, &addPlaceOptions{
+				ArchivePath: dir, OverrideID: "place-wayne-in", Force: true, DryRun: dryRun, SkipValidate: true,
+				Name: "Updated County", Parent: "place-indiana",
+			})
+			require.ErrorIs(t, err, ErrAddTemporalParentReplace)
+			after, err := collectGLXFilesFromDir(dir)
+			require.NoError(t, err)
+			assert.Equal(t, before, after)
+		})
 	}
 }

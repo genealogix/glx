@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **New entity files never replace an occupied destination** — `glx add`, census additions and link publication fail safely on a file collision. New files are staged completely before publication, with an exclusive create on filesystems without hard-link support, and a command that cannot write all its files removes the ones it wrote. Explicit forced adds update the selected entity in its original archive file and keep the comments and unrecognized fields of the other entities there.
+time: 2026-12-28T20:00:20Z
+custom:
+  Issue: "#1521"

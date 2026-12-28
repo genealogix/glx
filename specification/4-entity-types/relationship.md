@@ -10,7 +10,7 @@ layout: doc
 
 ## Overview
 
-A Relationship entity defines a connection between two or more persons. Relationships can be biological (parent-child), legal (marriage, adoption), social (godparent), or custom types defined by the archive.
+A Relationship entity defines a connection between persons, normally two or more. Relationships can be biological (parent-child), legal (marriage, adoption), social (godparent), or custom types defined by the archive.
 
 ## File Format
 
@@ -40,7 +40,7 @@ relationships:
 |-------|------|-------------|
 | Entity ID (map key) | string | Unique identifier (alphanumeric/hyphens, 1-64 chars) |
 | `type` | string | Relationship type from `vocabularies/relationship-types.glx` |
-| `participants` | array | Array of participant objects defining who is in the relationship (at least 2 required) |
+| `participants` | array | Array of participant objects defining who is in the relationship (at least 2 required, or 1 for a couple type, see [Unknown Participants](#unknown-participants)) |
 
 ### Optional Fields
 
@@ -508,6 +508,20 @@ relationships:
 
 Per-participant properties use the same vocabulary as relationship properties (`relationship-properties.glx`) and are validated against it. This is the same pattern used for [event participant properties](event.md#census-event-with-per-participant-properties).
 
+### Unknown Participants
+
+A couple relationship (`marriage`, `civil_union`, `common_law_marriage` or `partner`) may list a single participant when a source shows that it existed but the other person is not known: a marriage recorded with only one spouse, for example, or a GEDCOM `FAM` record with only `HUSB` or `WIFE`. Leave the unknown person out rather than inventing a Person entity for them.
+
+```yaml
+relationships:
+  rel-marriage-bob-lane:
+    type: marriage
+    participants:
+      - person: person-bob-lane
+        role: spouse
+    notes: Married by 1850; wife not named
+```
+
 ## Participant Roles
 
 Participant roles (spouse, parent, child, etc.) are defined in the archive's `vocabularies/participant-roles.glx` file.
@@ -522,14 +536,14 @@ Participant roles (spouse, parent, child, etc.) are defined in the archive's `vo
 ## Validation Rules
 
 - Relationship type must be from the [relationship types vocabulary](vocabularies.md#relationship-types-vocabulary)
-- `participants` array must contain at least 2 participants
+- `participants` array must contain at least 2 participants, or at least 1 for a couple type (see [Unknown Participants](#unknown-participants))
 - All person references must point to existing Person entities
 - Participant roles must be from the [participant roles vocabulary](vocabularies.md#participant-roles-vocabulary); an unknown role is an error, like any other structural type field (see [Vocabulary Validation](vocabularies.md#validation-errors-hard-failures))
 - A participant role whose `applies_to` excludes `relationship` generates a warning (see [Participant Roles - applies_to](vocabularies.md#applies_to-semantics))
 - If `start_event` or `end_event` is specified, it must reference an existing Event entity
 - If both `start_event` and `end_event` are specified and both reference events with known dates, the start event's date should precede the end event's date. Reversed ordering generates a warning (not an error) because fuzzy dates and data-entry errors are common; relationships where either date is missing or unparseable are not checked
 - A boundary should be recorded once: specifying both `start_event` and the `started_on` property (or both `end_event` and `ended_on`) generates a warning, with a more specific warning when the two dates disagree on the year. It is a warning rather than an error so that archives mid-migration still validate; boundaries whose event reference is unresolvable or whose dates have no parseable year are not checked
-- Two relationships of the same type whose participants are the same people in the same roles (in any order; types and roles are compared ignoring case) generate a warning on the later one by ID, naming the earlier. Relationships whose `start_event` values are both set and differ, or whose `end_event` values are both set and differ, are not duplicates, so a couple who remarried can be recorded twice; a relationship whose assertions all have status `disproven` is not counted. A relationship that matches several relationships which are not duplicates of each other (an undated marriage beside two dated ones) is warned as matching all of them, and is not itself named as the one the others repeat
+- Two relationships of the same type whose participants are the same people in the same roles (in any order; types and roles are compared ignoring case) generate a warning on the later one by ID, naming the earlier. Relationships whose `start_event` values are both set and differ, or whose `end_event` values are both set and differ, are not duplicates, so a couple who remarried can be recorded twice; a relationship whose assertions all have status `disproven` is not counted. Relationships that list a single participant are duplicates only when they also share a `start_event` or `end_event`, since the unnamed partners may otherwise be different people. A relationship that matches several relationships which are not duplicates of each other (an undated marriage beside two dated ones) is warned as matching all of them, and is not itself named as the one the others repeat
 - A parent-to-child link recorded by two parent-child relationships generates a warning, also when one of them has other participants (a two-parent relationship beside a one-parent relationship for the same child). Between the generic `parent_child` and a more specific type the generic relationship is warned on; between two relationships of the same type, the later by ID. Two specific types (such as `biological_parent_child` and `adoptive_parent_child`) for the same link are different facts and are not warned on. As for whole relationships, two relationships whose `start_event` values, or whose `end_event` values, are both set and differ do not repeat each other's links
 
 ## File Organization

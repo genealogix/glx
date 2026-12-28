@@ -669,7 +669,7 @@ func TestMergeArchives_SingleFileDestWarnsAboutSourceBinaries(t *testing.T) {
 	require.NoError(t, pipeErr)
 	os.Stderr = w
 
-	mergeErr := mergeArchives(srcDir, destFile, false, 0.6)
+	mergeErr := mergeArchives(srcDir, destFile, mergeOptions{Threshold: 0.6})
 
 	_ = w.Close()
 	os.Stderr = oldStderr
@@ -769,7 +769,7 @@ func TestMergeArchives_UsesActualSourceAndDestinationMediaURIs(t *testing.T) {
 	require.NoError(t, writeMultiFileArchive(source, src, false))
 	require.NoError(t, writeMultiFileArchive(dest, &glxlib.GLXFile{}, false))
 
-	require.NoError(t, mergeArchives(source, dest, false, 0.6))
+	require.NoError(t, mergeArchives(source, dest, mergeOptions{Threshold: 0.6}))
 	merged, _, err := LoadArchiveWithOptions(dest, false)
 	require.NoError(t, err)
 	require.Equal(t, "Media/Files/photo.jpg", merged.Media["source-photo"].URI)

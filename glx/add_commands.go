@@ -137,8 +137,12 @@ var addPlaceCmd = &cobra.Command{
 	Short: "Create a place entity",
 	Long: `Create a Place entity in the archive.
 
---name is required (or --id). --parent must reference an existing place.
---type is validated against the place_types vocabulary.`,
+--name is required (or --id). --parent accepts a single existing place ID.
+--type is validated against the place_types vocabulary.
+
+With --id and --force, omitted fields retain their existing values, including
+properties and dated parent histories. --parent cannot replace a dated parent
+history; edit the place YAML to change those dates and parent references.`,
 	Example: `  # Top-level place (country)
   glx add place --name "Germany" --type country --archive ./archive
 
@@ -174,7 +178,7 @@ var addEventCmd = &cobra.Command{
 	Long: `Create an Event entity in the archive.
 
 --type is required and is validated against the event_types vocabulary.
---principal is a shorthand for adding the named person with role "principal".
+--principal is a shorthand for adding the named person with role "principal"; it is repeatable.
 --participant is repeatable in the form person-id:role.
 At least one of --principal or --participant is required.
 --date must be a valid GLX date string (e.g. 1725-02-25, ABT 1850, JULIAN 1643-02-20).
@@ -363,7 +367,9 @@ var addAssertionCmd = &cobra.Command{
 Exactly one of --subject-person, --subject-event, --subject-relationship,
 --subject-place is required. The payload is either --property + --value (for
 fact assertions) or --participant person-id:role (for participant assertions);
-the two payload forms are mutually exclusive.
+the two payload forms are mutually exclusive. With neither, the assertion is
+existential: it says the evidence shows that the subject exists, which is how
+to source a relationship. It needs at least one --source, --citation or --media.
 
 --confidence is validated against the confidence_levels vocabulary. --source,
 --citation, and --media are each repeatable and must reference existing
@@ -379,6 +385,11 @@ entities.`,
   glx add assertion --subject-event event-christening-johann \
     --participant person-anna:godparent \
     --citation citation-fs-jungk \
+    --archive ./archive
+
+  # Existential assertion (the evidence shows this relationship exists)
+  glx add assertion --subject-relationship rel-johann-anna \
+    --citation citation-fs-jungk --status proven \
     --archive ./archive`,
 	Args: cobra.NoArgs,
 	RunE: runAddAssertion,
@@ -550,7 +561,7 @@ func init() {
 	addEventCmd.Flags().StringVar(&addEventOpts.Date, "date", "", "Event date (GLX date string)")
 	addEventCmd.Flags().StringVar(&addEventOpts.Place, "place", "", "Place ID for the event")
 	addEventCmd.Flags().StringVar(&addEventOpts.Title, "title", "", "Optional human-readable title")
-	addEventCmd.Flags().StringVar(&addEventOpts.Principal, "principal", "", "Person ID of the principal subject (shorthand for --participant PERSON-ID:principal)")
+	addEventCmd.Flags().StringArrayVar(&addEventOpts.Principals, "principal", nil, "Person ID of a principal subject (shorthand for --participant PERSON-ID:principal; repeatable)")
 	addEventCmd.Flags().StringArrayVar(&addEventOpts.Participants, "participant", nil, "Additional participant in the form person-id:role (repeatable)")
 	addEventCmd.Flags().StringArrayVar(&addEventOpts.Properties, "property", nil, "Event property in the form key=value; key from event_properties (repeatable)")
 
@@ -617,6 +628,12 @@ func init() {
 	addAssertionCmd.Flags().StringArrayVar(&addAssertionOpts.Sources, "source", nil, "Source ID supporting the assertion (repeatable)")
 	addAssertionCmd.Flags().StringArrayVar(&addAssertionOpts.Citations, "citation", nil, "Citation ID supporting the assertion (repeatable)")
 	addAssertionCmd.Flags().StringArrayVar(&addAssertionOpts.Media, "media", nil, "Media ID supporting the assertion (repeatable)")
+	addAssertionCmd.PreRunE = func(cmd *cobra.Command, _ []string) error {
+		flags := cmd.Flags()
+		addAssertionOpts.PayloadFlagSet = flags.Changed("property") || flags.Changed("value") || flags.Changed("participant")
+
+		return nil
+	}
 
 	// research-log
 	addCommonFlags(addResearchLogCmd, &addResearchLogOpts.addCommonOptions)

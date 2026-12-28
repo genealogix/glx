@@ -17,10 +17,15 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+
+	"go.yaml.in/yaml/v3"
 
 	glxlib "github.com/genealogix/glx/go-glx"
 	"github.com/genealogix/glx/go-glx/glxdate"
@@ -46,6 +51,7 @@ type addCommonOptions struct {
 // subcommand; passed to the entity-specific build step.
 type addContext struct {
 	archive *glxlib.GLXFile
+	files   map[string][]byte
 	ids     *glxlib.EntityIDAllocator
 }
 
@@ -55,7 +61,7 @@ func loadAddContext(io *IOStreams, archivePath string) (*addContext, error) {
 	if err := refuseSingleFileArchive("add", archivePath); err != nil {
 		return nil, err
 	}
-	archive, duplicates, err := LoadArchiveWithOptions(archivePath, false)
+	archive, duplicates, files, err := loadArchiveForWrite(archivePath)
 	if err != nil {
 		return nil, fmt.Errorf("loading archive: %w", err)
 	}
@@ -63,7 +69,7 @@ func loadAddContext(io *IOStreams, archivePath string) (*addContext, error) {
 		io.Errorf("Warning: %s\n", d)
 	}
 
-	return &addContext{archive: archive, ids: glxlib.NewEntityIDAllocator(nil, archive)}, nil
+	return &addContext{archive: archive, files: files, ids: glxlib.NewEntityIDAllocator(nil, archive)}, nil
 }
 
 // validEntityIDPattern matches the GLX entity-ID grammar: must start with an
@@ -479,13 +485,90 @@ func finalizeAdd(io *IOStreams, opts *addCommonOptions, ctx *addContext, entityT
 		return nil
 	}
 
-	if _, err := writePartialArchive(opts.ArchivePath, partial); err != nil {
+	if opts.Force && opts.OverrideID != "" && entityIDExists(ctx.archive, entityType, entityID) {
+		added := installPartial(ctx.archive, partial)
+		err := replaceEntityInPlace(io, opts.ArchivePath, ctx, entityType, entityID)
+		uninstallPartial(ctx.archive, added)
+		if err != nil {
+			return err
+		}
+	} else if _, err := writePartialArchive(opts.ArchivePath, partial); err != nil {
+		if errors.Is(err, os.ErrExist) || errors.Is(err, ErrRenameTargetFileExists) {
+			return fmt.Errorf("%w: %s (destination occupied; reload the archive and retry): %w", ErrAddEntityExists, entityID, err)
+		}
+
 		return err
 	}
 
 	fmt.Fprintln(io.MachineOut, entityID)
 
 	return nil
+}
+
+// replaceEntityInPlace writes the entity as ctx.archive now holds it to the
+// file that defines it, refusing a stale snapshot or an unsupported filesystem
+// entry as writeArchiveInPlace does. The rest of the file keeps its comments
+// and any field GLX does not recognize; a file whose shape rules that out is
+// re-serialized with a warning.
+func replaceEntityInPlace(io *IOStreams, archivePath string, ctx *addContext, entityType glxlib.EntityType, entityID string) error {
+	if err := checkInPlaceJournal(archivePath); err != nil {
+		return err
+	}
+	ops, err := planInPlaceWrites(ctx.files, ctx.archive, rewriteChanged)
+	if err != nil || len(ops) == 0 {
+		return err
+	}
+
+	serializer := createSerializer(false, "  ")
+	var reserialized []string
+	for i := range ops {
+		op := &ops[i]
+		if op.oldData == nil || op.newData == nil {
+			continue
+		}
+		if data, ok := replaceEntityPreservingLayout(serializer, op.oldData, op.newData, entityType, entityID); ok {
+			op.newData = data
+		} else {
+			reserialized = append(reserialized, op.relPath)
+		}
+	}
+
+	ordered := orderFileOps(ops)
+	if err := preflightFileOps(archivePath, ordered); err != nil {
+		return err
+	}
+	if err := executeInPlaceOps(archivePath, ordered); err != nil {
+		return err
+	}
+	for _, relPath := range reserialized {
+		io.Errorf("Warning: %s was rewritten; its comments and unrecognized fields were not kept\n", filepath.ToSlash(relPath))
+	}
+
+	return nil
+}
+
+// replaceEntityPreservingLayout returns oldData with only the entity's YAML
+// node replaced by the one in newData, the re-serialized file. It reports
+// ok=false when the result would not load the same as newData.
+func replaceEntityPreservingLayout(serializer *glxlib.DefaultSerializer, oldData, newData []byte, entityType glxlib.EntityType, entityID string) ([]byte, bool) {
+	var oldDoc, newDoc yaml.Node
+	if yaml.Unmarshal(oldData, &oldDoc) != nil || yaml.Unmarshal(newData, &newDoc) != nil ||
+		len(oldDoc.Content) != 1 || len(newDoc.Content) != 1 {
+		return nil, false
+	}
+	oldNode := mappingValue(mappingValue(oldDoc.Content[0], entityType.String()), entityID)
+	newNode := mappingValue(mappingValue(newDoc.Content[0], entityType.String()), entityID)
+	if oldNode == nil || newNode == nil {
+		return nil, false
+	}
+	*oldNode = *newNode
+
+	want, err := serializer.DeserializeSingleFileBytes(newData)
+	if err != nil {
+		return nil, false
+	}
+
+	return encodePreservingLayout(serializer, &oldDoc, oldData, want)
 }
 
 // =============================================================================
@@ -637,12 +720,30 @@ func addPlace(io *IOStreams, opts *addPlaceOptions) error {
 		return err
 	}
 
-	place := &glxlib.Place{
-		Name:      strings.TrimSpace(opts.Name),
-		ParentID:  opts.Parent,
-		Type:      opts.Type,
-		Latitude:  opts.Latitude,
-		Longitude: opts.Longitude,
+	place := &glxlib.Place{}
+	if previous := ctx.archive.Places[opts.OverrideID]; previous != nil && opts.Force {
+		// The flags cannot express a parent history or arbitrary place
+		// properties. Retain the loaded values rather than rebuilding a
+		// reduced place and silently discarding known dated information.
+		*place = *previous
+		if opts.Parent != "" && previous.HasTemporalParent() {
+			return fmt.Errorf("%w: %s; edit the place YAML to preserve its dated parents", ErrAddTemporalParentReplace, opts.OverrideID)
+		}
+	}
+	if name := strings.TrimSpace(opts.Name); name != "" {
+		place.Name = name
+	}
+	if opts.Parent != "" {
+		place.ParentID = opts.Parent
+	}
+	if opts.Type != "" {
+		place.Type = opts.Type
+	}
+	if opts.Latitude != nil {
+		place.Latitude = opts.Latitude
+	}
+	if opts.Longitude != nil {
+		place.Longitude = opts.Longitude
 	}
 	if len(opts.Notes) > 0 {
 		place.Notes = glxlib.NoteList(opts.Notes)
@@ -668,14 +769,14 @@ type addEventOptions struct {
 	Date         string
 	Place        string
 	Title        string
-	Principal    string
+	Principals   []string
 	Participants []string
 	Properties   []string
 }
 
 // addEvent mints an Event entity from the supplied flags. Participants are
-// assembled from --principal (which adds the named person with role
-// "principal") and repeated --participant flags.
+// assembled from repeated --principal flags (each adds the named person with
+// role "principal") and repeated --participant flags.
 func addEvent(io *IOStreams, opts *addEventOptions) error {
 	ctx, err := loadAddContext(io, opts.ArchivePath)
 	if err != nil {
@@ -689,9 +790,6 @@ func addEvent(io *IOStreams, opts *addEventOptions) error {
 		return err
 	}
 	if err := validateRefExists(ctx.archive, glxlib.EntityTypePlaces, opts.Place); err != nil {
-		return err
-	}
-	if err := validateRefExists(ctx.archive, glxlib.EntityTypePersons, opts.Principal); err != nil {
 		return err
 	}
 	if err := validateDateFlag("--date", opts.Date); err != nil {
@@ -734,11 +832,11 @@ func addEvent(io *IOStreams, opts *addEventOptions) error {
 	return finalizeAdd(io, &opts.addCommonOptions, ctx, glxlib.EntityTypeEvents, id, partial)
 }
 
-// buildEventParticipants resolves the --principal and repeated --participant
+// buildEventParticipants resolves the repeated --principal and --participant
 // flags into a Participant slice. Each participant person and role is
 // validated against the archive's vocab maps and persons map.
 func buildEventParticipants(archive *glxlib.GLXFile, opts *addEventOptions) ([]glxlib.Participant, error) {
-	parts := make([]glxlib.Participant, 0, 1+len(opts.Participants))
+	parts := make([]glxlib.Participant, 0, len(opts.Principals)+len(opts.Participants))
 	seen := make(map[string]struct{})
 	add := func(person, role string) error {
 		if err := validateRefExists(archive, glxlib.EntityTypePersons, person); err != nil {
@@ -756,8 +854,12 @@ func buildEventParticipants(archive *glxlib.GLXFile, opts *addEventOptions) ([]g
 
 		return nil
 	}
-	if opts.Principal != "" {
-		if err := add(opts.Principal, glxlib.ParticipantRolePrincipal); err != nil {
+	for _, person := range opts.Principals {
+		// An unset shell variable must not silently drop a participant (#1634).
+		if strings.TrimSpace(person) == "" {
+			return nil, ErrAddEventPrincipalEmpty
+		}
+		if err := add(person, glxlib.ParticipantRolePrincipal); err != nil {
 			return nil, err
 		}
 	}
@@ -1282,12 +1384,15 @@ type addAssertionOptions struct {
 	SubjectRelationship string
 	SubjectPlace        string
 
-	Property      string
-	Value         string
-	Participant   string // person-id:role; mutually exclusive with property/value
-	AssertionDate string
-	Confidence    string
-	Status        string
+	Property    string
+	Value       string
+	Participant string // person-id:role; mutually exclusive with property/value
+	// PayloadFlagSet records that a payload flag was given, even with an empty
+	// value, so an unset shell variable is not read as an existential assertion.
+	PayloadFlagSet bool
+	AssertionDate  string
+	Confidence     string
+	Status         string
 
 	Sources   []string
 	Citations []string
@@ -1338,21 +1443,30 @@ func addAssertion(io *IOStreams, opts *addAssertionOptions) error {
 
 // validateAssertionPayload enforces the "either --property+--value OR
 // --participant" payload contract. --property without --value (or vice
-// versa) is rejected — half a fact assertion is not a valid shape.
+// versa) is rejected — half a fact assertion is not a valid shape. With none
+// of them the assertion is existential: it attests that the subject exists, and
+// must cite something, since the evidence is all it says (#1376). A payload flag
+// given an empty value is refused, and an empty evidence ID cites nothing.
 func validateAssertionPayload(opts *addAssertionOptions) error {
 	hasProperty := opts.Property != ""
 	hasValue := opts.Value != ""
 	hasParticipant := opts.Participant != ""
 	hasFact := hasProperty && hasValue
 	hasPartialFact := (hasProperty || hasValue) && !hasFact
+	isGiven := func(id string) bool { return id != "" }
+	hasEvidence := slices.ContainsFunc(opts.Sources, isGiven) ||
+		slices.ContainsFunc(opts.Citations, isGiven) ||
+		slices.ContainsFunc(opts.Media, isGiven)
 
 	switch {
 	case hasPartialFact:
 		return ErrAddAssertionPayloadRequired
-	case !hasFact && !hasParticipant:
+	case !hasFact && !hasParticipant && (opts.PayloadFlagSet || !hasEvidence):
 		return ErrAddAssertionPayloadRequired
 	case hasFact && hasParticipant:
 		return ErrAddAssertionPayloadConflict
+	case slices.Contains(opts.Sources, "") || slices.Contains(opts.Citations, "") || slices.Contains(opts.Media, ""):
+		return ErrAddAssertionEmptyEvidence
 	}
 
 	return nil
