@@ -143,6 +143,40 @@ func TestImportGEDCOM_HexIDs(t *testing.T) {
 	}
 }
 
+// Export and FindPersonEvent go by ID order, which must be the file's order.
+func TestFileIDGenerator_IDsSortInOrderPerType(t *testing.T) {
+	for file := range 50 {
+		plain, mixed := newFileIDGenerator([32]byte{byte(file)}), newFileIDGenerator([32]byte{byte(file)})
+		last := ""
+		for range 1000 {
+			id, err := plain.GenerateID(EntityTypeEvents, nil, 0)
+			require.NoError(t, err)
+			require.Greater(t, id, last)
+			last = id
+
+			_, err = mixed.GenerateID(EntityTypeSources, nil, 0)
+			require.NoError(t, err)
+			same, err := mixed.GenerateID(EntityTypeEvents, nil, 0)
+			require.NoError(t, err)
+			require.Equal(t, id, same, "other types must not shift the IDs of this one")
+		}
+	}
+}
+
+func TestImportGEDCOM_FirstBirthStaysPreferred(t *testing.T) {
+	for i := range 20 {
+		text := "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 NOTE v" + strconv.Itoa(i) +
+			"\n0 @I1@ INDI\n1 NAME Ann /Lee/\n1 BIRT\n2 DATE 1850\n1 BIRT\n2 DATE 1855\n0 TRLR\n"
+		archive, _, err := ImportGEDCOM(strings.NewReader(text), nil)
+		require.NoError(t, err)
+		for id := range archive.Persons {
+			_, birth := FindPersonEvent(archive, id, EventTypeBirth)
+			require.NotNil(t, birth)
+			assert.Equal(t, DateString("1850"), birth.Date)
+		}
+	}
+}
+
 func TestImportGEDCOMWithOptions_IDs(t *testing.T) {
 	t.Run("the generator is given the person's name", func(t *testing.T) {
 		archive, _, err := ImportGEDCOMWithOptions(strings.NewReader(twoJohnsGEDCOM), nil, ImportOptions{IDs: nameIDs{}})

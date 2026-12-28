@@ -217,8 +217,9 @@ func TestImport_RemarriageEncodingsAgreeOnPeople(t *testing.T) {
 }
 
 // Importing the same file again into the same folder refreshes it. A changed
-// file gets new IDs, so its people would sit beside the old ones: say so.
-func TestImport_IntoAnArchiveWithOtherPeopleWarns(t *testing.T) {
+// file gets new IDs, so its people would sit beside the old ones: refuse,
+// unless --add-to-existing is given.
+func TestImport_IntoAnArchiveWithOtherPeopleIsRefused(t *testing.T) {
 	parent := t.TempDir()
 	write := func(year string) {
 		t.Helper()
@@ -237,14 +238,18 @@ func TestImport_IntoAnArchiveWithOtherPeopleWarns(t *testing.T) {
 	for range 2 {
 		res := runGLX(t, parent, "import", "in.ged", "-o", "archive")
 		require.Equal(t, 0, res.exitCode, res.stderr)
-		assert.NotContains(t, res.stdout+res.stderr, "Warning")
 		assert.Equal(t, 1, people())
 	}
 
 	write("1851")
+	before := snapshotTree(t, filepath.Join(parent, "archive"))
 	res := runGLX(t, parent, "import", "in.ged", "-o", "archive")
+	require.NotEqual(t, 0, res.exitCode)
+	assert.Contains(t, res.stderr, "--add-to-existing")
+	assert.Equal(t, before, snapshotTree(t, filepath.Join(parent, "archive")), "a refused import writes nothing")
+
+	res = runGLX(t, parent, "import", "in.ged", "-o", "archive", "--add-to-existing")
 	require.Equal(t, 0, res.exitCode, res.stderr)
-	assert.Contains(t, res.stdout+res.stderr, "Warning: archive already has 1 person that did not come from this file")
 	assert.Equal(t, 2, people())
 }
 

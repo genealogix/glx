@@ -190,7 +190,8 @@ type ImportOptions struct {
 
 	// IDs proposes the IDs of the imported entities. Nil gives 8-character
 	// hex IDs derived from the contents of the file, so importing the same
-	// file again gives the same IDs.
+	// file again with the same Platform gives the same IDs. They sort in the
+	// order of the file.
 	IDs IDGenerator
 }
 
@@ -513,7 +514,7 @@ func ImportGEDCOMWithOptions(reader io.Reader, logWriter io.Writer, opts ImportO
 
 	idGenerator := opts.IDs
 	if idGenerator == nil {
-		idGenerator = fileIDGenerator([sha256.Size]byte(fileHash.Sum(nil)))
+		idGenerator = newFileIDGenerator([sha256.Size]byte(fileHash.Sum(nil)))
 	}
 
 	// Create conversion context

@@ -322,6 +322,9 @@ var (
 	// properties.source_path (#1144). Package-level, like the other flags,
 	// because importGEDCOM is called directly by many tests.
 	importMediaSourcePaths bool
+	// importAddToExisting lets an import add its people to an archive that
+	// already has others; see refuseOtherPersons.
+	importAddToExisting bool
 )
 
 var importCmd = &cobra.Command{
@@ -344,9 +347,10 @@ The imported archive will include:
 - Evidence-based assertions
 
 Each record gets an ID such as person-a3f8d2c1, whose 8 hex characters are
-derived from the contents of the file. Importing the same file again gives the
-same IDs. A changed file gets all new IDs, so import a newer export of a tree
-into a new folder.
+derived from the contents of the file. Importing the same file again with the
+same --platform gives the same IDs. A changed file gets all new IDs, so import
+a newer export of a tree into a new folder. An import into a folder that already
+has other people stops before writing unless --add-to-existing is given.
 
 Output formats:
 - multi: Multi-file directory structure (default, one file per entity)
@@ -399,6 +403,7 @@ func init() {
 	importCmd.Flags().IntVar(&importShowFirstErrors, "show-first-errors", defaultShowFirstErrors, "Number of validation errors to show (0 for all)")
 	importCmd.Flags().StringVar(&importPlatform, "platform", "", "Force a platform adapter instead of detecting it from HEAD.SOUR (see --list-platforms)")
 	importCmd.Flags().BoolVar(&importListPlatforms, "list-platforms", false, "List the platform adapters and exit")
+	importCmd.Flags().BoolVar(&importAddToExisting, "add-to-existing", false, "Add the imported people beside other people already in the output folder")
 	importCmd.Flags().BoolVar(&importMediaSourcePaths, "media-source-paths", false,
 		"Record each media file's path as written in the GEDCOM (properties.source_path); off by default because folder names can be private")
 }

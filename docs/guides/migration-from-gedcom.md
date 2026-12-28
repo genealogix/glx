@@ -62,9 +62,10 @@ glx import family.ged -o family.glx --format single
 
 Every imported record gets an ID made of its type and 8 hex characters, such as `person-a3f8d2c1`. The characters are derived from the contents of the GEDCOM file and the order of its records, so:
 
-- Importing the same file again gives the same IDs.
+- Importing the same file again, with the same `--platform`, gives the same IDs.
 - Two different files give different IDs, so their archives can be merged without `person-…` in one standing for somebody else in the other.
-- A file that changed in any way, such as a newer export of the same tree, gets all new IDs. Import it into a new folder. Importing it into the folder of the older export keeps the older people and adds the new ones beside them, and `glx import` warns when that happens.
+- A file that changed in any way, such as a newer export of the same tree, gets all new IDs. Import it into a new folder.
+- An import into a folder that already has other people stops before writing anything. That includes an archive made by an older version of glx, whose records are numbered (`person-1`). Pass `--add-to-existing` to keep those people and add the imported ones beside them.
 
 IDs in an archive you already have do not change.
 
@@ -78,6 +79,7 @@ IDs in an archive you already have do not change.
 | `--verbose` | `-v` | `false` | Show detailed import progress |
 | `--media-source-paths` | | `false` | Preserve the media paths as written; folder names may be private |
 | `--show-first-errors` | | `10` | Number of validation errors to show (0 for all) |
+| `--add-to-existing` | | `false` | Add the imported people beside other people already in the output folder |
 | `--platform` | | (detected) | Force a platform adapter instead of detecting it from `HEAD.SOUR` |
 | `--list-platforms` | | `false` | List the platform adapters and exit |
 

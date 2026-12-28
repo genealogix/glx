@@ -143,7 +143,9 @@ func publishMultiFileImportArchive(glx *glxlib.GLXFile, outputPath string, valid
 	if err != nil {
 		return formatValidationError(err, showFirstErrors)
 	}
-	warnOfOtherPersons(outputPath, files, out)
+	if err := refuseOtherPersons(outputPath, files); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(outputPath, dirPermissions); err != nil {
 		return fmt.Errorf("creating archive directory: %w", err)
 	}
@@ -430,14 +432,21 @@ func writeImportFilesToDir(rootDir string, files map[string][]byte) error {
 	return nil
 }
 
-// warnOfOtherPersons warns when the archive the import writes to already has
-// people the import does not write. Imported IDs come from the contents of
-// the GEDCOM file, so a newer export of the same tree does not replace the
-// people of the older one; it is added beside them.
-func warnOfOtherPersons(outputPath string, files map[string][]byte, out io.Writer) {
+// refuseOtherPersons fails when the archive the import writes to already has
+// people the import does not write, unless --add-to-existing is given.
+// Imported IDs come from the contents of the GEDCOM file, so neither a newer
+// export of the same tree nor an archive whose records an older glx numbered
+// is refreshed: everybody would be added a second time.
+func refuseOtherPersons(outputPath string, files map[string][]byte) error {
+	if importAddToExisting {
+		return nil
+	}
 	entries, err := os.ReadDir(filepath.Join(outputPath, "persons"))
+	if os.IsNotExist(err) {
+		return nil // a new archive
+	}
 	if err != nil {
-		return // a new archive
+		return fmt.Errorf("inspecting existing people: %w", err)
 	}
 	others := 0
 	for _, entry := range entries {
@@ -449,13 +458,10 @@ func warnOfOtherPersons(outputPath string, files map[string][]byte, out io.Write
 		}
 	}
 	if others == 0 {
-		return
+		return nil
 	}
-	noun := "people"
-	if others == 1 {
-		noun = "person"
-	}
-	_, _ = fmt.Fprintf(out, "Warning: %s already has %d %s that did not come from this file. They are kept, and the imported people "+
-		"are added beside them. To replace an older export of the same tree, import into a new folder instead.\n",
-		sanitizeForTerminal(outputPath), others, noun)
+
+	return fmt.Errorf("%w: %s has %d person file(s) this import would not replace, from another file, an older export, "+
+		"or an older version of glx; import into a new folder, or pass --add-to-existing to add the imported people beside them",
+		ErrImportOtherPersons, outputPath, others)
 }

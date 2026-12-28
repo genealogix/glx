@@ -51,6 +51,7 @@ var (
 	ErrInputNotFound              = errors.New("input path not found")
 	ErrInvalidARK                 = errors.New("not a valid FamilySearch ARK")
 	ErrEmptyARK                   = errors.New("empty ARK")
+	ErrImportOtherPersons         = errors.New("the output folder already has other people")
 	ErrLinkSourceRequired         = errors.New("exactly one of --source or --create-source is required")
 	ErrLinkSourceConflict         = errors.New("--source and --create-source are mutually exclusive")
 	ErrLinkSourceNotFound         = errors.New("--source not found in archive")
