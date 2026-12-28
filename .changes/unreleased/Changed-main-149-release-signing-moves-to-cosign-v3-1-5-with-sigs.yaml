@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  **Release signing moves to cosign v3.1.5 with `sigstore/cosign-installer` v4.1.4** — The installer bump moves its bootstrap version to cosign v3.1.5, so the `cosign-release` pin in `release.yml` moves with it and the installer keeps using its digest-checked bootstrap binary. v3.1.5 changes only its `sigstore/sigstore` dependency (v1.11.4), so `sign-blob --bundle` output and the verification command in `SECURITY-POSTURE.md` are unchanged.
+time: 2026-12-03T14:38:09Z
+custom:
+  Issue: "#1613"

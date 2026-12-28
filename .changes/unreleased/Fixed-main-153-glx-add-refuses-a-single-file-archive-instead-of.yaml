@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **`glx add` refuses a single-file archive instead of failing or splitting it** — `--archive archive.glx` failed with `open archive.glx: not a directory`, and `--archive` set to the directory `glx init --single-file` creates wrote the new entity as a multi-file `persons/<id>.glx` beside `archive.glx`, which then silently lacked it. Every `glx add` subcommand, `glx link` and `glx census add` now refuse both before reading or writing anything, `--dry-run` included, and say to convert with `glx split`; the single file is recognized under any name, not only `*.glx`. `glx merge` refuses such a directory as its destination for the same reason (merging into the `.glx` file itself still works). A directory whose other subdirectories hold `.glx` files is a multi-file archive and is not refused.
+time: 2026-12-06T14:09:07Z
+custom:
+  Issue: "#1356"

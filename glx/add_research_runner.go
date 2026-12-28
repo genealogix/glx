@@ -73,24 +73,10 @@ func addResearchLog(io *IOStreams, opts *addResearchLogOptions) error {
 		}
 	}
 
-	// The derived ID reads best from a title, then from what the log is
-	// about, then from the objective (a full sentence, capped by EntityID).
-	descriptor := strings.TrimSpace(opts.Title)
-	if descriptor == "" && subject != nil {
-		descriptor = stripEntityPrefix(subjectRefID(subject))
-	}
-	if descriptor == "" {
-		descriptor = strings.TrimSpace(opts.Objective)
-	}
-	if descriptor == "" && opts.OverrideID == "" {
+	// A log with none of these says nothing about what was researched.
+	if strings.TrimSpace(opts.Title) == "" && subject == nil && strings.TrimSpace(opts.Objective) == "" && opts.OverrideID == "" {
 		return ErrAddResearchLogDescriptorRequired
 	}
-	base := glxlib.EntityID(glxlib.EntityTypeResearchLogs.IDPrefix(), descriptor)
-	id, err := deriveOrOverrideID(base, opts.OverrideID, idSet(ctx.archive.ResearchLogs), opts.Force)
-	if err != nil {
-		return err
-	}
-
 	log := &glxlib.ResearchLog{
 		Title:       strings.TrimSpace(opts.Title),
 		Subject:     subject,
@@ -103,6 +89,11 @@ func addResearchLog(io *IOStreams, opts *addResearchLogOptions) error {
 	}
 	if len(opts.Notes) > 0 {
 		log.Notes = glxlib.NoteList(opts.Notes)
+	}
+
+	id, err := newEntityID(ctx, glxlib.EntityTypeResearchLogs, log, &opts.addCommonOptions)
+	if err != nil {
+		return err
 	}
 
 	partial := &glxlib.GLXFile{ResearchLogs: map[string]*glxlib.ResearchLog{id: log}}
@@ -147,17 +138,6 @@ func resolveOptionalSubject(archive *glxlib.GLXFile, person, event, relationship
 	return &ref, nil
 }
 
-// subjectRefID returns whichever ID the reference carries.
-func subjectRefID(ref *glxlib.EntityRef) string {
-	for _, id := range []string{ref.Person, ref.Event, ref.Relationship, ref.Place} {
-		if id != "" {
-			return id
-		}
-	}
-
-	return ""
-}
-
 // =============================================================================
 // add search
 // =============================================================================
@@ -187,6 +167,9 @@ type addSearchOptions struct {
 // file is left byte-for-byte untouched. A --citation is also rolled up into
 // the log's own citations list, as the research-log spec recommends.
 func addSearch(io *IOStreams, opts *addSearchOptions) error {
+	if err := refuseSingleFileArchive("add search", opts.ArchivePath); err != nil {
+		return err
+	}
 	files, err := collectGLXFilesFromDir(opts.ArchivePath)
 	if err != nil {
 		return fmt.Errorf("loading archive: %w", err)
@@ -304,7 +287,7 @@ func withSearch(log *glxlib.ResearchLog, search *glxlib.Search) *glxlib.Research
 // file is re-serialized as a fragment, the same way `glx rename` rewrites the
 // files it touches, so its layout (single- or multi-entity) is kept.
 func planAddSearchWrite(files map[string][]byte, logID string, search *glxlib.Search) (fileOp, error) {
-	serializer := createSerializer(false, true, "  ")
+	serializer := createSerializer(false, "  ")
 
 	relPaths := make([]string, 0, len(files))
 	for relPath := range files {
@@ -505,12 +488,6 @@ func addStudy(io *IOStreams, opts *addStudyOptions) error {
 		}
 	}
 
-	base := glxlib.EntityID(glxlib.EntityTypeStudies.IDPrefix(), opts.Title)
-	id, err := deriveOrOverrideID(base, opts.OverrideID, idSet(ctx.archive.Studies), opts.Force)
-	if err != nil {
-		return err
-	}
-
 	study := &glxlib.Study{
 		Title:     strings.TrimSpace(opts.Title),
 		Type:      opts.Type,
@@ -521,6 +498,11 @@ func addStudy(io *IOStreams, opts *addStudyOptions) error {
 	}
 	if len(opts.Notes) > 0 {
 		study.Notes = glxlib.NoteList(opts.Notes)
+	}
+
+	id, err := newEntityID(ctx, glxlib.EntityTypeStudies, study, &opts.addCommonOptions)
+	if err != nil {
+		return err
 	}
 
 	partial := &glxlib.GLXFile{Studies: map[string]*glxlib.Study{id: study}}

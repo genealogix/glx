@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **Require Go 1.27.5 for builds** — The main module's minimum Go version and the CI tools' toolchain pin move to 1.27.5, fixing the standard-library vulnerabilities reported by `make vulncheck` with Go 1.27.4. CI and release builds read the main module's version, so they use the patched toolchain too. Downstream users of `go-glx` need Go 1.27.5 or newer.
+time: 2026-12-24T02:44:08Z
+custom:
+  Issue: "#1011"

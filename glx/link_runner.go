@@ -34,11 +34,6 @@ const (
 	// enough to make collisions between different truncated NOIDs vanishingly
 	// unlikely in practice.
 	citationIDHashLen = 8
-	// maxSourceIDCollisions bounds the -2, -3, ... suffix search in
-	// nextUniqueSourceID. Realistic archives never need more than a handful,
-	// so anything beyond this signals a pathological input (slug of the
-	// title collides with an adversarially-constructed source namespace).
-	maxSourceIDCollisions = 1000
 )
 
 type linkOptions struct {
@@ -66,6 +61,9 @@ func linkFamilySearchARK(io *IOStreams, opts *linkOptions) error {
 		return err
 	}
 
+	if err := refuseSingleFileArchive("link", opts.ArchivePath); err != nil {
+		return err
+	}
 	archive, duplicates, err := LoadArchiveWithOptions(opts.ArchivePath, false)
 	if err != nil {
 		return fmt.Errorf("loading archive: %w", err)
@@ -148,7 +146,7 @@ func buildLinkEntities(archive *glxlib.GLXFile, ark *ARK, opts *linkOptions) (*g
 		SourceID:     sourceID,
 		RepositoryID: repoFamilySearchID,
 		Properties: map[string]any{
-			"url":                  ark.CanonicalURL,
+			"url": ark.CanonicalURL,
 			// The researcher's calendar date, not UTC's: a US evening is
 			// already tomorrow in UTC, and the record would claim an access
 			// date that had not happened yet where the researcher sat.
@@ -211,22 +209,21 @@ func resolveSource(archive, newEntities *glxlib.GLXFile, opts *linkOptions) (str
 		return existingID, nil
 	}
 
-	sourceID, err := nextUniqueSourceID(opts.CreateSourceTitle, archive)
+	source := &glxlib.Source{
+		Title:        opts.CreateSourceTitle,
+		Type:         "database",
+		RepositoryID: repoFamilySearchID,
+		Notes: glxlib.NoteList{
+			"Created via `glx link` from a FamilySearch ARK. The collection title " +
+				"is the value supplied on the command line and may not match the " +
+				"official FamilySearch collection name. Edit as needed.",
+		},
+	}
+	sourceID, err := glxlib.NewEntityIDAllocator(nil, archive).NewID(glxlib.EntityTypeSources, source)
 	if err != nil {
 		return "", err
 	}
-	newEntities.Sources = map[string]*glxlib.Source{
-		sourceID: {
-			Title:        opts.CreateSourceTitle,
-			Type:         "database",
-			RepositoryID: repoFamilySearchID,
-			Notes: glxlib.NoteList{
-				"Created via `glx link` from a FamilySearch ARK. The collection title " +
-					"is the value supplied on the command line and may not match the " +
-					"official FamilySearch collection name. Edit as needed.",
-			},
-		},
-	}
+	newEntities.Sources = map[string]*glxlib.Source{sourceID: source}
 
 	return sourceID, nil
 }
@@ -263,25 +260,4 @@ func newOrExisting(isNew bool) string {
 	}
 
 	return "existing"
-}
-
-// nextUniqueSourceID returns a source ID built from the title slug, avoiding
-// collisions with existing archive sources by appending -2, -3, etc. Returns
-// ErrLinkSourceIDExhausted if every candidate up through maxSourceIDCollisions
-// is taken — realistically unreachable, but cheap insurance against an
-// adversarially-constructed archive.
-func nextUniqueSourceID(title string, archive *glxlib.GLXFile) (string, error) {
-	base := glxlib.EntityID(glxlib.EntityIDPrefixSource, title)
-	if _, taken := archive.Sources[base]; !taken {
-		return base, nil
-	}
-	for i := 2; i <= maxSourceIDCollisions; i++ {
-		suffix := fmt.Sprintf("-%d", i)
-		candidate := glxlib.Slugify(base, glxlib.WithSlugSuffix(suffix), glxlib.WithSlugMaxLength(glxlib.MaxEntityIDLength))
-		if _, taken := archive.Sources[candidate]; !taken {
-			return candidate, nil
-		}
-	}
-
-	return "", fmt.Errorf("%w: %s", ErrLinkSourceIDExhausted, base)
 }

@@ -192,6 +192,7 @@ func TestRunValidate_ComprehensiveBrokenReferences(t *testing.T) {
 		{"places", "place-leeds", "ParentID", "place-nonexistent-parent"}:         true,
 		{"places", "place-york", "Type", "place-type-nonexistent"}:                true,
 		{"sources", "source-register", "RepositoryID", "repository-nonexistent"}:  true,
+		{"sources", "source-typed", "Type", "source-type-nonexistent"}:            true,
 		{"citations", "citation-birth", "SourceID", "source-nonexistent"}:         true,
 		{"citations", "citation-birth", "RepositoryID", "repository-nonexistent"}: true,
 	}

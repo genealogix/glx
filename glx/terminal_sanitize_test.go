@@ -16,6 +16,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -127,4 +128,19 @@ func TestPrintIssue_SanitizesArchiveText(t *testing.T) {
 	assert.NotContains(t, buf.String(), "\x1b")
 	assert.Contains(t, buf.String(), `person-\x1b[31mevil`)
 	assert.Contains(t, buf.String(), `Virginia\x1b[2J\x1b[H`)
+}
+
+// errBell is an error whose message carries a control byte.
+var errBell = errors.New("bad\a")
+
+func TestSanitizedSprintf_PadsOnEscapedText(t *testing.T) {
+	// A padding verb must size the column on the text the reader sees, or a
+	// control byte pushes the rest of the row out of alignment.
+	got := sanitizedSprintf("%-12s|%s\n", "a\x1bb", "next")
+	assert.Equal(t, `a\x1bb`+"      |next\n", got)
+	assert.Equal(t, strings.Index(sanitizedSprintf("%-12s|", "plain"), "|"), strings.Index(got, "|"))
+
+	// Errors are escaped before formatting too; clean arguments pass through.
+	assert.Equal(t, `bad\x07 `+"|", sanitizedSprintf("%-8v|", errBell))
+	assert.Equal(t, "3 ok", sanitizedSprintf("%d %s", 3, "ok"))
 }

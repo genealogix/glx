@@ -38,7 +38,7 @@ glx add place [flags]
       --dry-run[=true|false]         Print what would be created without writing files
       --force[=true|false]           Overwrite an existing entity with the chosen ID
   -h, --help[=true|false]            help for place
-      --id string                    Override the derived entity ID
+      --id string                    Entity ID to use as typed (default: a generated ID such as person-a3f8d2c1)
       --lat float                    Latitude (decimal degrees)
       --lng float                    Longitude (decimal degrees)
       --name string                  Place name (required unless --id is given)

@@ -1762,7 +1762,7 @@ func TestGEDCOMPropertyIndexIsDeterministic(t *testing.T) {
 // Direct relationship evidence emits each identical SOUR once, as events do.
 func TestEntitySourceRefsAreDeduplicated(t *testing.T) {
 	input := "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n0 @S1@ SOUR\n1 TITL Register\n0 @I1@ INDI\n1 NAME Jane /Doe/\n0 @F1@ FAM\n1 WIFE @I1@\n1 SOUR @S1@\n2 PAGE p\n0 TRLR\n"
-	archive, _, err := ImportGEDCOM(strings.NewReader(input), nil)
+	archive, _, err := ImportGEDCOMWithOptions(strings.NewReader(input), nil, ImportOptions{IDs: sequentialIDs{}})
 	require.NoError(t, err)
 	require.Len(t, archive.Relationships, 1)
 	for _, rel := range archive.Relationships {

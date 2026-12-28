@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **No command prints archive text to the terminal with its control characters intact** — #1207 escaped terminal control sequences (screen clears, recoloring, OSC 8 hyperlinks) in archive-controlled text written through `IOStreams`, but most runners still printed directly. Every human-readable write to stdout and stderr now goes through the same sanitizer, `--format json` and other machine output stay byte-faithful, and a test fails on any new direct print.
+time: 2026-12-06T14:09:07Z
+custom:
+  Issue: "#1208"

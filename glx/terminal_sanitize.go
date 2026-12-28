@@ -64,3 +64,36 @@ func sanitizeForTerminal(s string) string {
 
 	return b.String()
 }
+
+// sanitizedSprintf is fmt.Sprintf with the result safe for the terminal. String
+// and error arguments are sanitized before formatting, so a padding verb such
+// as %-30s sizes the column on the escaped text a reader sees and a control
+// byte does not push the rest of the row out of alignment. The rendered text
+// is sanitized again for anything else (the format itself, %v of a struct);
+// that pass is a no-op on text already sanitized.
+func sanitizedSprintf(format string, args ...any) string {
+	var safe []any
+	for i, a := range args {
+		var s string
+		switch v := a.(type) {
+		case string:
+			s = v
+		case error:
+			s = v.Error()
+		default:
+			continue
+		}
+		// An argument with nothing to escape is passed through untouched.
+		if clean := sanitizeForTerminal(s); clean != s {
+			if safe == nil {
+				safe = append([]any(nil), args...)
+			}
+			safe[i] = clean
+		}
+	}
+	if safe != nil {
+		args = safe
+	}
+
+	return sanitizeForTerminal(fmt.Sprintf(format, args...))
+}

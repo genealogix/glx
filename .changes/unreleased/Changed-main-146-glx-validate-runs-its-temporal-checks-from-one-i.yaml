@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  **`glx validate` runs its temporal checks from one index of each person's events** — `FindPersonEvent` no longer copies and sorts every event ID on each call (it keeps the lowest matching ID in one pass), and the death-before-birth, parent-child age and marriage-before-birth checks look events up in a `PersonEventIndex` built once per validation. Results are unchanged; on a 15,515-file archive `glx validate` went from 3.7 s to 1.25 s.
+time: 2026-12-25T14:11:03Z
+custom:
+  Issue: "#1645"

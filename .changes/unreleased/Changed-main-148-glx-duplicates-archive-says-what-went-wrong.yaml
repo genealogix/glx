@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  **`glx duplicates <archive>` says what went wrong** — The positional argument is a person filter, so naming the archive there failed with `person "my-archive" not found in archive`. When the argument is an existing directory or `.glx` file, the error now adds a hint: `Did you mean: glx duplicates --archive my-archive`.
+time: 2026-12-06T14:09:07Z
+custom:
+  Issue: "#719"

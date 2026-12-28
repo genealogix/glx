@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  **Every read-only command loads an archive the same way** — The sixteen runners that each carried their own copy of the directory-or-single-file loading sequence now share one loader (`loadArchiveForRead`), as `glx query` and `glx search` already did. Two visible effects: duplicate-ID warnings are one sorted `Warning:` line per duplicate in every command (`analyze`, `report` and `stats` printed a count header and an indented list), and a single-file archive gets the standard vocabularies merged in for every read command, so a reference-type property such as `residence` resolves the same as in a directory archive; before, only `analyze`, `evidence` and `summary` did this.
+time: 2026-12-06T14:09:07Z
+custom:
+  Issue: "#1464"

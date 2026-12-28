@@ -70,6 +70,7 @@ var invalidFixtures = map[string]invalidFixture{
 		"places[place-leeds].ParentID references non-existent places: place-nonexistent-parent",
 		"places[place-york].Type references non-existent place_types: place-type-nonexistent",
 		"sources[source-register].RepositoryID references non-existent repositories: repository-nonexistent",
+		"sources[source-typed].Type references non-existent source_types: source-type-nonexistent",
 	}},
 	"duplicate-ids": {errors: []string{
 		"conflict persons ID: person-abc123",
