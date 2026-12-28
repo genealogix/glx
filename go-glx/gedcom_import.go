@@ -16,6 +16,7 @@ package glx
 
 import (
 	"bufio"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"path"
@@ -186,6 +187,12 @@ type ImportOptions struct {
 	// Platform forces a platform adapter by name (see GEDCOMPlatforms).
 	// GEDCOMPlatformAuto (empty) detects it from HEAD.SOUR.
 	Platform string
+
+	// IDs proposes the IDs of the imported entities. Nil gives 8-character
+	// hex IDs derived from the contents of the file, so importing the same
+	// file again with the same Platform gives the same IDs. They sort in the
+	// order of the file.
+	IDs IDGenerator
 }
 
 // ImportStatistics tracks import metrics
@@ -420,17 +427,10 @@ type ConversionContext struct {
 	// Family structure mapping (FAM XRef -> parent IDs)
 	FamilyParentsMap map[string][]string
 
-	// Auto-increment counters for ID generation
-	PersonCounter        int
-	EventCounter         int
-	RelationshipCounter  int
-	PlaceCounter         int
-	SourceCounter        int
-	RepositoryCounter    int
-	MediaCounter         int
-	CitationCounter      int
-	AssertionCounter     int
-	ParticipationCounter int
+	// ids hands out the IDs of the entities the import creates; idErr is the
+	// first failure to do so. See newID.
+	ids   *EntityIDAllocator
+	idErr error
 
 	// HEAD submitter reference (SUBM xref from HEAD record)
 	SubmitterXRef string
@@ -482,7 +482,8 @@ func ImportGEDCOMWithOptions(reader io.Reader, logWriter io.Writer, opts ImportO
 	logger.LogInfo("Starting GEDCOM import")
 
 	// Parse GEDCOM
-	records, version, versionString, err := parseGEDCOM(reader, logger)
+	fileHash := sha256.New()
+	records, version, versionString, err := parseGEDCOM(io.TeeReader(reader, fileHash), logger)
 	if err != nil {
 		logger.LogError(0, "PARSE", "", err)
 
@@ -511,6 +512,11 @@ func ImportGEDCOMWithOptions(reader io.Reader, logWriter io.Writer, opts ImportO
 	// Build GEDCOM reverse lookup index from loaded vocabularies
 	gedcomIndex := buildGEDCOMIndex(glx)
 
+	idGenerator := opts.IDs
+	if idGenerator == nil {
+		idGenerator = newFileIDGenerator([sha256.Size]byte(fileHash.Sum(nil)))
+	}
+
 	// Create conversion context
 	conv := &ConversionContext{
 		GLX:                 glx,
@@ -531,6 +537,7 @@ func ImportGEDCOMWithOptions(reader io.Reader, logWriter io.Writer, opts ImportO
 		DeferredFamilyLinks: []*FamilyLink{},
 		MediaFileNames:      NewFilenameAllocator(),
 		Stats:               ImportStatistics{},
+		ids:                 NewEntityIDAllocator(idGenerator, nil),
 	}
 
 	// Perform conversion
@@ -538,6 +545,12 @@ func ImportGEDCOMWithOptions(reader io.Reader, logWriter io.Writer, opts ImportO
 		logger.LogError(0, "CONVERT", "", err)
 
 		return nil, nil, fmt.Errorf("conversion error: %w", err)
+	}
+
+	if conv.idErr != nil {
+		logger.LogError(0, "ID", "", conv.idErr)
+
+		return nil, nil, fmt.Errorf("assigning entity IDs: %w", conv.idErr)
 	}
 
 	logger.LogInfof("Import completed: %d persons, %d events, %d relationships, %d sources",

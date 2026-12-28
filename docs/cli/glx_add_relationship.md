@@ -54,7 +54,7 @@ glx add relationship [flags]
       --end-event string             Event ID marking the relationship's end
       --force[=true|false]           Overwrite an existing entity with the chosen ID
   -h, --help[=true|false]            help for relationship
-      --id string                    Override the derived entity ID
+      --id string                    Entity ID to use as typed (default: a generated ID such as person-a3f8d2c1)
       --note stringArray             Free-text note (repeatable)
       --parent stringArray           Parent person ID (repeatable; adds participant with role parent)
       --participant stringArray      Participant in the form person-id:role (repeatable)
