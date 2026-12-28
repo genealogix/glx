@@ -16,6 +16,7 @@ package main
 
 import (
 	"bufio"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -261,6 +262,55 @@ func writeFilesToDir(rootDir string, files map[string][]byte) error {
 	}
 
 	return nil
+}
+
+// atomicCreateFile publishes a complete new file without replacing any existing
+// directory entry. A hard link from a staged file provides both guarantees. On
+// a filesystem without hard links an exclusive create still never replaces an
+// entry, but a crash during the copy can leave a partial file. As with
+// os.WriteFile, perm is subject to the umask.
+func atomicCreateFile(path string, data []byte, perm os.FileMode) error {
+	return atomicCreateFileWithLink(path, data, perm, os.Link)
+}
+
+func atomicCreateFileWithLink(path string, data []byte, perm os.FileMode, link func(oldname, newname string) error) error {
+	tmpPath := filepath.Join(filepath.Dir(path), ".glx-tmp-"+rand.Text())
+	defer trackTemp(tmpPath)()
+	if err := writeExclusive(tmpPath, data, perm); err != nil {
+		return fmt.Errorf("staging new file: %w", err)
+	}
+	defer func() { _ = os.Remove(tmpPath) }()
+
+	err := link(tmpPath, path)
+	if err != nil && !errors.Is(err, os.ErrExist) {
+		err = writeExclusive(path, data, perm)
+	}
+	if err != nil {
+		return fmt.Errorf("publishing new file: %w", err)
+	}
+
+	return nil
+}
+
+// writeExclusive creates path, which must not exist, with data. A file it
+// created but could not finish writing is removed.
+func writeExclusive(path string, data []byte, perm os.FileMode) error {
+	f, err := os.OpenFile(filepath.Clean(path), os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		_ = os.Remove(path)
+	}
+
+	return err
 }
 
 // atomicWriteFile writes data to a file atomically using a temp file + rename.

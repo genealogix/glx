@@ -342,10 +342,17 @@ func appendSearchPreservingLayout(serializer *glxlib.DefaultSerializer, data []b
 		}
 	}
 
+	return encodePreservingLayout(serializer, &doc, data, want)
+}
+
+// encodePreservingLayout encodes doc, an edited parse of data, with data's
+// indentation and line endings. It reports ok=false unless the result reads
+// back as want.
+func encodePreservingLayout(serializer *glxlib.DefaultSerializer, doc *yaml.Node, data []byte, want *glxlib.GLXFile) ([]byte, bool) {
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(detectYAMLIndent(data))
-	if err := enc.Encode(&doc); err != nil {
+	if err := enc.Encode(doc); err != nil {
 		return nil, false
 	}
 	if err := enc.Close(); err != nil {
