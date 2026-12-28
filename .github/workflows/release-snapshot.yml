@@ -1,0 +1,88 @@
+name: Release snapshot
+
+# release.yml runs only on a tag push, so a mistake in .goreleaser.yml or in a
+# release tool pin used to surface in the middle of a real release. On a change
+# to either file, this workflow checks the config and builds every archive and
+# SBOM without publishing or signing (#1011).
+#
+# The job has no id-token: write and passes --skip=sign, so it cannot mint a
+# release signature. --snapshot alone does not skip signing.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.goreleaser.yml'
+      - '.github/workflows/release.yml'
+      - '.github/workflows/release-snapshot.yml'
+  pull_request:
+    paths:
+      - '.goreleaser.yml'
+      - '.github/workflows/release.yml'
+      - '.github/workflows/release-snapshot.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-snapshot-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  snapshot:
+    name: Release snapshot
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Runtime egress monitoring (#350). First step of the job so it sees every
+      # later step's network traffic. Audit mode only logs; it blocks nothing.
+      # Move to egress-policy: block with an explicit allowed-endpoints list
+      # once the audit runs have established this job's baseline.
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the tool pins match release.yml
+        run: |
+          release=.github/workflows/release.yml
+          self=.github/workflows/release-snapshot.yml
+          pins() {
+            grep -oE "uses: (anchore/sbom-action/download-syft|goreleaser/goreleaser-action)@[0-9a-f]{40}|^ +version: '~> v[0-9.]+'" "$1" |
+              sed 's/^ *//' | sort -u
+          }
+          if ! diff <(pins "$release") <(pins "$self"); then
+            echo "::error file=$self::the syft and GoReleaser pins must match release.yml (< release.yml, > this workflow)"
+            exit 1
+          fi
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Download Go modules
+        run: go mod download
+
+      - name: Install syft
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+
+      - name: Check the GoReleaser config
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: '~> v2.18'
+          args: check
+
+      - name: Build a snapshot
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: '~> v2.18'
+          args: release --snapshot --clean --skip=publish,sign

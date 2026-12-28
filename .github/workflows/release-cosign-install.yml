@@ -51,15 +51,26 @@ jobs:
           release=.github/workflows/release.yml
           self=.github/workflows/release-cosign-install.yml
           pattern='s|^ *uses: sigstore/cosign-installer@\([0-9a-f]\{40\}\) .*|\1|p'
-          sha="$(sed -n "$pattern" "$release")"
+          ver_pattern="s|^ *cosign-release: '\(v[0-9][0-9.]*\)'.*|\1|p"
+          # release.yml installs cosign twice, to sign and to verify. sort -u
+          # makes the checks below require both to use the same pins, but it
+          # hides an install whose pin is missing or unreadable, so count first.
+          installs="$(grep -c 'uses:.*sigstore/cosign-installer' "$release" || true)"
+          shas="$(sed -n "$pattern" "$release" | wc -l)"
+          vers="$(sed -n "$ver_pattern" "$release" | wc -l)"
+          if [ "$shas" -ne "$installs" ] || [ "$vers" -ne "$installs" ]; then
+            echo "::error file=$release::each of the $installs sigstore/cosign-installer uses needs a SHA pin and a cosign-release: 'vX.Y.Z' input, found $shas and $vers"
+            exit 1
+          fi
+          sha="$(sed -n "$pattern" "$release" | sort -u)"
           self_sha="$(sed -n "$pattern" "$self")"
-          ver="$(sed -n "s|^ *cosign-release: '\(v[0-9][0-9.]*\)'.*|\1|p" "$release")"
+          ver="$(sed -n "$ver_pattern" "$release" | sort -u)"
           if [ -z "$sha" ] || [ "$(printf '%s\n' "$sha" | wc -l)" -ne 1 ]; then
-            echo "::error file=$release::expected exactly one SHA-pinned sigstore/cosign-installer uses: line, found: '$sha'"
+            echo "::error file=$release::expected exactly one sigstore/cosign-installer SHA pin, found: '$sha'"
             exit 1
           fi
           if [ -z "$ver" ] || [ "$(printf '%s\n' "$ver" | wc -l)" -ne 1 ]; then
-            echo "::error file=$release::expected exactly one cosign-release: 'vX.Y.Z' input, found: '$ver'"
+            echo "::error file=$release::expected exactly one cosign-release: 'vX.Y.Z' value, found: '$ver'"
             exit 1
           fi
           if [ "$self_sha" != "$sha" ]; then
