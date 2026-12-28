@@ -69,7 +69,7 @@ func addStreams() *IOStreams {
 // per-subcommand options struct so flag values land in the right slot.
 func addCommonFlags(cmd *cobra.Command, dest *addCommonOptions) {
 	cmd.Flags().StringVarP(&dest.ArchivePath, "archive", "a", ".", "Archive path (directory)")
-	cmd.Flags().StringVar(&dest.OverrideID, "id", "", "Override the derived entity ID")
+	cmd.Flags().StringVar(&dest.OverrideID, "id", "", "Entity ID to use as typed (default: a generated ID such as person-a3f8d2c1)")
 	cmd.Flags().BoolVar(&dest.Force, "force", false, "Overwrite an existing entity with the chosen ID")
 	cmd.Flags().BoolVar(&dest.SkipValidate, "skip-validate", false, "Skip whole-archive validation after adding (vocab and reference checks still run)")
 	cmd.Flags().BoolVar(&dest.DryRun, "dry-run", false, "Print what would be created without writing files")
@@ -91,8 +91,8 @@ var addPersonCmd = &cobra.Command{
 	Short: "Create a person entity",
 	Long: `Create a Person entity in the archive.
 
-At least one of --given, --surname, or --id must be supplied. The derived ID
-is "person-GIVEN-SURNAME" with each part slug-lowercased; --id overrides it.
+At least one of --given, --surname, or --id must be supplied. The ID is
+"person-" plus 8 random hex characters unless --id gives another.
 
 Sex (recorded sex, GEDCOM SEX) and gender (self-identified) are validated
 against the archive's sex_types and gender_types vocabularies. Standard
@@ -405,8 +405,8 @@ once, then append searches to it with "glx add search".
 
 At most one of --subject-person, --subject-event, --subject-relationship,
 --subject-place may be given. --status is validated against the
-research_log_status_types vocabulary. The derived ID is "research-log-" plus
-the --title, else the subject, else the --objective; --id overrides it.
+research_log_status_types vocabulary. The ID is "research-log-" plus
+8 random hex characters unless --id gives another.
 Repeated --citation IDs are included once, in the order first supplied.`,
 	Example: `  # Open a log about a person
   glx add research-log --id rl-death --subject-person person-lewis-little \
