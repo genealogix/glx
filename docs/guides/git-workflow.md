@@ -214,21 +214,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: sigstore/cosign-installer@v4.1.4
       - name: Install and verify glx
         run: |
-          # Verify the published checksum before running the binary — never pipe
-          # an unverified download straight into a shell. Pin the version rather
-          # than using "latest/download": while GLX is in prerelease, every
-          # published release is a beta, and betas are flagged as GitHub
-          # prereleases, which /releases/latest excludes.
+          # Verify the download before running it. cosign proves checksums.txt
+          # was signed by the GLX release workflow, and sha256sum proves the
+          # archive is the one it lists. A checksum alone would only catch a
+          # corrupted download. Pin the version rather than using
+          # "latest/download": while GLX is in prerelease, every published
+          # release is a beta, and betas are flagged as GitHub prereleases,
+          # which /releases/latest excludes.
           mkdir -p .bin
           base="https://github.com/genealogix/glx/releases/download/v0.0.0-beta.12"
           curl -fsSL -o glx_Linux_x86_64.tar.gz "$base/glx_Linux_x86_64.tar.gz"
           curl -fsSL -o checksums.txt "$base/checksums.txt"
+          curl -fsSL -o checksums.txt.sigstore.json "$base/checksums.txt.sigstore.json"
+          cosign verify-blob \
+            --bundle checksums.txt.sigstore.json \
+            --certificate-identity-regexp '^https://github\.com/genealogix/glx/\.github/workflows/release\.yml@refs/tags/' \
+            --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
+            checksums.txt
           grep ' glx_Linux_x86_64.tar.gz$' checksums.txt | sha256sum -c -
           tar -xzf glx_Linux_x86_64.tar.gz -C .bin glx
       - run: ./.bin/glx validate
 ```
+
+The `--certificate-*` flags tie the signature to this project's release workflow. [SECURITY-POSTURE.md](../../SECURITY-POSTURE.md#release-signing-verification-details) explains them.
 
 For shared archives, also agree on vocabulary governance — who may add custom event or relationship types, and how. See [Best Practices — Vocabulary Governance](best-practices.md#vocabulary-governance).
 
