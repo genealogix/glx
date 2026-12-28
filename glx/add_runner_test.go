@@ -697,6 +697,103 @@ func TestAdd_AssertionParticipantPayload(t *testing.T) {
 	}
 }
 
+// An assertion with evidence and no payload says its subject exists (#1376).
+func TestAdd_AssertionExistential(t *testing.T) {
+	dir := initArchiveDir(t)
+	io, _, _ := TestIOStreams()
+	common := addCommonOptions{ArchivePath: dir}
+	if err := addPerson(io, &addPersonOptions{ArchivePath: dir, OverrideID: "person-p", Given: "P"}); err != nil {
+		t.Fatalf("addPerson: %v", err)
+	}
+	if err := addSource(io, &addSourceOptions{ArchivePath: dir, OverrideID: "source-register", Title: "Register"}); err != nil {
+		t.Fatalf("addSource: %v", err)
+	}
+
+	err := addAssertion(io, &addAssertionOptions{addCommonOptions: common, SubjectPerson: "person-p"})
+	if !errors.Is(err, ErrAddAssertionPayloadRequired) {
+		t.Errorf("without evidence: expected ErrAddAssertionPayloadRequired, got %v", err)
+	}
+
+	err = addAssertion(io, &addAssertionOptions{ArchivePath: dir, OverrideID: "assertion-p-exists", SubjectPerson: "person-p", Sources: []string{"source-register"}})
+	if err != nil {
+		t.Fatalf("addAssertion: %v", err)
+	}
+	archive := readBackArchive(t, dir)
+	assertion, ok := archive.Assertions["assertion-p-exists"]
+	if !ok {
+		t.Fatalf("expected assertion-p-exists; have %v", assertionKeys(archive))
+	}
+	if assertion.Property != "" || assertion.Value != "" || assertion.Participant != nil {
+		t.Errorf("existential assertion has a payload: %+v", assertion)
+	}
+}
+
+// A payload flag given an empty value, as from an unset shell variable, must not
+// be read as an existential assertion, and an empty evidence ID cites nothing.
+func TestAdd_AssertionRejectsEmptyFlagValues(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		opts addAssertionOptions
+	}{
+		{"empty payload flag", addAssertionOptions{PayloadFlagSet: true, Sources: []string{"source-register"}}},
+		{"empty source", addAssertionOptions{Sources: []string{""}}},
+		{"empty citation", addAssertionOptions{Citations: []string{""}}},
+		{"empty media", addAssertionOptions{Media: []string{""}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validateAssertionPayload(&tc.opts); !errors.Is(err, ErrAddAssertionPayloadRequired) {
+				t.Errorf("expected ErrAddAssertionPayloadRequired, got %v", err)
+			}
+		})
+	}
+}
+
+// An empty evidence ID is refused even when another evidence flag has a value.
+func TestAdd_AssertionRejectsEmptyEvidenceBesideValidID(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		opts addAssertionOptions
+	}{
+		{"empty source", addAssertionOptions{Sources: []string{"source-register", ""}}},
+		{"empty citation", addAssertionOptions{Sources: []string{"source-register"}, Citations: []string{""}}},
+		{"empty media", addAssertionOptions{Sources: []string{"source-register"}, Media: []string{""}}},
+		{"fact payload", addAssertionOptions{Property: "occupation", Value: "smith", Sources: []string{"source-register"}, Citations: []string{""}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validateAssertionPayload(&tc.opts); !errors.Is(err, ErrAddAssertionEmptyEvidence) {
+				t.Errorf("expected ErrAddAssertionEmptyEvidence, got %v", err)
+			}
+		})
+	}
+}
+
+func TestAddAssertionCmd_RecordsEmptyPayloadFlags(t *testing.T) {
+	for _, name := range []string{"property", "value", "participant"} {
+		t.Run(name, func(t *testing.T) {
+			flag := addAssertionCmd.Flags().Lookup(name)
+			t.Cleanup(func() {
+				flag.Changed = false
+				addAssertionOpts.PayloadFlagSet = false
+			})
+			if err := addAssertionCmd.PreRunE(addAssertionCmd, nil); err != nil {
+				t.Fatalf("PreRunE: %v", err)
+			}
+			if addAssertionOpts.PayloadFlagSet {
+				t.Fatal("PayloadFlagSet is true before any payload flag was given")
+			}
+			if err := addAssertionCmd.Flags().Set(name, ""); err != nil {
+				t.Fatalf("set --%s: %v", name, err)
+			}
+			if err := addAssertionCmd.PreRunE(addAssertionCmd, nil); err != nil {
+				t.Fatalf("PreRunE: %v", err)
+			}
+			if !addAssertionOpts.PayloadFlagSet {
+				t.Errorf("an empty --%s was not recorded", name)
+			}
+		})
+	}
+}
+
 func TestAdd_AssertionRejectsPartialFactPayload(t *testing.T) {
 	dir := initArchiveDir(t)
 	io, _, _ := TestIOStreams()
