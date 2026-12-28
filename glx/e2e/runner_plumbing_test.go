@@ -82,7 +82,7 @@ func TestAdd_MultiFileArchiveStillWorks(t *testing.T) {
 	res := runGLX(t, archive, "add", "person", "--given", "Carl", "--surname", "Thompson")
 
 	require.Equal(t, 0, res.exitCode, res.stderr)
-	assert.Contains(t, res.stdout, "person-carl-thompson")
+	assert.Contains(t, res.stdout, "person-")
 }
 
 // Naming the archive as glx duplicates' positional argument, which is a

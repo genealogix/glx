@@ -15,68 +15,70 @@
 package glx
 
 import (
-	"strconv"
+	"crypto/sha256"
+	"fmt"
+	"math/rand/v2"
 )
 
-// generatePersonID generates an auto-incremented person ID
-func generatePersonID(conv *ConversionContext) string {
-	conv.PersonCounter++
+// newID returns the ID for an entity the import creates. entity may still be
+// incomplete (see IDGenerator). The conversion functions have no use for a
+// failure in the middle of a record, so the first one is kept in conv.idErr,
+// which fails the import when the conversion ends.
+func (conv *ConversionContext) newID(entityType EntityType, entity any) string {
+	if conv.ids == nil {
+		conv.ids = NewEntityIDAllocator(newFileIDGenerator([sha256.Size]byte{}), conv.GLX)
+	}
+	id, err := conv.ids.NewID(entityType, entity)
+	if err != nil && conv.idErr == nil {
+		conv.idErr = err
+	}
 
-	return EntityIDPrefixPerson + strconv.Itoa(conv.PersonCounter)
+	return id
 }
 
-// generateEventID generates an auto-incremented event ID
-func generateEventID(conv *ConversionContext) string {
-	conv.EventCounter++
+// fileIDStarts is the size of the range a fileIDGenerator starts in, the lower
+// half of the 32-bit IDs.
+const fileIDStarts = 1 << 31
 
-	return EntityIDPrefixEvent + strconv.Itoa(conv.EventCounter)
+// maxFileIDStep bounds the distance between consecutive IDs of a
+// fileIDGenerator. The average step of about 2^11 leaves room above the start
+// for a million records of a type.
+const maxFileIDStep = 1 << 12
+
+// fileIDGenerator is the importer's default IDGenerator. Its hex IDs depend
+// only on the SHA-256 of the imported file, the entity type, and how many IDs
+// of that type came before, so importing the same file again gives the same
+// IDs and another file gives different ones.
+//
+// The IDs of a type go up from a random start in random steps. Sorting them
+// therefore gives the order of the file, which export and FindPersonEvent
+// rely on: GEDCOM puts the preferred one of several births first. Each type
+// has its own sequence, so one more record of a type does not change the IDs
+// of the others.
+type fileIDGenerator struct {
+	fileHash  [sha256.Size]byte
+	sequences map[EntityType]*fileIDSequence
 }
 
-// generateRelationshipID generates an auto-incremented relationship ID
-func generateRelationshipID(conv *ConversionContext) string {
-	conv.RelationshipCounter++
-
-	return EntityIDPrefixRelationship + strconv.Itoa(conv.RelationshipCounter)
+type fileIDSequence struct {
+	random *rand.Rand
+	last   uint32
 }
 
-// generatePlaceID generates an auto-incremented place ID
-func generatePlaceID(conv *ConversionContext) string {
-	conv.PlaceCounter++
-
-	return EntityIDPrefixPlace + strconv.Itoa(conv.PlaceCounter)
+func newFileIDGenerator(fileHash [sha256.Size]byte) *fileIDGenerator {
+	return &fileIDGenerator{fileHash: fileHash, sequences: make(map[EntityType]*fileIDSequence)}
 }
 
-// generateSourceID generates an auto-incremented source ID
-func generateSourceID(conv *ConversionContext) string {
-	conv.SourceCounter++
+// GenerateID implements IDGenerator.
+func (g *fileIDGenerator) GenerateID(entityType EntityType, _ any, _ int) (string, error) {
+	seq := g.sequences[entityType]
+	if seq == nil {
+		seed := sha256.Sum256(append(g.fileHash[:], entityType...))
+		random := rand.New(rand.NewChaCha8(seed)) //nolint:gosec // repeatable IDs, not secrets
+		seq = &fileIDSequence{random: random, last: random.Uint32N(fileIDStarts)}
+		g.sequences[entityType] = seq
+	}
+	seq.last += 1 + seq.random.Uint32N(maxFileIDStep)
 
-	return EntityIDPrefixSource + strconv.Itoa(conv.SourceCounter)
-}
-
-// generateRepositoryID generates an auto-incremented repository ID
-func generateRepositoryID(conv *ConversionContext) string {
-	conv.RepositoryCounter++
-
-	return EntityIDPrefixRepository + strconv.Itoa(conv.RepositoryCounter)
-}
-
-// generateMediaID generates an auto-incremented media ID
-func generateMediaID(conv *ConversionContext) string {
-	conv.MediaCounter++
-
-	return EntityIDPrefixMedia + strconv.Itoa(conv.MediaCounter)
-}
-
-// generateCitationID generates an auto-incremented citation ID
-func generateCitationID(conv *ConversionContext) string {
-	conv.CitationCounter++
-
-	return EntityIDPrefixCitation + strconv.Itoa(conv.CitationCounter)
-}
-
-// generateAssertionID generates an auto-incremented assertion ID
-func generateAssertionID(conv *ConversionContext) string {
-	conv.AssertionCounter++
-
-	return EntityIDPrefixAssertion + strconv.Itoa(conv.AssertionCounter)
+	return fmt.Sprintf("%s%08x", entityType.IDPrefix(), seq.last), nil
 }

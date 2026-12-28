@@ -91,24 +91,24 @@ test('switches GEDCOM import between a GLX file and a multi-file ZIP', async ({ 
   const entries = zip.readUInt16LE(end + 10)
   const names = []
   let offset = zip.readUInt32LE(end + 16)
-  let person
+  let persons = ''
   for (let index = 0; index < entries; index++) {
     expect(zip.readUInt32LE(offset)).toBe(0x02014b50)
     const nameLength = zip.readUInt16LE(offset + 28)
     const name = zip.toString('utf8', offset + 46, offset + 46 + nameLength)
     names.push(name)
-    if (name === 'persons/person-1.glx') {
+    if (/^persons\/person-[0-9a-f]{8}\.glx$/.test(name)) {
       const size = zip.readUInt32LE(offset + 20)
       const header = zip.readUInt32LE(offset + 42)
       const dataStart = header + 30 + zip.readUInt16LE(header + 26) + zip.readUInt16LE(header + 28)
-      person = inflateRawSync(zip.subarray(dataStart, dataStart + size)).toString()
+      persons += inflateRawSync(zip.subarray(dataStart, dataStart + size)).toString()
     }
     offset += 46 + nameLength + zip.readUInt16LE(offset + 30) + zip.readUInt16LE(offset + 32)
   }
   expect(names).toContain('metadata.glx')
   expect(names).toContain('vocabularies/event-types.glx')
   expect(names.filter((name) => name.startsWith('persons/'))).toHaveLength(31)
-  expect(person).toContain('Shakespeare')
+  expect(persons).toContain('Shakespeare')
 
   await page.getByRole('button', { name: 'Reset' }).click()
   await expect(page.getByRole('link', { name: 'Download ZIP' })).toHaveCount(0)

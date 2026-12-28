@@ -48,7 +48,7 @@ func TestGEDCOMDialect_ExternalIDsAgeAndLongNotes(t *testing.T) {
 				assert.Contains(t, gedcom, "2 TYPE urn:glx:external-id:local%20registry")
 				assert.NotContains(t, gedcom, " CONC ")
 			}
-			imported, _, err := ImportGEDCOM(strings.NewReader(gedcom), nil)
+			imported, _, err := ImportGEDCOMWithOptions(strings.NewReader(gedcom), nil, ImportOptions{IDs: sequentialIDs{}})
 			require.NoError(t, err)
 			require.Len(t, imported.Persons, 1)
 			person := imported.Persons["person-1"]
@@ -129,7 +129,7 @@ func TestGEDCOM551_AssociationRoundTrip(t *testing.T) {
 
 func TestGEDCOM551_UnscopedAssociationRetainsPersonAndRelation(t *testing.T) {
 	gedcom := "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n0 @I1@ INDI\n1 NAME Child /One/\n1 ASSO @I2@\n2 RELA Godfather\n2 NOTE The original note\n0 @I2@ INDI\n1 NAME Sponsor /Two/\n0 TRLR\n"
-	archive, result, err := ImportGEDCOM(strings.NewReader(gedcom), nil)
+	archive, result, err := ImportGEDCOMWithOptions(strings.NewReader(gedcom), nil, ImportOptions{IDs: sequentialIDs{}})
 	require.NoError(t, err)
 	require.Len(t, archive.Relationships, 1)
 	for _, relation := range archive.Relationships {
