@@ -359,7 +359,7 @@ func TestMerge_RefusesNewEntityThroughSymlinkIntoDotDirectory(t *testing.T) {
 	stageDirSymlink(t, dest, "persons", ".drafts/persons")
 	src := stageInPlaceArchive(t, map[string]string{"persons/person-new.glx": newPersonSource})
 
-	err := mergeArchives(src, dest, false, 0.6)
+	err := mergeArchives(src, dest, mergeOptions{Threshold: 0.6})
 
 	require.ErrorIs(t, err, ErrPathNotArchiveContent)
 	assert.NoFileExists(t, filepath.Join(dest, ".drafts", "persons", "person-new.glx"))
@@ -373,7 +373,7 @@ func TestMerge_NewEntityThroughSymlinkToVisibleDirectoryStaysVisible(t *testing.
 	stageDirSymlink(t, dest, "persons", "people/more")
 	src := stageInPlaceArchive(t, map[string]string{"persons/person-new.glx": newPersonSource})
 
-	require.NoError(t, mergeArchives(src, dest, false, 0.6))
+	require.NoError(t, mergeArchives(src, dest, mergeOptions{Threshold: 0.6}))
 
 	reloaded := requireValidArchive(t, dest)
 	assert.Contains(t, reloaded.Persons, "person-new")
@@ -415,7 +415,7 @@ func TestMerge_TwoValidArchivesStayValid(t *testing.T) {
 	requireValidArchive(t, dest)
 	requireValidArchive(t, src)
 
-	require.NoError(t, mergeArchives(src, dest, false, 0.6))
+	require.NoError(t, mergeArchives(src, dest, mergeOptions{Threshold: 0.6}))
 
 	merged := requireValidArchive(t, dest)
 	assert.Contains(t, merged.Events, "event-b")
