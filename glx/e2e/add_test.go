@@ -354,6 +354,43 @@ func TestAdd_DuplicateRelationship(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(res.stdout, "p-f"), res.stdout)
 }
 
+// TestAddEvent_RepeatedPrincipal guards #1634: each --principal adds a
+// participant, where only the last one used to be written.
+func TestAddEvent_RepeatedPrincipal(t *testing.T) {
+	archive := t.TempDir()
+	require.Zero(t, runGLX(t, archive, "init", "--no-git").exitCode)
+	for _, id := range []string{"p-a", "p-b"} {
+		require.Zero(t, runGLX(t, archive, "add", "person", "--id", id, "--given", id).exitCode)
+	}
+
+	res := runGLX(t, archive, "add", "event", "--type", "marriage", "--date", "1572-11-10",
+		"--principal", "p-a", "--principal", "p-b", "--participant", "p-a:principal")
+
+	require.Zero(t, res.exitCode, res.stderr)
+	id := strings.TrimSpace(res.stdout)
+	data, err := os.ReadFile(filepath.Join(archive, "events", id+".glx"))
+	require.NoError(t, err)
+	assert.Equal(t, 2, strings.Count(string(data), "person: "), string(data))
+	assert.Contains(t, string(data), "- person: p-a\n        role: principal\n      - person: p-b\n        role: principal")
+	assertArchiveValid(t, archive)
+
+	missing := runGLX(t, archive, "add", "event", "--type", "marriage", "--principal", "p-a", "--principal", "p-none")
+	assertExitWithStderr(t, missing, "p-none")
+
+	// An unset shell variable is an error, not a participant silently left out.
+	before := snapshotTree(t, archive)
+	for _, args := range [][]string{
+		{"--principal", ""},
+		{"--principal", "p-a", "--principal", ""},
+		{"--principal", "", "--principal", "p-b"},
+		{"--principal", "", "--participant", "p-a:groom"},
+	} {
+		empty := runGLX(t, archive, append([]string{"add", "event", "--type", "marriage"}, args...)...)
+		assertExitWithStderr(t, empty, "--principal must name a person ID")
+	}
+	assert.Equal(t, before, snapshotTree(t, archive))
+}
+
 // Reproduce #1513 through init's embedded vocabulary, add's flag handling,
 // persisted sources, and validation. Also cover the standard-vocabulary
 // fallback when an archive has no source-types vocabulary of its own.

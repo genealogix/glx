@@ -247,10 +247,10 @@ func TestAdd_EventWithPrincipalAndPlace(t *testing.T) {
 	}
 	if err := addEvent(io, &addEventOptions{
 		ArchivePath: dir, OverrideID: "event-christening-johann-jungk",
-		Type:      "christening",
-		Date:      "1725-02-25",
-		Place:     "place-enkirch",
-		Principal: "person-johann-jungk",
+		Type:       "christening",
+		Date:       "1725-02-25",
+		Place:      "place-enkirch",
+		Principals: []string{"person-johann-jungk"},
 	}); err != nil {
 		t.Fatalf("addEvent: %v", err)
 	}
@@ -342,7 +342,7 @@ func TestAdd_RejectsInvalidDates(t *testing.T) {
 
 	event := func(date string) func() error {
 		return func() error {
-			return addEvent(io, &addEventOptions{ArchivePath: dir, Type: "baptism", Date: date, Principal: "pa"})
+			return addEvent(io, &addEventOptions{ArchivePath: dir, Type: "baptism", Date: date, Principals: []string{"pa"}})
 		}
 	}
 	cases := map[string]func() error{
@@ -614,8 +614,8 @@ func TestAdd_AssertionFactOnEvent(t *testing.T) {
 	}
 	if err := addEvent(io, &addEventOptions{
 		ArchivePath: dir, OverrideID: "event-christening-johann",
-		Type:      "christening",
-		Principal: "person-johann",
+		Type:       "christening",
+		Principals: []string{"person-johann"},
 	}); err != nil {
 		t.Fatalf("addEvent: %v", err)
 	}
@@ -665,8 +665,8 @@ func TestAdd_AssertionParticipantPayload(t *testing.T) {
 	}
 	if err := addEvent(io, &addEventOptions{
 		ArchivePath: dir, OverrideID: "event-christening-subject",
-		Type:      "christening",
-		Principal: "person-subject",
+		Type:       "christening",
+		Principals: []string{"person-subject"},
 	}); err != nil {
 		t.Fatalf("addEvent: %v", err)
 	}
@@ -848,8 +848,8 @@ func TestAdd_AssertionRequiresExactlyOneSubject(t *testing.T) {
 	}
 	if err := addEvent(io, &addEventOptions{
 		ArchivePath: dir, OverrideID: "event-birth-p",
-		Type:      "birth",
-		Principal: "person-p",
+		Type:       "birth",
+		Principals: []string{"person-p"},
 	}); err != nil {
 		t.Fatalf("setup event: %v", err)
 	}
@@ -966,7 +966,7 @@ func TestAdd_GeneratedIDsAreHex(t *testing.T) {
 		return addPlace(io, &addPlaceOptions{addCommonOptions: common, Name: "Leeds"})
 	})
 	newID("event", func(io *IOStreams) error {
-		return addEvent(io, &addEventOptions{addCommonOptions: common, Type: "birth", Principal: person})
+		return addEvent(io, &addEventOptions{addCommonOptions: common, Type: "birth", Principals: []string{person}})
 	})
 	newID("relationship", func(io *IOStreams) error {
 		return addRelationship(io, &addRelationshipOptions{addCommonOptions: common, Type: "marriage", Spouses: []string{person, other}})
@@ -1522,7 +1522,7 @@ func TestAdd_BadReferences(t *testing.T) {
 			return addEvent(io, &addEventOptions{addCommonOptions: addCommonOptions{ArchivePath: dir}, Type: "birth", Place: "place-nope"})
 		}},
 		{name: "event bad principal", run: func() error {
-			return addEvent(io, &addEventOptions{addCommonOptions: addCommonOptions{ArchivePath: dir}, Type: "birth", Principal: "person-nope"})
+			return addEvent(io, &addEventOptions{ArchivePath: dir, Type: "birth", Principals: []string{"person-nope"}})
 		}},
 		{name: "event bad participant ref", run: func() error {
 			return addEvent(io, &addEventOptions{addCommonOptions: addCommonOptions{ArchivePath: dir}, Type: "birth", Participants: []string{"person-nope:principal"}})
@@ -1759,7 +1759,7 @@ func TestAdd_CobraWrappersDelegateCleanly(t *testing.T) {
 	addEventOpts = addEventOptions{
 		addCommonOptions: addCommonOptions{ArchivePath: dir, SkipValidate: true},
 		Type:             "birth",
-		Principal:        "person-wrapper",
+		Principals:       []string{"person-wrapper"},
 	}
 	if err := runAddEvent(nil, nil); err != nil {
 		t.Fatalf("runAddEvent: %v", err)

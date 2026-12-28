@@ -178,7 +178,7 @@ var addEventCmd = &cobra.Command{
 	Long: `Create an Event entity in the archive.
 
 --type is required and is validated against the event_types vocabulary.
---principal is a shorthand for adding the named person with role "principal".
+--principal is a shorthand for adding the named person with role "principal"; it is repeatable.
 --participant is repeatable in the form person-id:role.
 At least one of --principal or --participant is required.
 --date must be a valid GLX date string (e.g. 1725-02-25, ABT 1850, JULIAN 1643-02-20).
@@ -561,7 +561,7 @@ func init() {
 	addEventCmd.Flags().StringVar(&addEventOpts.Date, "date", "", "Event date (GLX date string)")
 	addEventCmd.Flags().StringVar(&addEventOpts.Place, "place", "", "Place ID for the event")
 	addEventCmd.Flags().StringVar(&addEventOpts.Title, "title", "", "Optional human-readable title")
-	addEventCmd.Flags().StringVar(&addEventOpts.Principal, "principal", "", "Person ID of the principal subject (shorthand for --participant PERSON-ID:principal)")
+	addEventCmd.Flags().StringArrayVar(&addEventOpts.Principals, "principal", nil, "Person ID of a principal subject (shorthand for --participant PERSON-ID:principal; repeatable)")
 	addEventCmd.Flags().StringArrayVar(&addEventOpts.Participants, "participant", nil, "Additional participant in the form person-id:role (repeatable)")
 	addEventCmd.Flags().StringArrayVar(&addEventOpts.Properties, "property", nil, "Event property in the form key=value; key from event_properties (repeatable)")
 
