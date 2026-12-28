@@ -17,11 +17,15 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+
+	"go.yaml.in/yaml/v3"
 
 	glxlib "github.com/genealogix/glx/go-glx"
 	"github.com/genealogix/glx/go-glx/glxdate"
@@ -47,6 +51,7 @@ type addCommonOptions struct {
 // subcommand; passed to the entity-specific build step.
 type addContext struct {
 	archive *glxlib.GLXFile
+	files   map[string][]byte
 	ids     *glxlib.EntityIDAllocator
 }
 
@@ -56,7 +61,7 @@ func loadAddContext(io *IOStreams, archivePath string) (*addContext, error) {
 	if err := refuseSingleFileArchive("add", archivePath); err != nil {
 		return nil, err
 	}
-	archive, duplicates, err := LoadArchiveWithOptions(archivePath, false)
+	archive, duplicates, files, err := loadArchiveForWrite(archivePath)
 	if err != nil {
 		return nil, fmt.Errorf("loading archive: %w", err)
 	}
@@ -64,7 +69,7 @@ func loadAddContext(io *IOStreams, archivePath string) (*addContext, error) {
 		io.Errorf("Warning: %s\n", d)
 	}
 
-	return &addContext{archive: archive, ids: glxlib.NewEntityIDAllocator(nil, archive)}, nil
+	return &addContext{archive: archive, files: files, ids: glxlib.NewEntityIDAllocator(nil, archive)}, nil
 }
 
 // validEntityIDPattern matches the GLX entity-ID grammar: must start with an
@@ -480,13 +485,90 @@ func finalizeAdd(io *IOStreams, opts *addCommonOptions, ctx *addContext, entityT
 		return nil
 	}
 
-	if _, err := writePartialArchive(opts.ArchivePath, partial); err != nil {
+	if opts.Force && opts.OverrideID != "" && entityIDExists(ctx.archive, entityType, entityID) {
+		added := installPartial(ctx.archive, partial)
+		err := replaceEntityInPlace(io, opts.ArchivePath, ctx, entityType, entityID)
+		uninstallPartial(ctx.archive, added)
+		if err != nil {
+			return err
+		}
+	} else if _, err := writePartialArchive(opts.ArchivePath, partial); err != nil {
+		if errors.Is(err, os.ErrExist) || errors.Is(err, ErrRenameTargetFileExists) {
+			return fmt.Errorf("%w: %s (destination occupied; reload the archive and retry): %w", ErrAddEntityExists, entityID, err)
+		}
+
 		return err
 	}
 
 	fmt.Fprintln(io.MachineOut, entityID)
 
 	return nil
+}
+
+// replaceEntityInPlace writes the entity as ctx.archive now holds it to the
+// file that defines it, refusing a stale snapshot or an unsupported filesystem
+// entry as writeArchiveInPlace does. The rest of the file keeps its comments
+// and any field GLX does not recognize; a file whose shape rules that out is
+// re-serialized with a warning.
+func replaceEntityInPlace(io *IOStreams, archivePath string, ctx *addContext, entityType glxlib.EntityType, entityID string) error {
+	if err := checkInPlaceJournal(archivePath); err != nil {
+		return err
+	}
+	ops, err := planInPlaceWrites(ctx.files, ctx.archive, rewriteChanged)
+	if err != nil || len(ops) == 0 {
+		return err
+	}
+
+	serializer := createSerializer(false, "  ")
+	var reserialized []string
+	for i := range ops {
+		op := &ops[i]
+		if op.oldData == nil || op.newData == nil {
+			continue
+		}
+		if data, ok := replaceEntityPreservingLayout(serializer, op.oldData, op.newData, entityType, entityID); ok {
+			op.newData = data
+		} else {
+			reserialized = append(reserialized, op.relPath)
+		}
+	}
+
+	ordered := orderFileOps(ops)
+	if err := preflightFileOps(archivePath, ordered); err != nil {
+		return err
+	}
+	if err := executeInPlaceOps(archivePath, ordered); err != nil {
+		return err
+	}
+	for _, relPath := range reserialized {
+		io.Errorf("Warning: %s was rewritten; its comments and unrecognized fields were not kept\n", filepath.ToSlash(relPath))
+	}
+
+	return nil
+}
+
+// replaceEntityPreservingLayout returns oldData with only the entity's YAML
+// node replaced by the one in newData, the re-serialized file. It reports
+// ok=false when the result would not load the same as newData.
+func replaceEntityPreservingLayout(serializer *glxlib.DefaultSerializer, oldData, newData []byte, entityType glxlib.EntityType, entityID string) ([]byte, bool) {
+	var oldDoc, newDoc yaml.Node
+	if yaml.Unmarshal(oldData, &oldDoc) != nil || yaml.Unmarshal(newData, &newDoc) != nil ||
+		len(oldDoc.Content) != 1 || len(newDoc.Content) != 1 {
+		return nil, false
+	}
+	oldNode := mappingValue(mappingValue(oldDoc.Content[0], entityType.String()), entityID)
+	newNode := mappingValue(mappingValue(newDoc.Content[0], entityType.String()), entityID)
+	if oldNode == nil || newNode == nil {
+		return nil, false
+	}
+	*oldNode = *newNode
+
+	want, err := serializer.DeserializeSingleFileBytes(newData)
+	if err != nil {
+		return nil, false
+	}
+
+	return encodePreservingLayout(serializer, &oldDoc, oldData, want)
 }
 
 // =============================================================================
@@ -638,12 +720,30 @@ func addPlace(io *IOStreams, opts *addPlaceOptions) error {
 		return err
 	}
 
-	place := &glxlib.Place{
-		Name:      strings.TrimSpace(opts.Name),
-		ParentID:  opts.Parent,
-		Type:      opts.Type,
-		Latitude:  opts.Latitude,
-		Longitude: opts.Longitude,
+	place := &glxlib.Place{}
+	if previous := ctx.archive.Places[opts.OverrideID]; previous != nil && opts.Force {
+		// The flags cannot express a parent history or arbitrary place
+		// properties. Retain the loaded values rather than rebuilding a
+		// reduced place and silently discarding known dated information.
+		*place = *previous
+		if opts.Parent != "" && previous.HasTemporalParent() {
+			return fmt.Errorf("%w: %s; edit the place YAML to preserve its dated parents", ErrAddTemporalParentReplace, opts.OverrideID)
+		}
+	}
+	if name := strings.TrimSpace(opts.Name); name != "" {
+		place.Name = name
+	}
+	if opts.Parent != "" {
+		place.ParentID = opts.Parent
+	}
+	if opts.Type != "" {
+		place.Type = opts.Type
+	}
+	if opts.Latitude != nil {
+		place.Latitude = opts.Latitude
+	}
+	if opts.Longitude != nil {
+		place.Longitude = opts.Longitude
 	}
 	if len(opts.Notes) > 0 {
 		place.Notes = glxlib.NoteList(opts.Notes)
