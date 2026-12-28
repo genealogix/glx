@@ -755,8 +755,9 @@ func buildEventParticipants(archive *glxlib.GLXFile, opts *addEventOptions) ([]g
 		return nil
 	}
 	for _, person := range opts.Principals {
-		if person == "" {
-			continue // an unset shell variable names nobody
+		// An unset shell variable must not silently drop a participant (#1634).
+		if strings.TrimSpace(person) == "" {
+			return nil, ErrAddEventPrincipalEmpty
 		}
 		if err := add(person, glxlib.ParticipantRolePrincipal); err != nil {
 			return nil, err

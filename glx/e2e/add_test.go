@@ -286,7 +286,7 @@ func TestAddEvent_RepeatedPrincipal(t *testing.T) {
 	}
 
 	res := runGLX(t, archive, "add", "event", "--type", "marriage", "--date", "1572-11-10",
-		"--principal", "p-a", "--principal", "", "--principal", "p-b", "--participant", "p-a:principal")
+		"--principal", "p-a", "--principal", "p-b", "--participant", "p-a:principal")
 
 	require.Zero(t, res.exitCode, res.stderr)
 	id := strings.TrimSpace(res.stdout)
@@ -298,8 +298,19 @@ func TestAddEvent_RepeatedPrincipal(t *testing.T) {
 
 	missing := runGLX(t, archive, "add", "event", "--type", "marriage", "--principal", "p-a", "--principal", "p-none")
 	assertExitWithStderr(t, missing, "p-none")
-	none := runGLX(t, archive, "add", "event", "--type", "marriage", "--principal", "")
-	assert.NotZero(t, none.exitCode)
+
+	// An unset shell variable is an error, not a participant silently left out.
+	before := snapshotTree(t, archive)
+	for _, args := range [][]string{
+		{"--principal", ""},
+		{"--principal", "p-a", "--principal", ""},
+		{"--principal", "", "--principal", "p-b"},
+		{"--principal", "", "--participant", "p-a:groom"},
+	} {
+		empty := runGLX(t, archive, append([]string{"add", "event", "--type", "marriage"}, args...)...)
+		assertExitWithStderr(t, empty, "--principal must name a person ID")
+	}
+	assert.Equal(t, before, snapshotTree(t, archive))
 }
 
 // Reproduce #1513 through init's embedded vocabulary, add's flag handling,
