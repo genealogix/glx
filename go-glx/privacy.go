@@ -211,7 +211,8 @@ func buildPersonLifeEventIndex(archive *GLXFile) map[string]personLifeEvents {
 //     participant, scrubs Properties and Notes on those participant entries
 //     so per-participant fields such as name_as_recorded do not leak.
 //   - Removes every assertion whose Subject.Person or Participant.Person is a
-//     living person, or whose Subject.Event was fully redacted.
+//     living person, whose Subject.Relationship names a living participant,
+//     or whose Subject.Event was fully redacted.
 func PrivatizeLiving(archive *GLXFile, now time.Time, thresholdYears int) *PrivatizeResult {
 	result := &PrivatizeResult{}
 	if archive == nil {
@@ -348,9 +349,10 @@ func redactAndScrubEvents(archive *GLXFile, living, fullyRedactedEvents map[stri
 }
 
 // dropAssertionsReferencingLivingPersons removes every assertion whose
-// Subject.Person or Participant.Person is a living person, or whose event was
-// fully redacted. Retaining event evidence would expose its citation text and
-// media when publishing the redacted person's profile.
+// Subject.Person or Participant.Person is a living person, whose relationship
+// names a living participant, or whose event was fully redacted. Retaining that
+// evidence would expose its notes, citation text and media when publishing the
+// redacted person's profile.
 func dropAssertionsReferencingLivingPersons(archive *GLXFile, living, fullyRedactedEvents map[string]bool) int {
 	if len(archive.Assertions) == 0 {
 		return 0
@@ -358,7 +360,9 @@ func dropAssertionsReferencingLivingPersons(archive *GLXFile, living, fullyRedac
 	dropped := 0
 	retained := make(map[string]*Assertion, len(archive.Assertions))
 	for id, assertion := range archive.Assertions {
-		if assertion != nil && (assertionReferencesLivingPerson(assertion, living) || fullyRedactedEvents[assertion.Subject.Event]) {
+		if assertion != nil && (assertionReferencesLivingPerson(assertion, living) ||
+			fullyRedactedEvents[assertion.Subject.Event] ||
+			relationshipHasLivingParticipant(archive.Relationships[assertion.Subject.Relationship], living)) {
 			dropped++
 
 			continue
@@ -371,8 +375,12 @@ func dropAssertionsReferencingLivingPersons(archive *GLXFile, living, fullyRedac
 }
 
 // relationshipHasLivingParticipant reports whether any participant of the
-// relationship — in any role — refers to a living person.
+// relationship — in any role — refers to a living person. A nil relationship
+// has none.
 func relationshipHasLivingParticipant(rel *Relationship, living map[string]bool) bool {
+	if rel == nil {
+		return false
+	}
 	for _, p := range rel.Participants {
 		if p.Person != "" && living[p.Person] {
 			return true
