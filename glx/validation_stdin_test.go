@@ -98,6 +98,26 @@ func TestValidateStdinEntity(t *testing.T) {
 	}
 }
 
+// Only a couple relationship may leave its other participant out (#1243). The
+// schema holds the rule, so validating one entity on stdin applies it too.
+func TestValidateStdinSingleParticipantRelationship(t *testing.T) {
+	for relType, valid := range map[string]bool{
+		"marriage":             true,
+		"civil_union":          true,
+		"common_law_marriage":  true,
+		"partner":              true,
+		"parent_child":         false,
+		"possibly_same_person": false,
+	} {
+		s, _, _ := newTestStreams()
+		entity := "type: " + relType + "\nparticipants:\n  - person: person-a\n"
+		err := validateStdinEntity(s, "relationship", nil, strings.NewReader(entity), defaultShowFirstErrors)
+		if valid != (err == nil) {
+			t.Errorf("%s with one participant: got error %v, want valid=%v", relType, err, valid)
+		}
+	}
+}
+
 func TestCollectionForEntityType(t *testing.T) {
 	cases := []struct {
 		flag string

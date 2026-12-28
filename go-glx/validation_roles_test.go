@@ -211,27 +211,6 @@ func TestStandardVocabulariesLandTerritorySearchResults(t *testing.T) {
 	assert.Contains(t, archive.SearchResultTypes, SearchResultRequiresVisit)
 }
 
-// Only a couple relationship may leave its other participant out (#1243).
-func TestValidateSingleParticipantRelationships(t *testing.T) {
-	one := func(relType string) *Relationship {
-		return &Relationship{Type: relType, Participants: []Participant{{Person: "p-a"}}}
-	}
-	archive := &GLXFile{Relationships: map[string]*Relationship{
-		"rel-child":    one(RelationshipTypeParentChild),
-		"rel-same":     one(RelationshipTypePossiblySamePerson),
-		"rel-marriage": one(RelationshipTypeMarriage),
-		"rel-partner":  one(RelationshipTypePartner),
-	}}
-	result := &ValidationResult{}
-	archive.validateSingleParticipantRelationships(result)
-
-	ids := make([]string, 0, len(result.Errors))
-	for _, e := range result.Errors {
-		ids = append(ids, e.SourceID)
-	}
-	assert.ElementsMatch(t, []string{"rel-child", "rel-same"}, ids)
-}
-
 func TestValidateDuplicateParticipants(t *testing.T) {
 	archive := &GLXFile{
 		Persons: map[string]*Person{"person-a": {}, "person-b": {}},

@@ -67,5 +67,16 @@
       "description": "Research notes"
     }
   },
+  "if": {
+    "required": ["type"],
+    "properties": {
+      "type": { "enum": ["marriage", "civil_union", "common_law_marriage", "partner"] }
+    }
+  },
+  "else": {
+    "properties": {
+      "participants": { "type": "array", "minItems": 2 }
+    }
+  },
   "additionalProperties": false
 }

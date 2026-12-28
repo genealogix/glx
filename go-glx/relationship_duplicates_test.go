@@ -128,6 +128,13 @@ func TestDuplicateRelationships_UnnamedSpouse(t *testing.T) {
 	archive := &GLXFile{Relationships: map[string]*Relationship{"rel-1": first, "rel-2": second}}
 
 	assert.Empty(t, DuplicateRelationships(archive))
+
+	// The same wedding, or the same divorce, is the same marriage.
+	first.StartEvent = "e-1850"
+	assert.Equal(t, map[string][]string{"rel-2": {"rel-1"}}, DuplicateRelationships(archive))
+	assert.Equal(t, []string{"rel-1"}, FindDuplicateRelationship(archive, second, "rel-2"))
+	first.StartEvent, first.EndEvent, second.EndEvent = "", "e-1860", "e-1860"
+	assert.Equal(t, map[string][]string{"rel-2": {"rel-1"}}, DuplicateRelationships(archive))
 }
 
 func TestFindDuplicateRelationship(t *testing.T) {

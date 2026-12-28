@@ -29,9 +29,7 @@ const fieldParticipants = "participants"
 // relationshipSignature returns a key shared by relationships of the same type
 // whose participants are the same people in the same roles, regardless of the
 // order the participants are listed in. Type and role comparison ignores case.
-// It returns "" for a relationship with fewer than two identified
-// participants: two marriages that each name only the same husband may be to
-// different wives, so nothing shows that one repeats the other (#1243).
+// It returns "" for a relationship with no identified participant.
 func relationshipSignature(rel *Relationship) string {
 	parts := make([]string, 0, len(rel.Participants))
 	for _, p := range rel.Participants {
@@ -40,7 +38,7 @@ func relationshipSignature(rel *Relationship) string {
 		}
 		parts = append(parts, p.Person+"\x00"+strings.ToLower(p.Role))
 	}
-	if len(parts) < 2 {
+	if len(parts) == 0 {
 		return ""
 	}
 	sort.Strings(parts)
@@ -59,9 +57,16 @@ func eventRefsConflict(a, b string) bool {
 // relationship as far as their boundaries go: neither their start events nor
 // their end events are both set and different. A couple who married twice
 // (two start events), or whose two unions ended differently (two end events),
-// are two relationships.
+// are two relationships. Relationships that name a single participant must also
+// share a start or end event: two marriages that each name only the same husband
+// may be to different wives (#1243).
 func relationshipBoundsCompatible(a, b *Relationship) bool {
 	if a == nil || b == nil {
+		return false
+	}
+	if (len(a.Participants) == 1 || len(b.Participants) == 1) &&
+		(a.StartEvent == "" || a.StartEvent != b.StartEvent) &&
+		(a.EndEvent == "" || a.EndEvent != b.EndEvent) {
 		return false
 	}
 

@@ -67,7 +67,6 @@ func (glx *GLXFile) Validate() *ValidationResult {
 	view.validatePlaceParentHistory(result)
 	view.validateParticipantRoleContexts(result)
 	view.validateDuplicateParticipants(result)
-	view.validateSingleParticipantRelationships(result)
 
 	// Phase 5: Validate entity-level field formats
 	view.validateEntityFieldFormats(result)
