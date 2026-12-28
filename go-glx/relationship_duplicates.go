@@ -57,9 +57,16 @@ func eventRefsConflict(a, b string) bool {
 // relationship as far as their boundaries go: neither their start events nor
 // their end events are both set and different. A couple who married twice
 // (two start events), or whose two unions ended differently (two end events),
-// are two relationships.
+// are two relationships. Relationships that name a single participant must also
+// share a start or end event: two marriages that each name only the same husband
+// may be to different wives (#1243).
 func relationshipBoundsCompatible(a, b *Relationship) bool {
 	if a == nil || b == nil {
+		return false
+	}
+	if (len(a.Participants) == 1 || len(b.Participants) == 1) &&
+		(a.StartEvent == "" || a.StartEvent != b.StartEvent) &&
+		(a.EndEvent == "" || a.EndEvent != b.EndEvent) {
 		return false
 	}
 
