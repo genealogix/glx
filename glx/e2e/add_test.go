@@ -490,3 +490,37 @@ func TestAddAssertion_Existential(t *testing.T) {
 	require.Zero(t, proof.exitCode, proof.stderr)
 	assert.Contains(t, proof.stdout, "Conclusion: PROVEN")
 }
+
+func TestAdd_PlaceForceBlankNameKeepsName(t *testing.T) {
+	archive := copyExample(t, "basic-family")
+	path := filepath.Join(archive, "places", "place-named.glx")
+	require.NoError(t, os.WriteFile(path, []byte("places:\n  place-named:\n    name: Foo\n"), 0o644))
+	res := runGLX(t, archive, "add", "place", "--id", "place-named", "--force", "--name", "  ", "--type", "city")
+	require.Equal(t, 0, res.exitCode, res.stderr)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "name: Foo")
+	assertArchiveValid(t, archive)
+}
+
+func TestAdd_ForceKeepsNeighborContent(t *testing.T) {
+	archive := copyExample(t, "basic-family")
+	path := filepath.Join(archive, "places", "custom.glx")
+	content := "# header\nplaces:\n  place-one:\n    name: One\n  # remark about Two\n  place-two:\n    name: Two # inline\n    custom_field: keep\n"
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
+	res := runGLX(t, archive, "add", "place", "--id", "place-one", "--force", "--type", "city")
+	require.Equal(t, 0, res.exitCode, res.stderr)
+	assert.NotContains(t, res.stderr, "Warning")
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, strings.Replace(content, "name: One\n", "name: One\n    type: city\n", 1), string(data))
+}
+
+func TestAdd_ForceWarnsWhenLayoutIsLost(t *testing.T) {
+	archive := copyExample(t, "basic-family")
+	path := filepath.Join(archive, "places", "alias.glx")
+	require.NoError(t, os.WriteFile(path, []byte("places:\n  place-one: &one\n    name: One\n  place-two: *one\n"), 0o644))
+	res := runGLX(t, archive, "add", "place", "--id", "place-one", "--force", "--type", "city")
+	require.Equal(t, 0, res.exitCode, res.stderr)
+	assert.Contains(t, res.stderr, "places/alias.glx was rewritten")
+}

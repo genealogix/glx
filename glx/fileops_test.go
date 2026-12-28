@@ -15,6 +15,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -304,4 +305,19 @@ func TestAtomicCreateFile_RefusesOccupiedEntries(t *testing.T) {
 			assert.Empty(t, temps)
 		})
 	}
+}
+
+// Without hard links the file is still created, and still never replaces one.
+func TestAtomicCreateFile_WithoutHardLinks(t *testing.T) {
+	noLinks := func(string, string) error { return errors.ErrUnsupported }
+	dir := t.TempDir()
+	path := filepath.Join(dir, "entity.glx")
+	require.NoError(t, atomicCreateFileWithLink(path, []byte("first"), filePermissions, noLinks))
+	require.ErrorIs(t, atomicCreateFileWithLink(path, []byte("second"), filePermissions, noLinks), os.ErrExist)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "first", string(data))
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Len(t, entries, 1, "temporary files must be cleaned up")
 }

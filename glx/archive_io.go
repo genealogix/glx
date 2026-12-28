@@ -240,8 +240,8 @@ func writeMultiFileArchive(dirPath string, glx *glxlib.GLXFile, validate bool) e
 // directory — vocabulary and metadata output from the serializer is dropped so
 // the existing archive's definitions are preserved. Used by commands that
 // append to an archive rather than rewrite it. Returns the number of entity
-// files written. Existing paths are never replaced. Publication is per file,
-// not a transaction across all entities in the partial archive.
+// files written. Existing paths are never replaced. If a file cannot be
+// created, the ones already created are removed again.
 func writePartialArchive(dirPath string, partial *glxlib.GLXFile) (int, error) {
 	serializer := createSerializer(false, "  ")
 
@@ -270,17 +270,42 @@ func writePartialArchive(dirPath string, partial *glxlib.GLXFile) (int, error) {
 	if err := preflightFileOps(dirPath, ops); err != nil {
 		return 0, err
 	}
-	for i, op := range ops {
-		absPath := filepath.Join(dirPath, op.relPath)
-		if err := os.MkdirAll(filepath.Dir(absPath), dirPermissions); err != nil {
-			return i, fmt.Errorf("creating entity directory: %w", err)
-		}
-		if err := atomicCreateFile(absPath, op.newData, filePermissions); err != nil {
-			return i, fmt.Errorf("creating %s: %w", op.relPath, err)
-		}
+	if err := createFiles(dirPath, ops, atomicCreateFile); err != nil {
+		return 0, err
 	}
 
 	return len(entityFiles), nil
+}
+
+// createFiles creates every op's file with create, or none of them: the
+// entities can reference each other, so a failure removes the files already
+// created, and an interrupt waits until all are written or removed.
+func createFiles(dirPath string, ops []fileOp, create func(path string, data []byte, perm os.FileMode) error) error {
+	release := holdInterrupts()
+	defer release()
+
+	createdDirs := missingParentDirs(dirPath, ops)
+	for i, op := range ops {
+		absPath := filepath.Join(dirPath, op.relPath)
+		err := os.MkdirAll(filepath.Dir(absPath), dirPermissions)
+		if err == nil {
+			err = create(absPath, op.newData, filePermissions)
+		}
+		if err == nil {
+			continue
+		}
+
+		err = fmt.Errorf("creating %s: %w", op.relPath, err)
+		if rbErr := rollbackFileOps(dirPath, ops[:i]); rbErr != nil {
+			// rbErr names each file that was written and is still there.
+			err = fmt.Errorf("%w; %w: %w", err, errRollbackIncomplete, rbErr)
+		}
+		removeEmptyDirs(createdDirs)
+
+		return err
+	}
+
+	return nil
 }
 
 // mergeStandardVocabularies loads standard vocabularies into a GLXFile,
