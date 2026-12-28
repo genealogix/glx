@@ -36,7 +36,8 @@ type ExportFamily struct {
 // childFamilyRef stores a child's family reference with pedigree info.
 type childFamilyRef struct {
 	FamilyXRef string
-	Pedigree   string // "birth", "adopted", "foster", or "" for generic
+	Pedigree   string          // "birth", "adopted", "foster", or "" for generic
+	Standing   []*GEDCOMRecord // STAT and NOTEs when the link is not settled
 }
 
 // reconstructFamilies scans relationships to build ExportFamily structures.
@@ -125,6 +126,17 @@ func reconstructFamilies(expCtx *ExportContext) {
 	// Step 3: Put children in birth order within each family, as GEDCOM
 	// expects CHIL lines to run, and assign XRefs
 	order := NewBirthOrder(expCtx.GLX)
+	parentRelsByChild := make(map[string][]string)
+	for _, relID := range relIDs {
+		rel := expCtx.GLX.Relationships[relID]
+		if rel == nil || !isParentChildType(rel.Type) {
+			continue
+		}
+		_, childIDs := extractParentChildIDs(rel)
+		for _, childID := range childIDs {
+			parentRelsByChild[childID] = append(parentRelsByChild[childID], relID)
+		}
+	}
 	for i, family := range expCtx.Families {
 		order.Sort(family.ChildIDs)
 		xref := fmt.Sprintf("@F%d@", i+1)
@@ -148,6 +160,7 @@ func reconstructFamilies(expCtx *ExportContext) {
 				expCtx.PersonChildFamilies[childID], childFamilyRef{
 					FamilyXRef: xref,
 					Pedigree:   pedi,
+					Standing:   parentageStandingRecords(childID, family, parentRelsByChild[childID], expCtx),
 				},
 			)
 		}
