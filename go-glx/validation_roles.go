@@ -107,6 +107,26 @@ func articleFor(word string) string {
 	return "a"
 }
 
+// validateSingleParticipantRelationships reports a relationship that lists one
+// participant, unless it is a couple relationship: a marriage to an unnamed
+// spouse is still a fact about the known one, but a parent-child link with only
+// a child says nothing (#1243). An empty list or missing
+// type is left to the JSON schema.
+func (glx *GLXFile) validateSingleParticipantRelationships(result *ValidationResult) {
+	for id, rel := range glx.Relationships {
+		if rel == nil || rel.Type == "" || len(rel.Participants) != 1 || IsCoupleRelationshipType(rel.Type) {
+			continue
+		}
+		result.Errors = append(result.Errors, ValidationError{
+			SourceType:  EntityTypeRelationships,
+			SourceID:    id,
+			SourceField: fieldParticipants,
+			Message: fmt.Sprintf("%s[%s]: a %q relationship needs at least two participants; only a couple relationship may list one",
+				EntityTypeRelationships, id, rel.Type),
+		})
+	}
+}
+
 // participantRoleKey identifies the rows of a participant list that name one
 // person in one role.
 type participantRoleKey struct{ Person, Role string }

@@ -29,7 +29,9 @@ const fieldParticipants = "participants"
 // relationshipSignature returns a key shared by relationships of the same type
 // whose participants are the same people in the same roles, regardless of the
 // order the participants are listed in. Type and role comparison ignores case.
-// It returns "" for a relationship with no identified participant.
+// It returns "" for a relationship with fewer than two identified
+// participants: two marriages that each name only the same husband may be to
+// different wives, so nothing shows that one repeats the other (#1243).
 func relationshipSignature(rel *Relationship) string {
 	parts := make([]string, 0, len(rel.Participants))
 	for _, p := range rel.Participants {
@@ -38,7 +40,7 @@ func relationshipSignature(rel *Relationship) string {
 		}
 		parts = append(parts, p.Person+"\x00"+strings.ToLower(p.Role))
 	}
-	if len(parts) == 0 {
+	if len(parts) < 2 {
 		return ""
 	}
 	sort.Strings(parts)
