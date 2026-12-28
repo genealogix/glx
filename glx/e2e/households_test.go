@@ -66,7 +66,7 @@ func TestCensusAddHeadOnly_ThenHouseholds(t *testing.T) {
 	text := runGLX(t, archive, "households", "person-robert-thompson", "--neighbors")
 	require.Equal(t, 0, text.exitCode, text.stderr)
 	assert.Contains(t, text.stdout, "Households for Robert Thompson (person-robert-thompson):")
-	assert.Contains(t, text.stdout, "Josiah Thompson (person-josiah-thompson) — head")
+	assert.Regexp(t, `Josiah Thompson \(person-`+hexID+`\) — head`, text.stdout)
 	assert.Contains(t, text.stdout, "Robert Thompson (person-robert-thompson) — household member, counted, not named")
 	assert.Contains(t, text.stdout, "1 male under 5")
 	assert.Contains(t, text.stdout, "Henry Jeffries — previous household, page 12")

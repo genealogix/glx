@@ -46,7 +46,8 @@ referenced start/end events are fully redacted (this covers marriages
 between living spouses). On every other event that names a living person
 as a non-subject participant, the per-participant Properties and Notes are
 scrubbed so fields like name_as_recorded do not leak. Assertions whose
-subject or participant is a living person are dropped.
+subject or participant is a living person, or whose subject is a
+relationship that names one, are dropped.
 
 Free-text fields on Sources, Citations, Repositories, and Media are NOT
 scanned. If you have included living-person names or contact information

@@ -109,10 +109,19 @@ func entityCounts(g *glxlib.GLXFile) counts {
 	}
 }
 
+// mergeOptions holds the flags of `glx merge`.
+type mergeOptions struct {
+	Preview   bool
+	Threshold float64
+	// SameIDs says that a shared ID always means the same entity, as in two
+	// edited copies of one archive, so the destination's version is kept.
+	SameIDs bool
+}
+
 // mergeArchives loads two archives, merges src into dest, and saves.
 //
 //nolint:gocognit,gocyclo // top-level orchestrator: load + path-resolve + preview branch + merge + media plan + save
-func mergeArchives(srcPath, destPath string, preview bool, threshold float64) error {
+func mergeArchives(srcPath, destPath string, opts mergeOptions) error {
 	// Resolve to absolute paths so "." is reported, and compared by the media
 	// planner, as the directory it names.
 	var err error
@@ -136,12 +145,18 @@ func mergeArchives(srcPath, destPath string, preview bool, threshold float64) er
 	destIsDir := destInfo.IsDir()
 
 	if destIsDir {
+		// A directory holding a single-file archive would get multi-file
+		// entity files written beside the single file, which silently lacks
+		// them (#1356). Merging into the .glx file itself is supported.
+		if err := refuseSingleFileArchive("merge", destPath); err != nil {
+			return err
+		}
 		loaded, dupes, files, loadErr := loadArchiveForWrite(destPath)
 		if loadErr != nil {
 			return fmt.Errorf("failed to load destination archive: %w", loadErr)
 		}
 		for _, d := range dupes {
-			fmt.Fprintf(os.Stderr, "Warning (dest): %s\n", d)
+			termErrorf("Warning (dest): %s\n", d)
 		}
 		dest = loaded
 		destFiles = files
@@ -166,7 +181,7 @@ func mergeArchives(srcPath, destPath string, preview bool, threshold float64) er
 			return fmt.Errorf("failed to load source archive: %w", loadErr)
 		}
 		for _, d := range dupes {
-			fmt.Fprintf(os.Stderr, "Warning (src): %s\n", d)
+			termErrorf("Warning (src): %s\n", d)
 		}
 		src = loaded
 	} else {
@@ -177,16 +192,35 @@ func mergeArchives(srcPath, destPath string, preview bool, threshold float64) er
 		src = loaded
 	}
 
+	// Records of independent archives can share an ID by accident (#1668), so
+	// the source's get their own before anything compares or merges the two.
+	var reassigned []glxlib.ReassignedID
+	var links []glxlib.PossibleDuplicateLink
+	if !opts.SameIDs {
+		differentMedia, mediaErr := mediaWithDifferentFiles(srcPath, destPath, src, dest)
+		if mediaErr != nil {
+			return fmt.Errorf("planning source media copies: %w", mediaErr)
+		}
+		src, reassigned, err = glxlib.SeparateSharedIDs(dest, src, differentMedia...)
+		if err != nil {
+			return fmt.Errorf("comparing entity IDs: %w", err)
+		}
+		links, err = glxlib.FindPossibleDuplicateLinks(dest, src)
+		if err != nil {
+			return fmt.Errorf("looking for people in both archives: %w", err)
+		}
+	}
+
 	// Run cross-archive duplicate detection before merge (both archives still intact).
 	// Snapshot dest person IDs so labels can attribute each person to the archive
 	// it originated in — post-merge, dest contains src persons too, which would
 	// collapse the dest/src distinction the label needs.
 	var dupResult *glxlib.DuplicateResult
 	var origDestPersonIDs map[string]struct{}
-	if preview {
+	if opts.Preview {
 		var dupErr error
 		dupResult, dupErr = glxlib.FindCrossArchiveDuplicates(dest, src, glxlib.DuplicateOptions{
-			Threshold: threshold,
+			Threshold: opts.Threshold,
 		})
 		if dupErr != nil {
 			return fmt.Errorf("failed to detect cross-archive duplicates: %w", dupErr)
@@ -199,6 +233,10 @@ func mergeArchives(srcPath, destPath string, preview bool, threshold float64) er
 
 	// Merge
 	result := mergeArchivesInMemory(dest, src)
+	if err := glxlib.AddPossibleDuplicateLinks(dest, links); err != nil {
+		return fmt.Errorf("linking people in both archives: %w", err)
+	}
+	result.NewRelationships += len(links)
 
 	// Plan source media binary copies after the merge, so equality is judged
 	// on the URIs the source archive wrote. A source entity the merge added is
@@ -227,23 +265,26 @@ func mergeArchives(srcPath, destPath string, preview bool, threshold float64) er
 	}
 
 	// Report
-	fmt.Printf("Merging %s into %s\n\n", srcPath, destPath)
+	termPrintf("Merging %s into %s\n\n", srcPath, destPath)
 	printMergeReport(result)
+	reassigned = printMissingReferences(reassigned)
+	printReassignedIDs(reassigned, dest, opts.Preview)
+	printPossibleDuplicateLinks(links, dest)
 
 	// Show cross-archive duplicates in preview mode
-	if preview && dupResult != nil {
+	if opts.Preview && dupResult != nil {
 		printCrossArchiveDuplicates(dupResult, dest, src, origDestPersonIDs)
 	}
 
-	if preview {
+	if opts.Preview {
 		if result.MediaFilesPlanned > 0 {
-			fmt.Printf("\n  Would copy %d media file(s) into %s", result.MediaFilesPlanned, glxlib.MediaFilesDir)
+			termPrintf("\n  Would copy %d media file(s) into %s", result.MediaFilesPlanned, glxlib.MediaFilesDir)
 			if result.MediaFilesRenamed > 0 {
-				fmt.Printf(" (%d renamed to avoid name collisions)", result.MediaFilesRenamed)
+				termPrintf(" (%d renamed to avoid name collisions)", result.MediaFilesRenamed)
 			}
-			fmt.Println("")
+			termPrintln("")
 		}
-		fmt.Println("\n(preview — no files written)")
+		termPrintln("\n(preview — no files written)")
 
 		return nil
 	}
@@ -318,7 +359,7 @@ func warnOrphanSourceMedia(srcPath string, src *glxlib.GLXFile) {
 	}
 	srcFiles, err := archiveMediaFilesDir(srcPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: could not inspect source media/files: %v; single-file destination cannot hold binaries, so they will not be copied. Merged Media URIs may dangle.\n", err)
+		termErrorf("Warning: could not inspect source media/files: %v; single-file destination cannot hold binaries, so they will not be copied. Merged Media URIs may dangle.\n", err)
 
 		return
 	}
@@ -327,22 +368,81 @@ func warnOrphanSourceMedia(srcPath string, src *glxlib.GLXFile) {
 	}
 	entries, err := listMediaFilenames(srcFiles)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: could not read source media/files: %v; single-file destination cannot hold binaries, so they will not be copied. Merged Media URIs may dangle.\n", err)
+		termErrorf("Warning: could not read source media/files: %v; single-file destination cannot hold binaries, so they will not be copied. Merged Media URIs may dangle.\n", err)
 
 		return
 	}
 	if len(entries) == 0 {
 		return
 	}
-	fmt.Fprintf(os.Stderr,
+	termErrorf(
 		"Warning: source has %d file(s) under %s; single-file destination cannot hold binaries, so they will not be copied. Merged Media URIs may dangle.\n",
 		len(entries), glxlib.MediaFilesDir,
 	)
 }
 
+// printMissingReferences lists the references to entities the source lacks,
+// which need fixing by hand, and returns the entities it does have.
+func printMissingReferences(reassigned []glxlib.ReassignedID) []glxlib.ReassignedID {
+	var present, missing []glxlib.ReassignedID
+	for _, entity := range reassigned {
+		if entity.Missing {
+			missing = append(missing, entity)
+		} else {
+			present = append(present, entity)
+		}
+	}
+	if len(missing) > 0 {
+		termPrintf("\n  Missing from the source (%d — the destination uses the ID, so references to it got a new one):\n", len(missing))
+		for _, entity := range missing {
+			termPrintf("    %s: %s → %s\n", entity.EntityType, entity.OldID, entity.NewID)
+		}
+	}
+
+	return present
+}
+
+// printReassignedIDs says which source entities got a new ID: people by name,
+// all of them in a preview, and the rest as counts.
+func printReassignedIDs(reassigned []glxlib.ReassignedID, merged *glxlib.GLXFile, all bool) {
+	if len(reassigned) == 0 {
+		return
+	}
+	const shown = 20
+	totals := make(map[glxlib.EntityType]int)
+	termPrintf("\n  New IDs (%d — the destination uses the old ID for something else):\n", len(reassigned))
+	for _, entity := range reassigned {
+		totals[entity.EntityType]++
+		if entity.EntityType == glxlib.EntityTypePersons && (all || totals[entity.EntityType] <= shown) {
+			termPrintf("    %s → %s  %s\n", entity.OldID, entity.NewID, personLabel(merged, entity.NewID))
+		}
+	}
+	if more := totals[glxlib.EntityTypePersons] - shown; more > 0 && !all {
+		termPrintf("    and %d more persons (--preview lists all)\n", more)
+	}
+	for _, kind := range glxlib.AllEntityTypes {
+		if kind != glxlib.EntityTypePersons && totals[kind] > 0 {
+			termPrintf("    %d %s\n", totals[kind], kind)
+		}
+	}
+	termPrintln("  If these are two copies of one archive, merge with --same-ids instead.")
+	termPrintln("  Merging this source again would add these records again.")
+}
+
+// printPossibleDuplicateLinks names the people the merge links for review.
+func printPossibleDuplicateLinks(links []glxlib.PossibleDuplicateLink, merged *glxlib.GLXFile) {
+	if len(links) == 0 {
+		return
+	}
+	termPrintf("\n  Possibly the same person (%d — linked with possibly_same_person for review):\n", len(links))
+	for _, link := range links {
+		termPrintf("    %s and %s  %s  (score: %.2f)\n", link.DestPerson, link.SourcePerson, personLabel(merged, link.SourcePerson), link.Score)
+	}
+}
+
 func printMergeReport(result *mergeResult) {
 	if result.TotalNew() > 0 {
-		fmt.Println("  New entities:")
+		termPrintln("  New entities:")
 		printEntityCount("persons", result.NewPersons)
 		printEntityCount("events", result.NewEvents)
 		printEntityCount("relationships", result.NewRelationships)
@@ -355,28 +455,28 @@ func printMergeReport(result *mergeResult) {
 		printEntityCount("studies", result.NewStudies)
 		printEntityCount("media", result.NewMedia)
 	} else {
-		fmt.Println("  No new entities to merge.")
+		termPrintln("  No new entities to merge.")
 	}
 
 	if len(result.Conflicts) > 0 {
-		fmt.Printf("\n  Conflicts (%d — skipped, destination kept):\n", len(result.Conflicts))
+		termPrintf("\n  Conflicts (%d — skipped, destination kept):\n", len(result.Conflicts))
 		for _, d := range result.Conflicts {
-			fmt.Printf("    %s\n", d)
+			termPrintf("    %s\n", d)
 		}
 	}
 
 	if result.IdenticalEntities > 0 {
-		fmt.Printf("\n  %d identical entities skipped\n", result.IdenticalEntities)
+		termPrintf("\n  %d identical entities skipped\n", result.IdenticalEntities)
 	}
 
 	if result.IdenticalVocabulary > 0 {
-		fmt.Printf("\n  %d identical vocabulary/property entries skipped\n", result.IdenticalVocabulary)
+		termPrintf("\n  %d identical vocabulary/property entries skipped\n", result.IdenticalVocabulary)
 	}
 }
 
 func printEntityCount(name string, count int) {
 	if count > 0 {
-		fmt.Printf("    %d %s\n", count, name)
+		termPrintf("    %d %s\n", count, name)
 	}
 }
 
@@ -387,14 +487,14 @@ func printMediaCopyReport(result *mergeResult) {
 	if result.MediaFilesPlanned == 0 {
 		return
 	}
-	fmt.Printf("  Media files: %d copied", result.MediaFilesCopied)
+	termPrintf("  Media files: %d copied", result.MediaFilesCopied)
 	if result.MediaFilesRenamed > 0 {
-		fmt.Printf(", %d renamed to avoid name collisions", result.MediaFilesRenamed)
+		termPrintf(", %d renamed to avoid name collisions", result.MediaFilesRenamed)
 	}
 	if result.MediaFilesSkipped > 0 {
-		fmt.Printf(", %d skipped (entity conflict)", result.MediaFilesSkipped)
+		termPrintf(", %d skipped (entity conflict)", result.MediaFilesSkipped)
 	}
-	fmt.Println("")
+	termPrintln("")
 }
 
 // printCrossArchiveDuplicates renders potential duplicates found between two archives.
@@ -403,19 +503,19 @@ func printMediaCopyReport(result *mergeResult) {
 // origin archive.
 func printCrossArchiveDuplicates(result *glxlib.DuplicateResult, dest, src *glxlib.GLXFile, origDestPersonIDs map[string]struct{}) {
 	if len(result.Pairs) == 0 {
-		fmt.Printf("\n  No potential cross-archive duplicates found (threshold: %.2f)\n", result.Threshold)
+		termPrintf("\n  No potential cross-archive duplicates found (threshold: %.2f)\n", result.Threshold)
 
 		return
 	}
 
-	fmt.Printf("\n  Potential cross-archive duplicates (%d, threshold: %.2f):\n", len(result.Pairs), result.Threshold)
+	termPrintf("\n  Potential cross-archive duplicates (%d, threshold: %.2f):\n", len(result.Pairs), result.Threshold)
 	for _, pair := range result.Pairs {
 		nameA := crossArchivePersonLabel(pair.PersonA, dest, src, origDestPersonIDs)
 		nameB := crossArchivePersonLabel(pair.PersonB, dest, src, origDestPersonIDs)
-		fmt.Printf("    %s ↔ %s  (score: %.2f)\n", nameA, nameB, pair.Score)
+		termPrintf("    %s ↔ %s  (score: %.2f)\n", nameA, nameB, pair.Score)
 		for _, sig := range pair.Signals {
 			if sig.Score > 0 {
-				fmt.Printf("      %s: %.2f (%s)\n", sig.Name, sig.Score, sig.Detail)
+				termPrintf("      %s: %.2f (%s)\n", sig.Name, sig.Score, sig.Detail)
 			}
 		}
 	}

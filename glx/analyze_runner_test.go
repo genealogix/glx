@@ -15,8 +15,12 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	glxlib "github.com/genealogix/glx/go-glx"
@@ -777,14 +781,14 @@ func TestAnalyzeConflicts_TemporalListsOverlappingOnly(t *testing.T) {
 }
 
 func TestAnalyzeConflicts_TemporalPropertiesExample(t *testing.T) {
-	archive, err := loadArchiveForAnalyze("../docs/examples/temporal-properties")
+	archive, err := loadArchiveForRead(SystemIOStreams(), "../docs/examples/temporal-properties")
 	require.NoError(t, err)
 
 	require.Empty(t, mustAnalyzeConflicts(archive))
 }
 
 func TestAnalyzeConflicts_TemporalPropertiesExampleSingleFile(t *testing.T) {
-	archive, err := loadArchiveForAnalyze("../docs/examples/temporal-properties/archive.glx")
+	archive, err := loadArchiveForRead(SystemIOStreams(), "../docs/examples/temporal-properties/archive.glx")
 	require.NoError(t, err)
 
 	require.Empty(t, mustAnalyzeConflicts(archive))
@@ -2595,4 +2599,15 @@ func findSubstring(s, substr string) bool {
 	}
 
 	return false
+}
+
+func TestShowAnalysis_LoadErrorPrefixedOnce(t *testing.T) {
+	t.Setenv("GLX_CACHE", "off")
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "persons"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "persons", "bad.glx"), []byte("persons: [unclosed\n"), 0o644))
+
+	err := showAnalysis(dir, "", "", "", "")
+	require.Error(t, err)
+	assert.Equal(t, 1, strings.Count(err.Error(), "failed to load archive"), err.Error())
 }

@@ -42,7 +42,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: 'npm'
@@ -93,3 +93,25 @@ jobs:
           done
           echo "::error::npm audit could not reach the registry after $attempts attempts"
           exit 1
+
+  # The matrix only reports `npm Audit (<package>)`, so this job gives the
+  # ruleset one `npm Audit` context to require, whatever trees the matrix has
+  # (#927). Its name: must match that context.
+  npm-audit-result:
+    name: npm Audit
+    needs: npm-audit
+    # Without always() a failed matrix would skip this job, and a skipped job
+    # counts as success.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check matrix results
+        env:
+          RESULT: ${{ needs.npm-audit.result }}
+        run: |
+          echo "npm Audit matrix result: $RESULT"
+          if [ "$RESULT" != "success" ]; then
+            echo "::error::npm Audit did not succeed for every package (result: $RESULT)"
+            exit 1
+          fi

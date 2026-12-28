@@ -77,10 +77,14 @@ func TestCensusAdd_FromInsideArchiveRoot(t *testing.T) {
 	diff := diffTrees(before, snapshotTree(t, archive))
 	assert.Empty(t, diff.changed, "census add only adds files")
 	assert.Empty(t, diff.removed)
-	assert.Contains(t, diff.created, "persons/person-hannah-webb.glx")
-	assert.Contains(t, diff.created, "events/event-1880-census-place-springfield-thompson.glx")
-	assert.Contains(t, diff.created, "citations/citation-1880-census-place-springfield-thompson.glx")
 	assert.Len(t, diff.created, 20)
+	perDir := map[string]int{}
+	for _, file := range diff.created {
+		assert.Regexp(t, `^[a-z]+/[a-z]+-`+hexID+`\.glx$`, file)
+		perDir[filepath.Dir(file)]++
+	}
+	assert.Equal(t, 1, perDir["persons"], "only Hannah Webb is new")
+	assert.Equal(t, 1, perDir["citations"])
 
 	// Clean, not merely valid: census output used to write age_at_event as
 	// an int against a string-typed property, warning on every member.
@@ -94,10 +98,12 @@ func TestCensusAdd_ArchiveFlagFromOutside(t *testing.T) {
 	archive := copyExample(t, "basic-family")
 	tpl := writeCensusTemplate(t)
 
+	before := snapshotTree(t, archive)
+
 	res := runGLX(t, t.TempDir(), "census", "add", "--from", tpl, "--archive", archive)
 
 	require.Equal(t, 0, res.exitCode, res.stderr)
-	assert.FileExists(t, filepath.Join(archive, "persons", "person-hannah-webb.glx"))
+	assert.Len(t, diffTrees(before, snapshotTree(t, archive)).created, 20)
 	assertArchiveValid(t, archive)
 }
 
@@ -109,7 +115,7 @@ func TestCensusAdd_DryRunWritesNothing(t *testing.T) {
 	res := runGLX(t, archive, "census", "add", "--from", tpl, "--dry-run", "--verbose")
 
 	require.Equal(t, 0, res.exitCode, res.stderr)
-	assert.Contains(t, res.stdout, "+ person-hannah-webb")
+	assert.Regexp(t, `\+ person-`+hexID+`  Hannah Webb`, res.stdout)
 	assert.Contains(t, res.stdout, "= person-robert-thompson")
 	assert.Contains(t, res.stdout, "dry run")
 	assertTreeUnchanged(t, before, archive)

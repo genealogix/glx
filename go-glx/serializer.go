@@ -48,7 +48,10 @@ type SerializerOptions struct {
 	// Validate determines whether to validate the archive before serialization
 	Validate bool
 
-	// Pretty determines whether to use pretty-print formatting (indentation, etc.)
+	// Pretty is ignored: YAML output has one form, and nothing ever read it.
+	//
+	// Deprecated: drop the field. It is kept for one release so code that sets
+	// it still compiles, and will be removed after that (#1465).
 	Pretty bool
 
 	// Indent specifies the indentation string for YAML output (default: "  ")
@@ -68,7 +71,6 @@ type SerializerOptions struct {
 func DefaultSerializerOptions() *SerializerOptions {
 	return &SerializerOptions{
 		Validate: true,
-		Pretty:   true,
 		Indent:   "  ",
 	}
 }

@@ -112,8 +112,25 @@ Comment: Date-string corpus sampled by shape from GEDCOM DATE values, plus
  golden files of the parser's expected output. Bare date strings carry no
  authorship; the sampling and expected outcomes are project test fixtures.
 
+Files: glx/e2e/testdata/snapshots/*
+Copyright: 2025 Oracynth, Inc.
+License: Apache-2.0
+Comment: Golden CLI output for TestReadCommands_OutputSnapshots. Each file is the
+ exact stdout of one command, so none can carry an inline SPDX header without
+ changing the output being compared.
+
 Files: go-glx/testdata/conflict-verdicts.json
 Copyright: 2025 Oracynth, Inc.
 License: Apache-2.0
 Comment: Shared conflict-engine behavior fixture, including qualifier cases
  adapted from Mo Sattler's contribution in PR #1227.
+
+Files: docs/rfcs/media-regions/antietam.jpg
+Copyright: 1862 Alexander Gardner
+License: LicenseRef-US-Public-Domain
+Comment: Library of Congress LC-DIG-cwpb-01131; no known restrictions.
+
+Files: docs/rfcs/media-regions/amendment.jpg
+Copyright: NONE
+License: LicenseRef-US-Public-Domain
+Comment: U.S. Congressional joint resolution, National Archives NAID 596314.

@@ -1,5 +1,10 @@
 sources:
   source-register:
     title: "Parish Register"
+    # Dangling entity reference in an archive that does have repositories, so
+    # the check must compare against the IDs that exist.
     repository: repository-nonexistent
-
+  source-typed:
+    title: "Bishop's Transcript"
+    # Broken vocabulary reference (source_types), not an entity reference.
+    type: source-type-nonexistent

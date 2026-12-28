@@ -11,8 +11,12 @@ Create a place entity
 
 Create a Place entity in the archive.
 
---name is required (or --id). --parent must reference an existing place.
+--name is required (or --id). --parent accepts a single existing place ID.
 --type is validated against the place_types vocabulary.
+
+With --id and --force, omitted fields retain their existing values, including
+properties and dated parent histories. --parent cannot replace a dated parent
+history; edit the place YAML to change those dates and parent references.
 
 ```
 glx add place [flags]
@@ -38,7 +42,7 @@ glx add place [flags]
       --dry-run[=true|false]         Print what would be created without writing files
       --force[=true|false]           Overwrite an existing entity with the chosen ID
   -h, --help[=true|false]            help for place
-      --id string                    Override the derived entity ID
+      --id string                    Entity ID to use as typed (default: a generated ID such as person-a3f8d2c1)
       --lat float                    Latitude (decimal degrees)
       --lng float                    Longitude (decimal degrees)
       --name string                  Place name (required unless --id is given)

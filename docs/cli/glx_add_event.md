@@ -12,7 +12,7 @@ Create an event entity
 Create an Event entity in the archive.
 
 --type is required and is validated against the event_types vocabulary.
---principal is a shorthand for adding the named person with role "principal".
+--principal is a shorthand for adding the named person with role "principal"; it is repeatable.
 --participant is repeatable in the form person-id:role.
 At least one of --principal or --participant is required.
 --date must be a valid GLX date string (e.g. 1725-02-25, ABT 1850, JULIAN 1643-02-20).
@@ -52,11 +52,11 @@ glx add event [flags]
       --dry-run[=true|false]         Print what would be created without writing files
       --force[=true|false]           Overwrite an existing entity with the chosen ID
   -h, --help[=true|false]            help for event
-      --id string                    Override the derived entity ID
+      --id string                    Entity ID to use as typed (default: a generated ID such as person-a3f8d2c1)
       --note stringArray             Free-text note (repeatable)
       --participant stringArray      Additional participant in the form person-id:role (repeatable)
       --place string                 Place ID for the event
-      --principal string             Person ID of the principal subject (shorthand for --participant PERSON-ID:principal)
+      --principal stringArray        Person ID of a principal subject (shorthand for --participant PERSON-ID:principal; repeatable)
       --property stringArray         Event property in the form key=value; key from event_properties (repeatable)
       --skip-validate[=true|false]   Skip whole-archive validation after adding (vocab and reference checks still run)
       --title string                 Optional human-readable title

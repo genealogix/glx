@@ -69,7 +69,7 @@ func addStreams() *IOStreams {
 // per-subcommand options struct so flag values land in the right slot.
 func addCommonFlags(cmd *cobra.Command, dest *addCommonOptions) {
 	cmd.Flags().StringVarP(&dest.ArchivePath, "archive", "a", ".", "Archive path (directory)")
-	cmd.Flags().StringVar(&dest.OverrideID, "id", "", "Override the derived entity ID")
+	cmd.Flags().StringVar(&dest.OverrideID, "id", "", "Entity ID to use as typed (default: a generated ID such as person-a3f8d2c1)")
 	cmd.Flags().BoolVar(&dest.Force, "force", false, "Overwrite an existing entity with the chosen ID")
 	cmd.Flags().BoolVar(&dest.SkipValidate, "skip-validate", false, "Skip whole-archive validation after adding (vocab and reference checks still run)")
 	cmd.Flags().BoolVar(&dest.DryRun, "dry-run", false, "Print what would be created without writing files")
@@ -91,8 +91,8 @@ var addPersonCmd = &cobra.Command{
 	Short: "Create a person entity",
 	Long: `Create a Person entity in the archive.
 
-At least one of --given, --surname, or --id must be supplied. The derived ID
-is "person-GIVEN-SURNAME" with each part slug-lowercased; --id overrides it.
+At least one of --given, --surname, or --id must be supplied. The ID is
+"person-" plus 8 random hex characters unless --id gives another.
 
 Sex (recorded sex, GEDCOM SEX) and gender (self-identified) are validated
 against the archive's sex_types and gender_types vocabularies. Standard
@@ -137,8 +137,12 @@ var addPlaceCmd = &cobra.Command{
 	Short: "Create a place entity",
 	Long: `Create a Place entity in the archive.
 
---name is required (or --id). --parent must reference an existing place.
---type is validated against the place_types vocabulary.`,
+--name is required (or --id). --parent accepts a single existing place ID.
+--type is validated against the place_types vocabulary.
+
+With --id and --force, omitted fields retain their existing values, including
+properties and dated parent histories. --parent cannot replace a dated parent
+history; edit the place YAML to change those dates and parent references.`,
 	Example: `  # Top-level place (country)
   glx add place --name "Germany" --type country --archive ./archive
 
@@ -174,7 +178,7 @@ var addEventCmd = &cobra.Command{
 	Long: `Create an Event entity in the archive.
 
 --type is required and is validated against the event_types vocabulary.
---principal is a shorthand for adding the named person with role "principal".
+--principal is a shorthand for adding the named person with role "principal"; it is repeatable.
 --participant is repeatable in the form person-id:role.
 At least one of --principal or --participant is required.
 --date must be a valid GLX date string (e.g. 1725-02-25, ABT 1850, JULIAN 1643-02-20).
@@ -363,7 +367,9 @@ var addAssertionCmd = &cobra.Command{
 Exactly one of --subject-person, --subject-event, --subject-relationship,
 --subject-place is required. The payload is either --property + --value (for
 fact assertions) or --participant person-id:role (for participant assertions);
-the two payload forms are mutually exclusive.
+the two payload forms are mutually exclusive. With neither, the assertion is
+existential: it says the evidence shows that the subject exists, which is how
+to source a relationship. It needs at least one --source, --citation or --media.
 
 --confidence is validated against the confidence_levels vocabulary. --source,
 --citation, and --media are each repeatable and must reference existing
@@ -379,6 +385,11 @@ entities.`,
   glx add assertion --subject-event event-christening-johann \
     --participant person-anna:godparent \
     --citation citation-fs-jungk \
+    --archive ./archive
+
+  # Existential assertion (the evidence shows this relationship exists)
+  glx add assertion --subject-relationship rel-johann-anna \
+    --citation citation-fs-jungk --status proven \
     --archive ./archive`,
 	Args: cobra.NoArgs,
 	RunE: runAddAssertion,
@@ -405,8 +416,8 @@ once, then append searches to it with "glx add search".
 
 At most one of --subject-person, --subject-event, --subject-relationship,
 --subject-place may be given. --status is validated against the
-research_log_status_types vocabulary. The derived ID is "research-log-" plus
-the --title, else the subject, else the --objective; --id overrides it.
+research_log_status_types vocabulary. The ID is "research-log-" plus
+8 random hex characters unless --id gives another.
 Repeated --citation IDs are included once, in the order first supplied.
 --property key=value (repeatable) sets the log's properties; there is no
 research-log property vocabulary in this revision, so any key is accepted
@@ -567,7 +578,7 @@ func init() {
 	addEventCmd.Flags().StringVar(&addEventOpts.Date, "date", "", "Event date (GLX date string)")
 	addEventCmd.Flags().StringVar(&addEventOpts.Place, "place", "", "Place ID for the event")
 	addEventCmd.Flags().StringVar(&addEventOpts.Title, "title", "", "Optional human-readable title")
-	addEventCmd.Flags().StringVar(&addEventOpts.Principal, "principal", "", "Person ID of the principal subject (shorthand for --participant PERSON-ID:principal)")
+	addEventCmd.Flags().StringArrayVar(&addEventOpts.Principals, "principal", nil, "Person ID of a principal subject (shorthand for --participant PERSON-ID:principal; repeatable)")
 	addEventCmd.Flags().StringArrayVar(&addEventOpts.Participants, "participant", nil, "Additional participant in the form person-id:role (repeatable)")
 	addEventCmd.Flags().StringArrayVar(&addEventOpts.Properties, "property", nil, "Event property in the form key=value; key from event_properties (repeatable)")
 
@@ -634,6 +645,12 @@ func init() {
 	addAssertionCmd.Flags().StringArrayVar(&addAssertionOpts.Sources, "source", nil, "Source ID supporting the assertion (repeatable)")
 	addAssertionCmd.Flags().StringArrayVar(&addAssertionOpts.Citations, "citation", nil, "Citation ID supporting the assertion (repeatable)")
 	addAssertionCmd.Flags().StringArrayVar(&addAssertionOpts.Media, "media", nil, "Media ID supporting the assertion (repeatable)")
+	addAssertionCmd.PreRunE = func(cmd *cobra.Command, _ []string) error {
+		flags := cmd.Flags()
+		addAssertionOpts.PayloadFlagSet = flags.Changed("property") || flags.Changed("value") || flags.Changed("participant")
+
+		return nil
+	}
 
 	// research-log
 	addCommonFlags(addResearchLogCmd, &addResearchLogOpts.addCommonOptions)
