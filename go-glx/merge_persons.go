@@ -115,8 +115,9 @@ type MergeDuplicateParticipant struct {
 // Other relationships are retained. If any of them contains both merge IDs,
 // the merge is refused before mutation rather than collapsing participants or
 // silently deleting evidence. Pre-existing self-links do not block a merge.
-// A possibly_same_person relationship between the two that is disproven by an
-// assertion and proven by none also refuses the merge (ErrMergeIdentityDisproven).
+// The merge is also refused (ErrMergeIdentityDisproven) when an assertion
+// disproves a possibly_same_person relationship between the two and none proves
+// any such relationship.
 // Whole assertions depending on removed relationships through their subject,
 // vocabulary-typed value or participant properties are deleted regardless of
 // status/confidence. This extends transitively through assertion-typed values
@@ -254,29 +255,28 @@ func validateMergeRelationshipCollapses(archive *GLXFile, keepID, dropID string)
 const assertionPropertyExists = "exists"
 
 // validateMergeIdentityNotDisproven refuses a merge the archive itself rules
-// out: a possibly_same_person relationship between the two records with a
-// disproven identity and no proven one concludes that they are different
-// people, and the merge would delete that conclusion (#1605).
+// out: a disproven possibly_same_person relationship between the two records,
+// with no proven one, concludes that they are different people, and the merge
+// would delete that conclusion (#1605). All such relationships of the pair are
+// weighed together, so proof on one outweighs a disproof on another.
 func validateMergeIdentityNotDisproven(archive *GLXFile, keepID, dropID string) error {
-	for _, relationshipID := range resolvedPersonRelationships(archive, keepID, dropID) {
-		proven := false
-		var disprovenBy []string
-		for _, id := range slices.Sorted(maps.Keys(archive.Assertions)) {
-			a := archive.Assertions[id]
-			if a == nil || a.Subject.Relationship != relationshipID {
-				continue
-			}
-			switch identityConclusion(a) {
-			case standingStatusProven:
-				proven = true
-			case standingStatusDisproven:
-				disprovenBy = append(disprovenBy, id)
-			}
+	relationshipIDs := resolvedPersonRelationships(archive, keepID, dropID)
+	var disprovenBy []string
+	for _, id := range slices.Sorted(maps.Keys(archive.Assertions)) {
+		a := archive.Assertions[id]
+		if a == nil || !slices.Contains(relationshipIDs, a.Subject.Relationship) {
+			continue
 		}
-		if len(disprovenBy) > 0 && !proven {
-			return fmt.Errorf("%w: relationship %s between %s and %s is ruled out by %s; change that conclusion first if it is wrong",
-				ErrMergeIdentityDisproven, relationshipID, keepID, dropID, strings.Join(disprovenBy, ", "))
+		switch identityConclusion(a) {
+		case standingStatusProven:
+			return nil
+		case standingStatusDisproven:
+			disprovenBy = append(disprovenBy, fmt.Sprintf("%s (relationship %s)", id, a.Subject.Relationship))
 		}
+	}
+	if len(disprovenBy) > 0 {
+		return fmt.Errorf("%w: the identity of %s and %s is ruled out by %s; change that conclusion first if it is wrong",
+			ErrMergeIdentityDisproven, keepID, dropID, strings.Join(disprovenBy, ", "))
 	}
 
 	return nil
@@ -285,6 +285,8 @@ func validateMergeIdentityNotDisproven(archive *GLXFile, keepID, dropID string) 
 // identityConclusion returns proven or disproven when the assertion settles
 // whether its relationship exists, and "" when it does not. Denying existence
 // (`exists: false`) reverses the status: proving the denial disproves the link.
+// A proven participant assertion settles one person's place in the relationship,
+// not that the two records are the same person, so it is no proof of identity.
 func identityConclusion(a *Assertion) string {
 	denied := false
 	if a.Property != "" {
@@ -296,7 +298,7 @@ func identityConclusion(a *Assertion) string {
 	}
 	proven, disproven := equalStatus(strings.TrimSpace(a.Status), standingStatusProven), AssertionIsDisproven(a)
 	switch {
-	case !proven && !disproven:
+	case !proven && !disproven, proven && a.Participant != nil:
 		return ""
 	case proven != denied:
 		return standingStatusProven
