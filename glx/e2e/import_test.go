@@ -307,3 +307,23 @@ func TestImport_Errors(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, entries, "a failed import must not leave output behind")
 }
+
+// TestImport_SingleSpouseFamilyValidates guards #1243: a FAM naming one spouse
+// keeps its marriage, notes and source, and the archive passes validate.
+func TestImport_SingleSpouseFamilyValidates(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "x.ged"), []byte("0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n"+
+		"0 @S1@ SOUR\n1 TITL Register\n0 @I1@ INDI\n1 NAME Bob /Lane/\n1 FAMS @F1@\n"+
+		"0 @F1@ FAM\n1 HUSB @I1@\n1 NOTE Wife not named\n1 SOUR @S1@\n0 TRLR\n"), 0o600))
+
+	res := runGLX(t, root, "import", "x.ged", "-o", "archive")
+	require.Zero(t, res.exitCode, res.stderr)
+	assertArchiveValid(t, filepath.Join(root, "archive"))
+
+	export := runGLX(t, root, "export", "archive", "-o", "back.ged")
+	require.Zero(t, export.exitCode, export.stderr)
+	back, err := os.ReadFile(filepath.Join(root, "back.ged"))
+	require.NoError(t, err)
+	assert.Contains(t, string(back), "1 HUSB @I1@")
+	assert.Contains(t, string(back), "1 NOTE Wife not named")
+}
