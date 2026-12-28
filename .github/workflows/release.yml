@@ -31,8 +31,54 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The tag may point at a commit that CI never tested, and the release job
+  # publishes binaries that cannot be recalled, so test the tagged commit first
+  # (#1011). This is its own job so that test code, dependencies included, never
+  # runs where id-token: write or contents: write is available.
+  preflight:
+    name: Test the tagged commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      # Runtime egress monitoring (#350). First step of the job so it sees every
+      # later step's network traffic. Audit mode only logs; it blocks nothing.
+      # Move to egress-policy: block with an explicit allowed-endpoints list
+      # once the audit runs have established this job's baseline.
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Download Go modules
+        run: go mod download
+
+      - name: Run tests
+        run: go test -timeout 10m ./glx/... ./go-glx/...
+
+      # Advisory: a newly published advisory must not block an urgent release.
+      # govulncheck exits non-zero only when the code calls a vulnerable symbol.
+      # The timeout keeps a stalled download from using up the job's time limit.
+      - name: Check for known vulnerabilities
+        run: |
+          timeout 5m go tool -modfile=ci-tools/go.mod govulncheck ./... ||
+            echo "::warning::govulncheck failed, timed out or found a vulnerability this release calls; see the log above"
+
   release:
     name: Build and Release
+    needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -125,7 +171,7 @@ jobs:
           # source. Dependabot does NOT manage this input, and no currency gate
           # watches it yet (#1215): bump it deliberately. (#1009)
           version: '~> v2.18'
-          args: release
+          args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -160,6 +206,8 @@ jobs:
 
       - name: Announce release on Discord
         if: success() && env.DISCORD_WEBHOOK != ''
+        # The release is already public here, and a failed job would skip verify.
+        continue-on-error: true
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
         # Build the payload with jq --arg (correct JSON-string escaping) instead
@@ -185,3 +233,52 @@ jobs:
               }]
             }' \
           | curl -sSf -H "Content-Type: application/json" -d @- "$DISCORD_WEBHOOK"
+
+  # Check the published signature with the command SECURITY-POSTURE.md gives to
+  # users (#1011). It only downloads and verifies, so a failure here marks the
+  # run red without touching the release. It retries because the download and
+  # Sigstore's trust root both need the network.
+  verify:
+    name: Verify the published signature
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      # Runtime egress monitoring (#350). First step of the job so it sees every
+      # later step's network traffic. Audit mode only logs; it blocks nothing.
+      # Move to egress-policy: block with an explicit allowed-endpoints list
+      # once the audit runs have established this job's baseline.
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Install cosign
+        # Only vX.Y.Z tags are published, no floating v4; do not "tidy" to @v4 (#938).
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          # Same pin as the release job; release-cosign-install.yml checks it.
+          cosign-release: 'v3.1.5'
+
+      - name: Verify checksums.txt
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          verify() {
+            gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
+              --pattern checksums.txt --pattern checksums.txt.sigstore.json &&
+            cosign verify-blob \
+              --bundle checksums.txt.sigstore.json \
+              --certificate-identity-regexp '^https://github\.com/genealogix/glx/\.github/workflows/release\.yml@refs/tags/' \
+              --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
+              checksums.txt
+          }
+          for attempt in 1 2 3 4 5; do
+            if verify; then exit 0; fi
+            echo "attempt $attempt failed"
+            sleep $((attempt * 15))
+          done
+          echo "::error::the published checksums.txt does not verify with the command in SECURITY-POSTURE.md"
+          exit 1
