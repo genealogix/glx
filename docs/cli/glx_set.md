@@ -12,7 +12,7 @@ Change fields of an existing entity
 Change fields of an entity that is already in the archive, keeping
 every other field as it is.
 
-"glx add <type> --force" replaces an entity whole; "glx set" edits it in
+"glx add --force" replaces an entity whole; "glx set" edits it in
 place. Only the file that holds the entity is rewritten, and the edit is
 made at the YAML level so the rest of the file keeps its layout. The same
 vocabulary and whole-archive validation as "glx add" runs before anything

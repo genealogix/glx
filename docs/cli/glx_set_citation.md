@@ -31,10 +31,12 @@ glx set citation <id> [flags]
 
 ```
   # Correct a misread word in a transcription
-  glx set citation citation-1860-census-webb     --text-from-source "John Webb, 35, farmer, born Ohio" --archive ./archive
+  glx set citation citation-1860-census-webb \
+    --text-from-source "John Webb, 35, farmer, born Ohio" --archive ./archive
 
   # Record a new access date and add a note
-  glx set citation citation-1860-census-webb --accessed 2026-04-20     --note "Re-checked against the original image" --archive ./archive
+  glx set citation citation-1860-census-webb --accessed 2026-04-20 \
+    --note "Re-checked against the original image" --archive ./archive
 
   # Remove the URL
   glx set citation citation-1860-census-webb --url "" --archive ./archive
