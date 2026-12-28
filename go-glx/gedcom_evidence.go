@@ -217,7 +217,7 @@ func prepareCitationFromSOUR(sourRecord *GEDCOMRecord, conv *ConversionContext) 
 	}
 
 	// Store citation
-	citationID := generateCitationID(conv)
+	citationID := conv.newID(EntityTypeCitations, citation)
 	conv.GLX.Citations[citationID] = citation
 	conv.Stats.CitationsCreated++
 
@@ -255,9 +255,6 @@ func createPropertyAssertionWithEvidence(subjectID, property string, value any, 
 		return
 	}
 
-	// Generate assertion ID
-	assertionID := generateAssertionID(conv)
-
 	// Convert value to string
 	var valueStr string
 	switch v := value.(type) {
@@ -281,6 +278,7 @@ func createPropertyAssertionWithEvidence(subjectID, property string, value any, 
 	}
 
 	// Store assertion
+	assertionID := conv.newID(EntityTypeAssertions, assertion)
 	conv.GLX.Assertions[assertionID] = assertion
 	conv.Stats.AssertionsCreated++
 }
@@ -311,9 +309,6 @@ func createEventAssertionWithEvidence(eventID, property string, value any, refs 
 		return
 	}
 
-	// Generate assertion ID
-	assertionID := generateAssertionID(conv)
-
 	// Convert value to string
 	var valueStr string
 	switch v := value.(type) {
@@ -337,6 +332,7 @@ func createEventAssertionWithEvidence(eventID, property string, value any, refs 
 	}
 
 	// Store assertion
+	assertionID := conv.newID(EntityTypeAssertions, assertion)
 	conv.GLX.Assertions[assertionID] = assertion
 	conv.Stats.AssertionsCreated++
 }
@@ -540,7 +536,7 @@ func registerSyntheticSource(source *Source, line int, conv *ConversionContext) 
 	}
 
 	// Store the source
-	sourceID := generateSourceID(conv)
+	sourceID := conv.newID(EntityTypeSources, source)
 	conv.GLX.Sources[sourceID] = source
 	conv.syntheticSourceIDs[key] = sourceID
 	conv.Stats.SourcesCreated++

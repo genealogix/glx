@@ -11,8 +11,8 @@ Create a person entity
 
 Create a Person entity in the archive.
 
-At least one of --given, --surname, or --id must be supplied. The derived ID
-is "person-GIVEN-SURNAME" with each part slug-lowercased; --id overrides it.
+At least one of --given, --surname, or --id must be supplied. The ID is
+"person-" plus 8 random hex characters unless --id gives another.
 
 Sex (recorded sex, GEDCOM SEX) and gender (self-identified) are validated
 against the archive's sex_types and gender_types vocabularies. Standard
@@ -54,7 +54,7 @@ glx add person [flags]
       --gender string                Self-identified gender (vocabulary key in gender_types)
       --given string                 Given name(s)
   -h, --help[=true|false]            help for person
-      --id string                    Override the derived entity ID
+      --id string                    Entity ID to use as typed (default: a generated ID such as person-a3f8d2c1)
       --nickname string              Nickname
       --note stringArray             Free-text note (repeatable)
       --occupation string            Occupation (free text)

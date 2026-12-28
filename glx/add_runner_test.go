@@ -20,7 +20,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -60,10 +60,10 @@ func TestAdd_PersonHappyPath(t *testing.T) {
 	io, out, _ := TestIOStreams()
 
 	err := addPerson(io, &addPersonOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Given:            "Johann Peter",
-		Surname:          "Jungk",
-		Sex:              "male",
+		ArchivePath: dir, OverrideID: "person-johann-peter-jungk",
+		Given:   "Johann Peter",
+		Surname: "Jungk",
+		Sex:     "male",
 	})
 	if err != nil {
 		t.Fatalf("addPerson: %v", err)
@@ -128,9 +128,9 @@ func TestAdd_BadVocabErrorNamesValidValues(t *testing.T) {
 	common := addCommonOptions{ArchivePath: dir}
 
 	if err := addPerson(io, &addPersonOptions{
-		addCommonOptions: common,
-		Given:            "Jane",
-		Surname:          "Doe",
+		ArchivePath: dir, OverrideID: "person-jane-doe",
+		Given:   "Jane",
+		Surname: "Doe",
 	}); err != nil {
 		t.Fatalf("addPerson: %v", err)
 	}
@@ -182,17 +182,17 @@ func TestAdd_PlaceWithParent(t *testing.T) {
 	io, _, _ := TestIOStreams()
 
 	if err := addPlace(io, &addPlaceOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Name:             "Germany",
-		Type:             "country",
+		ArchivePath: dir, OverrideID: "place-germany",
+		Name: "Germany",
+		Type: "country",
 	}); err != nil {
 		t.Fatalf("addPlace germany: %v", err)
 	}
 	if err := addPlace(io, &addPlaceOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Name:             "Enkirch",
-		Type:             "city",
-		Parent:           "place-germany",
+		ArchivePath: dir, OverrideID: "place-enkirch",
+		Name:   "Enkirch",
+		Type:   "city",
+		Parent: "place-germany",
 	}); err != nil {
 		t.Fatalf("addPlace enkirch: %v", err)
 	}
@@ -229,24 +229,24 @@ func TestAdd_EventWithPrincipalAndPlace(t *testing.T) {
 	io, _, _ := TestIOStreams()
 
 	if err := addPerson(io, &addPersonOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Given:            "Johann",
-		Surname:          "Jungk",
+		ArchivePath: dir, OverrideID: "person-johann-jungk",
+		Given:   "Johann",
+		Surname: "Jungk",
 	}); err != nil {
 		t.Fatalf("addPerson: %v", err)
 	}
 	if err := addPlace(io, &addPlaceOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Name:             "Enkirch",
+		ArchivePath: dir, OverrideID: "place-enkirch",
+		Name: "Enkirch",
 	}); err != nil {
 		t.Fatalf("addPlace: %v", err)
 	}
 	if err := addEvent(io, &addEventOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Type:             "christening",
-		Date:             "1725-02-25",
-		Place:            "place-enkirch",
-		Principals:       []string{"person-johann-jungk"},
+		ArchivePath: dir, OverrideID: "event-christening-johann-jungk",
+		Type:       "christening",
+		Date:       "1725-02-25",
+		Place:      "place-enkirch",
+		Principals: []string{"person-johann-jungk"},
 	}); err != nil {
 		t.Fatalf("addEvent: %v", err)
 	}
@@ -398,18 +398,18 @@ func TestAdd_RepositorySourceCitationChain(t *testing.T) {
 	io, _, _ := TestIOStreams()
 
 	if err := addRepository(io, &addRepositoryOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Name:             "FamilySearch",
-		Type:             "database",
-		Website:          "https://www.familysearch.org",
+		ArchivePath: dir, OverrideID: "repository-familysearch",
+		Name:    "FamilySearch",
+		Type:    "database",
+		Website: "https://www.familysearch.org",
 	}); err != nil {
 		t.Fatalf("addRepository: %v", err)
 	}
 	if err := addSource(io, &addSourceOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Title:            "Deutschland Geburten",
-		Type:             "database",
-		Repository:       "repository-familysearch",
+		ArchivePath: dir, OverrideID: "source-deutschland-geburten",
+		Title:      "Deutschland Geburten",
+		Type:       "database",
+		Repository: "repository-familysearch",
 	}); err != nil {
 		t.Fatalf("addSource: %v", err)
 	}
@@ -435,14 +435,9 @@ func TestAdd_RepositorySourceCitationChain(t *testing.T) {
 		t.Errorf("source repository: got %q", src.RepositoryID)
 	}
 
-	// Pick out the citation by source prefix — its full ID has a hash suffix.
 	var foundCitation *glxlib.Citation
-	for id, c := range archive.Citations {
-		if strings.HasPrefix(id, "citation-deutschland-geburten-") {
-			foundCitation = c
-
-			break
-		}
+	for _, c := range archive.Citations {
+		foundCitation = c
 	}
 	if foundCitation == nil {
 		t.Fatalf("citation missing; archive citations=%+v", archive.Citations)
@@ -487,8 +482,8 @@ func TestAdd_CitationRequiresDistinguisher(t *testing.T) {
 	dir := initArchiveDir(t)
 	io, _, _ := TestIOStreams()
 	if err := addSource(io, &addSourceOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Title:            "S",
+		ArchivePath: dir, OverrideID: "source-s",
+		Title: "S",
 	}); err != nil {
 		t.Fatalf("setup source: %v", err)
 	}
@@ -499,52 +494,6 @@ func TestAdd_CitationRequiresDistinguisher(t *testing.T) {
 	if !errors.Is(err, ErrAddCitationDistinguisherRequired) {
 		t.Errorf("expected ErrAddCitationDistinguisherRequired, got %v", err)
 	}
-}
-
-func TestAdd_CitationDeterministicIDsAreIdempotent(t *testing.T) {
-	dir := initArchiveDir(t)
-	io, _, _ := TestIOStreams()
-	if err := addSource(io, &addSourceOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Title:            "S",
-	}); err != nil {
-		t.Fatalf("setup: %v", err)
-	}
-	opts := &addCitationOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Source:           "source-s",
-		URL:              "https://example.com/record/1",
-	}
-	if err := addCitation(io, opts); err != nil {
-		t.Fatalf("first add: %v", err)
-	}
-	first := citationIDs(readBackArchive(t, dir))
-
-	// Second invocation with identical inputs derives the same slug, hits
-	// the collision path, and auto-suffixes to citation-...-2. The point is
-	// that both IDs are stable — repeating yet again would produce -3, not
-	// a brand-new hash from time.Now().
-	if err := addCitation(io, opts); err != nil {
-		t.Fatalf("second add: %v", err)
-	}
-	second := citationIDs(readBackArchive(t, dir))
-	if len(second) != 2 {
-		t.Fatalf("expected 2 citation IDs after second add, got %v", second)
-	}
-	for _, id := range first {
-		if !slices.Contains(second, id) {
-			t.Errorf("first-pass citation %q vanished from second-pass archive (non-idempotent)", id)
-		}
-	}
-}
-
-func citationIDs(archive *glxlib.GLXFile) []string {
-	out := make([]string, 0, len(archive.Citations))
-	for k := range archive.Citations {
-		out = append(out, k)
-	}
-
-	return out
 }
 
 func TestAdd_CitationRequiresSource(t *testing.T) {
@@ -568,8 +517,8 @@ func TestAdd_CitationBadExternalIDFlag(t *testing.T) {
 		t.Fatalf("setup repo: %v", err)
 	}
 	if err := addSource(io, &addSourceOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Title:            "S",
+		ArchivePath: dir, OverrideID: "source-s",
+		Title: "S",
 	}); err != nil {
 		t.Fatalf("setup source: %v", err)
 	}
@@ -592,18 +541,18 @@ func TestAdd_RelationshipParentChild(t *testing.T) {
 	io, _, _ := TestIOStreams()
 	for _, given := range []string{"Father", "Son"} {
 		if err := addPerson(io, &addPersonOptions{
-			addCommonOptions: addCommonOptions{ArchivePath: dir},
-			Given:            given,
-			Surname:          "Smith",
+			ArchivePath: dir, OverrideID: glxlib.EntityID("person-", given+" Smith"),
+			Given:   given,
+			Surname: "Smith",
 		}); err != nil {
 			t.Fatalf("addPerson %s: %v", given, err)
 		}
 	}
 	if err := addRelationship(io, &addRelationshipOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Type:             "biological_parent_child",
-		Parents:          []string{"person-father-smith"},
-		Children:         []string{"person-son-smith"},
+		ArchivePath: dir, OverrideID: "relationship-biological-parent-child-father-smith-son-smith",
+		Type:     "biological_parent_child",
+		Parents:  []string{"person-father-smith"},
+		Children: []string{"person-son-smith"},
 	}); err != nil {
 		t.Fatalf("addRelationship: %v", err)
 	}
@@ -634,8 +583,8 @@ func TestAdd_RelationshipRequiresTwoParticipants(t *testing.T) {
 	dir := initArchiveDir(t)
 	io, _, _ := TestIOStreams()
 	if err := addPerson(io, &addPersonOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Given:            "Lonely",
+		ArchivePath: dir, OverrideID: "person-lonely",
+		Given: "Lonely",
 	}); err != nil {
 		t.Fatalf("addPerson: %v", err)
 	}
@@ -654,24 +603,24 @@ func TestAdd_AssertionFactOnEvent(t *testing.T) {
 	io, _, _ := TestIOStreams()
 
 	if err := addPerson(io, &addPersonOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Given:            "Johann",
+		ArchivePath: dir, OverrideID: "person-johann",
+		Given: "Johann",
 	}); err != nil {
 		t.Fatalf("addPerson: %v", err)
 	}
 	if err := addEvent(io, &addEventOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Type:             "christening",
-		Principals:       []string{"person-johann"},
+		ArchivePath: dir, OverrideID: "event-christening-johann",
+		Type:       "christening",
+		Principals: []string{"person-johann"},
 	}); err != nil {
 		t.Fatalf("addEvent: %v", err)
 	}
 	if err := addAssertion(io, &addAssertionOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		SubjectEvent:     "event-christening-johann",
-		Property:         "date",
-		Value:            "1725-02-18",
-		Confidence:       "medium",
+		ArchivePath: dir, OverrideID: "assertion-christening-johann-date",
+		SubjectEvent: "event-christening-johann",
+		Property:     "date",
+		Value:        "1725-02-18",
+		Confidence:   "medium",
 	}); err != nil {
 		t.Fatalf("addAssertion: %v", err)
 	}
@@ -704,23 +653,23 @@ func TestAdd_AssertionParticipantPayload(t *testing.T) {
 
 	for _, given := range []string{"Subject", "Godparent"} {
 		if err := addPerson(io, &addPersonOptions{
-			addCommonOptions: addCommonOptions{ArchivePath: dir},
-			Given:            given,
+			ArchivePath: dir, OverrideID: glxlib.EntityID("person-", given),
+			Given: given,
 		}); err != nil {
 			t.Fatalf("addPerson %s: %v", given, err)
 		}
 	}
 	if err := addEvent(io, &addEventOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Type:             "christening",
-		Principals:       []string{"person-subject"},
+		ArchivePath: dir, OverrideID: "event-christening-subject",
+		Type:       "christening",
+		Principals: []string{"person-subject"},
 	}); err != nil {
 		t.Fatalf("addEvent: %v", err)
 	}
 	if err := addAssertion(io, &addAssertionOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		SubjectEvent:     "event-christening-subject",
-		Participant:      "person-godparent:godparent",
+		ArchivePath: dir, OverrideID: "assertion-christening-subject-godparent",
+		SubjectEvent: "event-christening-subject",
+		Participant:  "person-godparent:godparent",
 	}); err != nil {
 		t.Fatalf("addAssertion: %v", err)
 	}
@@ -748,8 +697,8 @@ func TestAdd_AssertionRejectsPartialFactPayload(t *testing.T) {
 	dir := initArchiveDir(t)
 	io, _, _ := TestIOStreams()
 	if err := addPerson(io, &addPersonOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Given:            "P",
+		ArchivePath: dir, OverrideID: "person-p",
+		Given: "P",
 	}); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
@@ -791,15 +740,15 @@ func TestAdd_AssertionRequiresExactlyOneSubject(t *testing.T) {
 
 	// Two
 	if err := addPerson(io, &addPersonOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Given:            "P",
+		ArchivePath: dir, OverrideID: "person-p",
+		Given: "P",
 	}); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	if err := addEvent(io, &addEventOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Type:             "birth",
-		Principals:       []string{"person-p"},
+		ArchivePath: dir, OverrideID: "event-birth-p",
+		Type:       "birth",
+		Principals: []string{"person-p"},
 	}); err != nil {
 		t.Fatalf("setup event: %v", err)
 	}
@@ -819,8 +768,8 @@ func TestAdd_AssertionPayloadConflict(t *testing.T) {
 	dir := initArchiveDir(t)
 	io, _, _ := TestIOStreams()
 	if err := addPerson(io, &addPersonOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Given:            "P",
+		ArchivePath: dir, OverrideID: "person-p",
+		Given: "P",
 	}); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
@@ -886,33 +835,59 @@ func TestAdd_ExplicitIDCollisionForceOverwrites(t *testing.T) {
 	}
 }
 
-func TestAdd_DerivedIDsAutoSuffixOnCollision(t *testing.T) {
+// TestAdd_GeneratedIDsAreHex checks that every add without --id gives its
+// entity an 8-character hex ID, also when the same thing is added twice.
+func TestAdd_GeneratedIDsAreHex(t *testing.T) {
 	dir := initArchiveDir(t)
-	io, _, _ := TestIOStreams()
-	wantIDs := []string{"person-jane", "person-jane-2", "person-jane-3"}
-	for i := range wantIDs {
-		if err := addPerson(io, &addPersonOptions{
-			addCommonOptions: addCommonOptions{ArchivePath: dir},
-			Given:            "Jane",
-		}); err != nil {
-			t.Fatalf("add %d: %v", i, err)
+	common := addCommonOptions{ArchivePath: dir}
+	newID := func(prefix string, add func(*IOStreams) error) string {
+		t.Helper()
+		io, out, _ := TestIOStreams()
+		if err := add(io); err != nil {
+			t.Fatalf("add %s: %v", prefix, err)
 		}
-	}
-	archive := readBackArchive(t, dir)
-	for _, want := range wantIDs {
-		if _, ok := archive.Persons[want]; !ok {
-			t.Errorf("expected %s to exist; persons=%v", want, personKeys(archive))
+		id := trailingLine(out.String())
+		if !regexp.MustCompile("^" + prefix + "-[0-9a-f]{8}$").MatchString(id) {
+			t.Errorf("got ID %q, want %s-<8 hex characters>", id, prefix)
 		}
-	}
-}
 
-func personKeys(archive *glxlib.GLXFile) []string {
-	out := make([]string, 0, len(archive.Persons))
-	for k := range archive.Persons {
-		out = append(out, k)
+		return id
 	}
 
-	return out
+	jane := func(io *IOStreams) error {
+		return addPerson(io, &addPersonOptions{addCommonOptions: common, Given: "Jane"})
+	}
+	person, other := newID("person", jane), newID("person", jane)
+	if person == other {
+		t.Errorf("two people share the ID %s", person)
+	}
+	newID("place", func(io *IOStreams) error {
+		return addPlace(io, &addPlaceOptions{addCommonOptions: common, Name: "Leeds"})
+	})
+	newID("event", func(io *IOStreams) error {
+		return addEvent(io, &addEventOptions{addCommonOptions: common, Type: "birth", Principals: []string{person}})
+	})
+	newID("relationship", func(io *IOStreams) error {
+		return addRelationship(io, &addRelationshipOptions{addCommonOptions: common, Type: "marriage", Spouses: []string{person, other}})
+	})
+	newID("repository", func(io *IOStreams) error {
+		return addRepository(io, &addRepositoryOptions{addCommonOptions: common, Name: "Archive"})
+	})
+	source := newID("source", func(io *IOStreams) error {
+		return addSource(io, &addSourceOptions{addCommonOptions: common, Title: "Register"})
+	})
+	newID("citation", func(io *IOStreams) error {
+		return addCitation(io, &addCitationOptions{addCommonOptions: common, Source: source, Locator: "p. 1"})
+	})
+	newID("assertion", func(io *IOStreams) error {
+		return addAssertion(io, &addAssertionOptions{addCommonOptions: common, SubjectPerson: person, Property: "sex", Value: "female", Sources: []string{source}})
+	})
+	newID("research-log", func(io *IOStreams) error {
+		return addResearchLog(io, &addResearchLogOptions{addCommonOptions: common, Title: "Search"})
+	})
+	newID("study", func(io *IOStreams) error {
+		return addStudy(io, &addStudyOptions{addCommonOptions: common, Title: "Study"})
+	})
 }
 
 func TestAdd_DryRunWritesNothing(t *testing.T) {
@@ -921,8 +896,8 @@ func TestAdd_DryRunWritesNothing(t *testing.T) {
 	before := countFiles(t, filepath.Join(dir, "persons"))
 
 	if err := addPerson(io, &addPersonOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir, DryRun: true},
-		Given:            "Dryrun",
+		ArchivePath: dir, OverrideID: "person-dryrun", DryRun: true,
+		Given: "Dryrun",
 	}); err != nil {
 		t.Fatalf("addPerson dry: %v", err)
 	}
@@ -954,6 +929,7 @@ func TestAdd_ProgressLineUsesSingularWithSeparator(t *testing.T) {
 			add: func(io *IOStreams, dir string) error {
 				return addPerson(io, &addPersonOptions{
 					ArchivePath: dir,
+					OverrideID:  "person-michael-david-hollnagel",
 					Given:       "Michael David",
 					Surname:     "Hollnagel",
 				})
@@ -965,6 +941,7 @@ func TestAdd_ProgressLineUsesSingularWithSeparator(t *testing.T) {
 			add: func(io *IOStreams, dir string) error {
 				return addPlace(io, &addPlaceOptions{
 					ArchivePath: dir,
+					OverrideID:  "place-liepen",
 					Name:        "Liepen",
 					Type:        "locality",
 				})
@@ -1010,9 +987,9 @@ func TestAdd_QuietSuppressesDiagnosticsButKeepsIDEcho(t *testing.T) {
 	streams := &IOStreams{Out: io.Discard, MachineOut: machineOut, ErrOut: errOut}
 
 	if err := addPerson(streams, &addPersonOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Given:            "Quiet",
-		Surname:          "Person",
+		ArchivePath: dir, OverrideID: "person-quiet-person",
+		Given:   "Quiet",
+		Surname: "Person",
 	}); err != nil {
 		t.Fatalf("addPerson: %v", err)
 	}
@@ -1040,27 +1017,6 @@ func TestAdd_RejectsUnsafeOverrideID(t *testing.T) {
 			})
 			if !errors.Is(err, ErrAddInvalidID) {
 				t.Errorf("%s: expected ErrAddInvalidID, got %v", name, err)
-			}
-		})
-	}
-}
-
-func TestDeriveOrOverrideID_RejectsUnsafeDerivedBase(t *testing.T) {
-	// base is contractually pre-slugified via glxlib.EntityID, so this never
-	// fires in normal flows — but deriveOrOverrideID promises a validated ID,
-	// so a malformed base (e.g. a caller bug producing an uncapped or invalid
-	// value from user input) must be rejected, not returned for writing.
-	cases := map[string]string{
-		"spaces and punctuation": "Bad ID!",
-		"path traversal":         "../escape",
-		"too long":               strings.Repeat("a", glxlib.MaxEntityIDLength+1),
-		"leading hyphen":         "-leading",
-	}
-	for name, badBase := range cases {
-		t.Run(name, func(t *testing.T) {
-			_, err := deriveOrOverrideID(badBase, "", map[string]struct{}{}, false)
-			if !errors.Is(err, ErrAddInvalidID) {
-				t.Errorf("%s: expected ErrAddInvalidID for unsafe base, got %v", name, err)
 			}
 		})
 	}
@@ -1183,15 +1139,15 @@ func TestAdd_RepositoryHappyPath(t *testing.T) {
 	dir := initArchiveDir(t)
 	io, _, _ := TestIOStreams()
 	if err := addRepository(io, &addRepositoryOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Name:             "Virginia State Library",
-		Type:             "library",
-		Address:          "800 E. Broad St",
-		City:             "Richmond",
-		State:            "VA",
-		PostalCode:       "23219",
-		Country:          "USA",
-		Website:          "https://lva.virginia.gov",
+		ArchivePath: dir, OverrideID: "repository-virginia-state-library",
+		Name:       "Virginia State Library",
+		Type:       "library",
+		Address:    "800 E. Broad St",
+		City:       "Richmond",
+		State:      "VA",
+		PostalCode: "23219",
+		Country:    "USA",
+		Website:    "https://lva.virginia.gov",
 	}); err != nil {
 		t.Fatalf("addRepository: %v", err)
 	}
@@ -1209,21 +1165,21 @@ func TestAdd_SourceHappyPath(t *testing.T) {
 	dir := initArchiveDir(t)
 	io, _, _ := TestIOStreams()
 	if err := addRepository(io, &addRepositoryOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Name:             "FamilySearch",
-		Type:             "database",
+		ArchivePath: dir, OverrideID: "repository-familysearch",
+		Name: "FamilySearch",
+		Type: "database",
 	}); err != nil {
 		t.Fatalf("setup repo: %v", err)
 	}
 	if err := addSource(io, &addSourceOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Title:            "Virginia Marriage Records",
-		Type:             "database",
-		Repository:       "repository-familysearch",
-		Authors:          []string{"FamilySearch"},
-		Date:             "1850",
-		Description:      "Indexed VA marriages",
-		Language:         "en",
+		ArchivePath: dir, OverrideID: "source-virginia-marriage-records",
+		Title:       "Virginia Marriage Records",
+		Type:        "database",
+		Repository:  "repository-familysearch",
+		Authors:     []string{"FamilySearch"},
+		Date:        "1850",
+		Description: "Indexed VA marriages",
+		Language:    "en",
 	}); err != nil {
 		t.Fatalf("addSource: %v", err)
 	}
@@ -1244,30 +1200,30 @@ func TestAdd_AssertionSubjects(t *testing.T) {
 	// Seed: person, event, relationship (between two persons), place.
 	for _, given := range []string{"A", "B"} {
 		if err := addPerson(io, &addPersonOptions{
-			addCommonOptions: addCommonOptions{ArchivePath: dir},
-			Given:            given,
+			ArchivePath: dir, OverrideID: glxlib.EntityID("person-", given),
+			Given: given,
 		}); err != nil {
 			t.Fatalf("addPerson %s: %v", given, err)
 		}
 	}
 	if err := addEvent(io, &addEventOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Type:             "marriage",
-		Date:             "1850",
-		Participants:     []string{"person-a:groom", "person-b:bride"},
+		ArchivePath: dir, OverrideID: "event-marriage-1850",
+		Type:         "marriage",
+		Date:         "1850",
+		Participants: []string{"person-a:groom", "person-b:bride"},
 	}); err != nil {
 		t.Fatalf("addEvent: %v", err)
 	}
 	if err := addRelationship(io, &addRelationshipOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Type:             "marriage",
-		Spouses:          []string{"person-a", "person-b"},
+		ArchivePath: dir, OverrideID: "relationship-marriage-a-b",
+		Type:    "marriage",
+		Spouses: []string{"person-a", "person-b"},
 	}); err != nil {
 		t.Fatalf("addRelationship: %v", err)
 	}
 	if err := addPlace(io, &addPlaceOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Name:             "Richmond",
+		ArchivePath: dir, OverrideID: "place-richmond",
+		Name: "Richmond",
 	}); err != nil {
 		t.Fatalf("addPlace: %v", err)
 	}
@@ -1328,8 +1284,8 @@ func TestAdd_AssertionRefValidation(t *testing.T) {
 	dir := initArchiveDir(t)
 	io, _, _ := TestIOStreams()
 	if err := addPerson(io, &addPersonOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Given:            "P",
+		ArchivePath: dir, OverrideID: "person-p",
+		Given: "P",
 	}); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
@@ -1487,7 +1443,7 @@ func TestAdd_BadReferences(t *testing.T) {
 		}},
 		{name: "assertion participant bad person", run: func() error {
 			// Seed a real subject so subject resolution passes.
-			if err := addPerson(io, &addPersonOptions{addCommonOptions: addCommonOptions{ArchivePath: dir}, Given: "Real"}); err != nil {
+			if err := addPerson(io, &addPersonOptions{ArchivePath: dir, OverrideID: "person-real", Given: "Real"}); err != nil {
 				return err
 			}
 
@@ -1509,7 +1465,7 @@ func TestAdd_RelationshipParticipantFlagAndBadRole(t *testing.T) {
 	io, _, _ := TestIOStreams()
 
 	for _, given := range []string{"X", "Y"} {
-		if err := addPerson(io, &addPersonOptions{addCommonOptions: addCommonOptions{ArchivePath: dir}, Given: given}); err != nil {
+		if err := addPerson(io, &addPersonOptions{ArchivePath: dir, OverrideID: glxlib.EntityID("person-", given), Given: given}); err != nil {
 			t.Fatalf("setup person %s: %v", given, err)
 		}
 	}
@@ -1542,9 +1498,9 @@ func TestAdd_PlaceWithCoordinates(t *testing.T) {
 	addPlaceLatSet = true
 	addPlaceLngSet = true
 	addPlaceOpts = addPlaceOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir, SkipValidate: true},
-		Name:             "Enkirch",
-		Type:             "city",
+		ArchivePath: dir, OverrideID: "place-enkirch", SkipValidate: true,
+		Name: "Enkirch",
+		Type: "city",
 	}
 	t.Cleanup(func() {
 		addPlaceLat, addPlaceLng = 0, 0
@@ -1573,13 +1529,13 @@ func TestAdd_AssertionWithEvidence(t *testing.T) {
 	dir := initArchiveDir(t)
 	io, _, _ := TestIOStreams()
 
-	if err := addPerson(io, &addPersonOptions{addCommonOptions: addCommonOptions{ArchivePath: dir}, Given: "P"}); err != nil {
+	if err := addPerson(io, &addPersonOptions{ArchivePath: dir, OverrideID: "person-p", Given: "P"}); err != nil {
 		t.Fatalf("setup person: %v", err)
 	}
 	if err := addRepository(io, &addRepositoryOptions{addCommonOptions: addCommonOptions{ArchivePath: dir}, Name: "R"}); err != nil {
 		t.Fatalf("setup repo: %v", err)
 	}
-	if err := addSource(io, &addSourceOptions{addCommonOptions: addCommonOptions{ArchivePath: dir}, Title: "S"}); err != nil {
+	if err := addSource(io, &addSourceOptions{ArchivePath: dir, OverrideID: "source-s", Title: "S"}); err != nil {
 		t.Fatalf("setup source: %v", err)
 	}
 	if err := addCitation(io, &addCitationOptions{addCommonOptions: addCommonOptions{ArchivePath: dir}, Source: "source-s", URL: "https://x"}); err != nil {
@@ -1635,14 +1591,14 @@ func TestAdd_CitationWithRepository(t *testing.T) {
 	dir := initArchiveDir(t)
 	io, _, _ := TestIOStreams()
 	if err := addRepository(io, &addRepositoryOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Name:             "R",
+		ArchivePath: dir, OverrideID: "repository-r",
+		Name: "R",
 	}); err != nil {
 		t.Fatalf("setup repo: %v", err)
 	}
 	if err := addSource(io, &addSourceOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir},
-		Title:            "S",
+		ArchivePath: dir, OverrideID: "source-s",
+		Title: "S",
 	}); err != nil {
 		t.Fatalf("setup source: %v", err)
 	}
@@ -1684,8 +1640,8 @@ func TestAdd_CobraWrappersDelegateCleanly(t *testing.T) {
 	dir := initArchiveDir(t)
 
 	addPersonOpts = addPersonOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir, SkipValidate: true},
-		Given:            "Wrapper",
+		ArchivePath: dir, OverrideID: "person-wrapper", SkipValidate: true,
+		Given: "Wrapper",
 	}
 	if err := runAddPerson(nil, nil); err != nil {
 		t.Fatalf("runAddPerson: %v", err)
@@ -1717,8 +1673,8 @@ func TestAdd_CobraWrappersDelegateCleanly(t *testing.T) {
 	}
 
 	addSourceOpts = addSourceOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir, SkipValidate: true},
-		Title:            "Wrapper Source",
+		ArchivePath: dir, OverrideID: "source-wrapper-source", SkipValidate: true,
+		Title: "Wrapper Source",
 	}
 	if err := runAddSource(nil, nil); err != nil {
 		t.Fatalf("runAddSource: %v", err)
@@ -1735,8 +1691,8 @@ func TestAdd_CobraWrappersDelegateCleanly(t *testing.T) {
 
 	// Need a second person for the relationship.
 	addPersonOpts = addPersonOptions{
-		addCommonOptions: addCommonOptions{ArchivePath: dir, SkipValidate: true},
-		Given:            "Other",
+		ArchivePath: dir, OverrideID: "person-other", SkipValidate: true,
+		Given: "Other",
 	}
 	if err := runAddPerson(nil, nil); err != nil {
 		t.Fatalf("runAddPerson (second): %v", err)
@@ -1774,22 +1730,6 @@ func TestAdd_CobraWrappersDelegateCleanly(t *testing.T) {
 	})
 }
 
-func TestStripEntityPrefix(t *testing.T) {
-	cases := map[string]string{
-		"person-x":       "x",
-		"event-y":        "y",
-		"relationship-z": "z",
-		"place-foo":      "foo",
-		"unprefixed":     "unprefixed",
-		"":               "",
-	}
-	for in, want := range cases {
-		if got := stripEntityPrefix(in); got != want {
-			t.Errorf("stripEntityPrefix(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 // TestAdd_RelationshipRefusesDuplicate checks that a second relationship of
 // the same type between the same participants in the same roles is refused
 // naming the existing one, and accepted with --force (#1506).
@@ -1798,8 +1738,8 @@ func TestAdd_RelationshipRefusesDuplicate(t *testing.T) {
 	io, _, errOut := TestIOStreams()
 	for _, given := range []string{"Hans", "Ann"} {
 		if err := addPerson(io, &addPersonOptions{
-			ArchivePath: dir,
-			Given:       given,
+			ArchivePath: dir, OverrideID: glxlib.EntityID("person-", given),
+			Given: given,
 		}); err != nil {
 			t.Fatalf("addPerson: %v", err)
 		}
@@ -1847,7 +1787,7 @@ func TestAdd_RelationshipRefusesRecordedLinks(t *testing.T) {
 	dir := initArchiveDir(t)
 	io, _, errOut := TestIOStreams()
 	for _, given := range []string{"Hans", "Maria", "Ann", "Kurt"} {
-		if err := addPerson(io, &addPersonOptions{ArchivePath: dir, Given: given}); err != nil {
+		if err := addPerson(io, &addPersonOptions{ArchivePath: dir, OverrideID: glxlib.EntityID("person-", given), Given: given}); err != nil {
 			t.Fatalf("addPerson: %v", err)
 		}
 	}

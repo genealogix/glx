@@ -699,9 +699,9 @@ glx census add --from 1860-census-stark.yaml --archive . --dry-run
 ```text
 Census Import Summary
 =====================
-  Event:      event-260-census-winterfell-stark
-  Source:     source-260-census-winterfell
-  Citation:   citation-260-census-winterfell-stark
+  Event:      event-6c1f09ab
+  Source:     source-d2e85b34
+  Citation:   citation-0b97c5fe
   Place:      place-winterfell
 
   Matched existing persons (2):
@@ -716,6 +716,8 @@ Census Import Summary
 ```
 
 Notice it matched Rickard and Lyarra Stark to existing archive persons by name — no `person_id` needed.
+
+New records get IDs with 8 random hex characters. The preview shows examples; the real run picks its own, and `--verbose` lists them.
 
 `census.source.title` is optional. Left out, the title is built from the year,
 the `census.type` and the location — `type: federal` gives "1860 Federal Census
