@@ -70,10 +70,11 @@ jobs:
 
       # Advisory: a newly published advisory must not block an urgent release.
       # govulncheck exits non-zero only when the code calls a vulnerable symbol.
+      # The timeout keeps a stalled download from using up the job's time limit.
       - name: Check for known vulnerabilities
         run: |
-          go tool -modfile=ci-tools/go.mod govulncheck ./... ||
-            echo "::warning::govulncheck failed or found a vulnerability this release calls; see the log above"
+          timeout 5m go tool -modfile=ci-tools/go.mod govulncheck ./... ||
+            echo "::warning::govulncheck failed, timed out or found a vulnerability this release calls; see the log above"
 
   release:
     name: Build and Release
@@ -205,6 +206,8 @@ jobs:
 
       - name: Announce release on Discord
         if: success() && env.DISCORD_WEBHOOK != ''
+        # The release is already public here, and a failed job would skip verify.
+        continue-on-error: true
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
         # Build the payload with jq --arg (correct JSON-string escaping) instead
