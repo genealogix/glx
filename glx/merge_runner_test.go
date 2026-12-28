@@ -16,10 +16,12 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -168,7 +170,7 @@ func TestMergeArchives_DiskRoundTrip(t *testing.T) {
 	require.NoError(t, writeFilesToDir(srcDir, srcFiles))
 
 	// Merge via CLI function
-	err = mergeArchives(srcDir, destDir, false, 0.6)
+	err = mergeArchives(srcDir, destDir, mergeOptions{Threshold: 0.6})
 	require.NoError(t, err)
 
 	// Reload and verify no duplicates
@@ -209,7 +211,7 @@ func TestMergeArchives_PreviewLeavesFilesystemUnchanged(t *testing.T) {
 	before := snapshotDir(t, destDir)
 	require.NotEmpty(t, before, "destination should have files before merge")
 
-	err = mergeArchives(srcDir, destDir, true, 0.6)
+	err = mergeArchives(srcDir, destDir, mergeOptions{Preview: true, Threshold: 0.6})
 	require.NoError(t, err)
 
 	after := snapshotDir(t, destDir)
@@ -270,7 +272,7 @@ func TestMergeArchives_DotDestination(t *testing.T) {
 	// chdir into dest and merge with ".". t.Chdir restores the original cwd
 	// via t.Cleanup automatically.
 	t.Chdir(destDir)
-	err = mergeArchives(srcDir, ".", false, 0.6)
+	err = mergeArchives(srcDir, ".", mergeOptions{Threshold: 0.6})
 	require.NoError(t, err)
 
 	// Verify merge result (use absolute destDir since cwd may have changed)
@@ -323,7 +325,7 @@ func TestMergeArchives_PreviewShowsDuplicates(t *testing.T) {
 		stdoutCaptureMu.Unlock()
 	})
 
-	err = mergeArchives(srcDir, destDir, true, 0.2)
+	err = mergeArchives(srcDir, destDir, mergeOptions{Preview: true, Threshold: 0.2})
 
 	_ = w.Close()
 	os.Stdout = oldStdout
@@ -400,7 +402,7 @@ func TestMergeArchives_CopiesSourceMediaBinariesAndPreservesDestBinaries(t *test
 	require.NoError(t, os.WriteFile(filepath.Join(srcMediaFiles, "photo.jpg"), []byte("SRC-PHOTO"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(srcMediaFiles, "letter.txt"), []byte("SRC-LETTER"), 0o644))
 
-	require.NoError(t, mergeArchives(srcDir, destDir, false, 0.6))
+	require.NoError(t, mergeArchives(srcDir, destDir, mergeOptions{Threshold: 0.6}))
 
 	// Dest's own binaries must still be there
 	got, err := os.ReadFile(filepath.Join(destMediaFiles, "photo.jpg"))
@@ -481,7 +483,7 @@ func TestMergeArchives_CaseVariantMediaDirectories(t *testing.T) {
 				require.NoError(t, os.WriteFile(filepath.Join(file.dir, file.name), []byte(file.content), filePermissions))
 			}
 
-			require.NoError(t, mergeArchives(srcDir, destDir, false, 0.6))
+			require.NoError(t, mergeArchives(srcDir, destDir, mergeOptions{Threshold: 0.6}))
 			actualDir := filepath.Join(destDir, tc.destinationFiles)
 			for name, want := range map[string]string{
 				"photo.jpg": "DEST", "photo-2.jpg": "SOURCE", "same.jpg": "SAME", "unique.jpg": "UNIQUE",
@@ -539,7 +541,7 @@ func TestMergeArchives_RejectsAmbiguousMediaDirectoriesBeforeWriting(t *testing.
 			require.NoError(t, os.WriteFile(filepath.Join(ambiguousDir, "MEDIA", "files", "other.jpg"), []byte("other"), filePermissions))
 			before := snapshotDir(t, destDir)
 
-			err := mergeArchives(srcDir, destDir, false, 0.6)
+			err := mergeArchives(srcDir, destDir, mergeOptions{Threshold: 0.6})
 			require.ErrorIs(t, err, ErrAmbiguousMediaFilesDirs)
 			require.Equal(t, before, snapshotDir(t, destDir))
 			require.NoDirExists(t, destDir+".bak")
@@ -548,8 +550,8 @@ func TestMergeArchives_RejectsAmbiguousMediaDirectoriesBeforeWriting(t *testing.
 }
 
 func TestMergeArchives_SkipsBinaryWhenMediaEntityConflicts(t *testing.T) {
-	// When a source Media entity collides with a destination entity by ID,
-	// Merge() keeps the destination version. The source binary then has no
+	// With --same-ids a source Media entity that collides with a destination
+	// entity by ID is skipped. The source binary then has no
 	// referent in the merged archive and copying it would orphan the file.
 	destDir := t.TempDir()
 	srcDir := t.TempDir()
@@ -584,7 +586,7 @@ func TestMergeArchives_SkipsBinaryWhenMediaEntityConflicts(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(srcDir, "media", "files"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(srcDir, "media", "files", "src-only.jpg"), []byte("SRC"), 0o644))
 
-	require.NoError(t, mergeArchives(srcDir, destDir, false, 0.6))
+	require.NoError(t, mergeArchives(srcDir, destDir, mergeOptions{Threshold: 0.6, SameIDs: true}))
 
 	// src-only.jpg must NOT have been copied — its Media entity didn't survive
 	_, err = os.Stat(filepath.Join(destDir, "media", "files", "src-only.jpg"))
@@ -675,7 +677,7 @@ func TestMergeArchives_PreviewReportsPlannedMediaCopies_Helper(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, destInfo.IsDir())
 
-	err = mergeArchives(srcDir, destDir, true, 0.6)
+	err = mergeArchives(srcDir, destDir, mergeOptions{Preview: true, Threshold: 0.6})
 	require.NoError(t, err)
 }
 
@@ -723,7 +725,7 @@ func TestMergeArchives_PreviewNoDuplicates(t *testing.T) {
 		stdoutCaptureMu.Unlock()
 	}()
 
-	err = mergeArchives(srcDir, destDir, true, 0.8)
+	err = mergeArchives(srcDir, destDir, mergeOptions{Preview: true, Threshold: 0.8})
 
 	require.NoError(t, w.Close())
 	wClosed = true
@@ -748,15 +750,105 @@ func TestMergeArchives_RefusesSingleFileArchiveDirectory(t *testing.T) {
 	srcDir := t.TempDir()
 	writePersonFile(t, srcDir, "person-b", "Bertha")
 
-	err := mergeArchives(srcDir, destDir, false, 0.6)
+	err := mergeArchives(srcDir, destDir, mergeOptions{Threshold: 0.6})
 	require.ErrorIs(t, err, ErrSingleFileArchiveUnsupported)
 	assert.Contains(t, err.Error(), "glx merge")
 	_, statErr := os.Stat(filepath.Join(destDir, "persons"))
 	assert.True(t, os.IsNotExist(statErr), "nothing may be written beside the single file")
 
 	// Merging into the file itself is supported.
-	require.NoError(t, mergeArchives(srcDir, destFile, false, 0.6))
+	require.NoError(t, mergeArchives(srcDir, destFile, mergeOptions{Threshold: 0.6}))
 	merged, err := readSingleFileArchive(destFile, false)
 	require.NoError(t, err)
 	assert.Contains(t, merged.Persons, "person-b")
+}
+
+// writeMergeArchive writes archive to a new directory with the standard
+// vocabularies.
+func writeMergeArchive(t *testing.T, archive *glxlib.GLXFile) string {
+	t.Helper()
+	dir := t.TempDir()
+	require.NoError(t, glxlib.LoadStandardVocabulariesIntoGLX(archive))
+	files, err := glxlib.NewSerializer(&glxlib.SerializerOptions{Validate: false}).SerializeMultiFileToMap(archive)
+	require.NoError(t, err)
+	require.NoError(t, writeFilesToDir(dir, files))
+
+	return dir
+}
+
+func TestMergeArchives_KeepsBothFilesOfIdenticalMediaRecords(t *testing.T) {
+	archive := func(content string) string {
+		dir := writeMergeArchive(t, &glxlib.GLXFile{
+			Media:   map[string]*glxlib.Media{"media-1": {URI: "media/files/photo.jpg", Title: "Photo"}},
+			Sources: map[string]*glxlib.Source{"source-" + strings.ToLower(content): {Title: content, Media: []string{"media-1"}}},
+		})
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "media", "files"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "media", "files", "photo.jpg"), []byte(content), 0o600))
+
+		return dir
+	}
+	destDir := archive("EVE")
+
+	require.NoError(t, mergeArchives(archive("ADA"), destDir, mergeOptions{Threshold: 0.6}))
+
+	merged, _, err := LoadArchiveWithOptions(destDir, false)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"media-1"}, merged.Sources["source-eve"].Media)
+	require.Equal(t, []string{"media-1-2"}, merged.Sources["source-ada"].Media)
+	photo, err := os.ReadFile(filepath.Join(destDir, filepath.FromSlash(merged.Media["media-1-2"].URI)))
+	require.NoError(t, err)
+	assert.Equal(t, "ADA", string(photo))
+}
+
+func TestMergeArchives_KeepsBothRecordsOfReusedIDs(t *testing.T) {
+	named := func(name string) *glxlib.Person { return &glxlib.Person{Properties: map[string]any{"name": name}} }
+	birth := func(person string) *glxlib.Event {
+		return &glxlib.Event{Type: "birth", Date: "1850", Participants: []glxlib.Participant{{Person: person, Role: "principal"}}}
+	}
+	dest := &glxlib.GLXFile{
+		Persons: map[string]*glxlib.Person{"person-1": named("Eve Reed"), "person-2": named("Ada Finch")},
+		Events:  map[string]*glxlib.Event{"event-1": birth("person-2")},
+		Media:   map[string]*glxlib.Media{"media-1": {URI: "media/files/photo.jpg", Title: "Eve"}},
+	}
+	source := &glxlib.GLXFile{
+		Persons: map[string]*glxlib.Person{"person-1": named("Ada Finch")},
+		Events:  map[string]*glxlib.Event{"event-1": birth("person-1")},
+		Media:   map[string]*glxlib.Media{"media-1": {URI: "media/files/photo.jpg", Title: "Ada"}},
+	}
+	for i := range 25 {
+		id := fmt.Sprintf("person-extra-%c", 'a'+i)
+		dest.Persons[id], source.Persons[id] = named("Dest "+id), named("Source "+id)
+	}
+	destDir, srcDir := writeMergeArchive(t, dest), writeMergeArchive(t, source)
+	for dir, content := range map[string]string{destDir: "EVE", srcDir: "ADA"} {
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "media", "files"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "media", "files", "photo.jpg"), []byte(content), 0o600))
+	}
+	sameDir := t.TempDir()
+	require.NoError(t, os.CopyFS(sameDir, os.DirFS(destDir)))
+	before := snapshotDir(t, destDir)
+
+	require.NoError(t, mergeArchives(srcDir, destDir, mergeOptions{Threshold: 0.6, Preview: true}))
+	assert.Equal(t, before, snapshotDir(t, destDir), "a preview writes nothing")
+
+	require.NoError(t, mergeArchives(srcDir, destDir, mergeOptions{Threshold: 0.6}))
+	merged, _, err := LoadArchiveWithOptions(destDir, false)
+	require.NoError(t, err)
+	assert.Len(t, merged.Persons, 53)
+	assert.Equal(t, "Eve Reed", glxlib.PersonDisplayName(merged.Persons["person-1"]))
+	assert.Equal(t, "Ada Finch", glxlib.PersonDisplayName(merged.Persons["person-1-2"]))
+	assert.Equal(t, "person-1-2", merged.Events["event-1-2"].Participants[0].Person)
+	require.Contains(t, merged.Media, "media-1-2")
+	photo, err := os.ReadFile(filepath.Join(destDir, filepath.FromSlash(merged.Media["media-1-2"].URI)))
+	require.NoError(t, err)
+	assert.Equal(t, "ADA", string(photo), "the source media keeps its own file")
+	const link = "relationship-possibly-same-person-2"
+	require.Contains(t, merged.Relationships, link, "Ada is in both archives")
+	assert.Equal(t, glxlib.RelationshipTypePossiblySamePerson, merged.Relationships[link].Type)
+
+	require.NoError(t, mergeArchives(srcDir, sameDir, mergeOptions{Threshold: 0.6, SameIDs: true}))
+	same, _, err := LoadArchiveWithOptions(sameDir, false)
+	require.NoError(t, err)
+	assert.Len(t, same.Persons, 27, "--same-ids keeps the destination's version")
+	assert.Empty(t, same.Relationships)
 }
