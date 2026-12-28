@@ -16,7 +16,6 @@ package glx
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -67,7 +66,7 @@ func TestDeserializeMultiFileFromMap_DuplicateWinnerIsTheFirstInSortedOrder(t *t
 		glx, conflicts, err := s.DeserializeMultiFileFromMap(files)
 		require.NoError(t, err)
 		require.Len(t, conflicts, 1)
-		assert.True(t, strings.Contains(conflicts[0], "p-0007"))
+		assert.Contains(t, conflicts[0], "p-0007")
 		name := fmt.Sprint(glx.Persons["p-0007"].Properties["name"])
 		assert.Contains(t, name, "Person 7", "the merge order, and so the surviving record, is the sorted file order")
 	}

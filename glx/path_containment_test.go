@@ -235,8 +235,9 @@ func TestWalkGLXFiles_DotPrefixedRootIsWalked(t *testing.T) {
 
 func TestWalkGLXFiles_ParallelReadsVisitInWalkOrder(t *testing.T) {
 	dir := t.TempDir()
-	var want []string
-	for i := range 200 {
+	const fileCount = 200
+	want := make([]string, 0, fileCount)
+	for i := range fileCount {
 		rel := filepath.Join("persons", fmt.Sprintf("p-%04d.glx", i))
 		require.NoError(t, os.MkdirAll(filepath.Join(dir, "persons"), 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, rel), fmt.Appendf(nil, "n: %d\n", i), 0o644))
@@ -255,23 +256,24 @@ func TestWalkGLXFiles_ParallelReadsVisitInWalkOrder(t *testing.T) {
 	assert.Equal(t, want, got)
 }
 
+var errTestStopWalk = errors.New("stop")
+
 func TestWalkGLXFiles_VisitErrorStopsTheWalk(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "persons"), 0o755))
 	for i := range 50 {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "persons", fmt.Sprintf("p-%02d.glx", i)), []byte("x: 1\n"), 0o644))
 	}
-	stop := errors.New("stop")
 	visited := 0
 	err := walkGLXFiles(dir, func(string, []byte, error) error {
 		visited++
 		if visited == 3 {
-			return stop
+			return errTestStopWalk
 		}
 
 		return nil
 	})
-	require.ErrorIs(t, err, stop)
+	require.ErrorIs(t, err, errTestStopWalk)
 	assert.Equal(t, 3, visited)
 }
 
