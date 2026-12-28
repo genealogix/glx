@@ -33,7 +33,7 @@ func diffPair(t *testing.T) (string, string) {
 	t.Helper()
 	oldDir := copyExample(t, "basic-family")
 	newDir := copyExample(t, "basic-family")
-	res := runGLX(t, newDir, "add", "person", "--given", "Zed", "--surname", "New")
+	res := runGLX(t, newDir, "add", "person", "--id", "person-zed-new", "--given", "Zed", "--surname", "New")
 	require.Equal(t, 0, res.exitCode, res.stderr)
 	alice := filepath.Join(newDir, "persons", "person-alice-thompson.glx")
 	data, err := os.ReadFile(alice)

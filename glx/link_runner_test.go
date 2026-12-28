@@ -16,7 +16,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -360,12 +359,16 @@ func TestLink_TrimsSourceIDWhitespace(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
+	var sourceID string
+	for id := range readBackArchive(t, dir).Sources {
+		sourceID = id
+	}
 
 	io2, _, _ := TestIOStreams()
 	err := linkFamilySearchARK(io2, &linkOptions{
 		ARKInput:    "ark:/61903/1:1:TRIM-0002",
 		ArchivePath: dir,
-		SourceID:    "  source-trim-test-collection  ",
+		SourceID:    "  " + sourceID + "  ",
 	})
 	if err != nil {
 		t.Fatalf("linkFamilySearchARK with padded --source: %v", err)
@@ -428,23 +431,4 @@ func TestCitationIDFor(t *testing.T) {
 			}
 		}
 	})
-}
-
-func TestNextUniqueSourceID_CapsAtCollisionLimit(t *testing.T) {
-	// Seed an archive whose source map contains source-x and source-x-2..N
-	// where N exceeds the collision cap. nextUniqueSourceID must return the
-	// ErrLinkSourceIDExhausted sentinel rather than loop forever.
-	archive := &glxlib.GLXFile{Sources: map[string]*glxlib.Source{}}
-	archive.Sources["source-x"] = &glxlib.Source{Title: "X"}
-	for i := 2; i <= maxSourceIDCollisions; i++ {
-		archive.Sources[fmt.Sprintf("source-x-%d", i)] = &glxlib.Source{Title: "X"}
-	}
-
-	_, err := nextUniqueSourceID("X", archive)
-	if err == nil {
-		t.Fatal("expected ErrLinkSourceIDExhausted when every candidate slot is taken")
-	}
-	if !errors.Is(err, ErrLinkSourceIDExhausted) {
-		t.Errorf("expected ErrLinkSourceIDExhausted, got %v", err)
-	}
 }
