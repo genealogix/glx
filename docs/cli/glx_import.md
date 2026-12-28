@@ -25,6 +25,12 @@ The imported archive will include:
 - All repositories and media
 - Evidence-based assertions
 
+Each record gets an ID such as person-a3f8d2c1, whose 8 hex characters are
+derived from the contents of the file. Importing the same file again with the
+same --platform gives the same IDs. A changed file gets all new IDs, so import
+a newer export of a tree into a new folder. An import into a folder that already
+has other people stops before writing unless --add-to-existing is given.
+
 Output formats:
 - multi: Multi-file directory structure (default, one file per entity)
 - single: Single YAML file
@@ -71,6 +77,7 @@ glx import <file> [flags]
 ### Options
 
 ```
+      --add-to-existing[=true|false]      Add the imported people beside other people already in the output folder
   -f, --format string                     Output format: multi or single (default "multi")
   -h, --help[=true|false]                 help for import
       --list-platforms[=true|false]       List the platform adapters and exit
