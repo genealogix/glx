@@ -87,6 +87,7 @@ var (
 	ErrAddRelationshipParticipantsRequired = errors.New("a relationship needs at least two participants (use --parent/--child or --participant)")
 	ErrAddRelationshipDuplicate            = errors.New("duplicate relationship")
 	ErrAddPlaceNameRequired                = errors.New("--name is required")
+	ErrAddTemporalParentReplace            = errors.New("--parent cannot replace a dated parent history")
 	ErrAddEventTypeRequired                = errors.New("--type is required")
 	ErrAddEventPrincipalEmpty              = errors.New("--principal must name a person ID: empty value")
 	ErrAddEventParticipantsRequired        = errors.New("an event needs at least one participant (use --principal or --participant)")
