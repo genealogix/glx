@@ -79,6 +79,44 @@ func TestSeparateSharedIDs_FollowsEveryReference(t *testing.T) {
 	assert.Empty(t, dest.MergeArchive(got).Conflicts)
 }
 
+// An assertion value under a participant-role property names a person (#1642),
+// so it follows that person to a new ID.
+func TestSeparateSharedIDs_ParticipantRoleAssertionValue(t *testing.T) {
+	claim := func(subject EntityRef, property, value string) *Assertion {
+		return &Assertion{Subject: subject, Property: property, Value: value}
+	}
+	relationship, event := EntityRef{Relationship: "r-1"}, EntityRef{Event: "e-1"}
+	dest := &GLXFile{Persons: map[string]*Person{
+		"p-b": mergeTestPerson("Eve Reed"), "p-gone": mergeTestPerson("Ann Reed"),
+	}}
+	source := &GLXFile{
+		Persons:       map[string]*Person{"p-b": mergeTestPerson("Ada Finch"), "p-c": mergeTestPerson("Tom Finch")},
+		Events:        map[string]*Event{"e-1": mergeTestEvent("baptism", "1850", "", "p-c")},
+		Relationships: map[string]*Relationship{"r-1": {Type: "parent_child"}},
+		Assertions: map[string]*Assertion{
+			"as-parent":  claim(relationship, "parent", "p-b"),
+			"as-witness": claim(event, "witness", "p-b"),
+			"as-missing": claim(relationship, "parent", "p-gone"),
+			"as-text":    claim(relationship, "description", "p-b"),
+			"as-person":  claim(EntityRef{Person: "p-c"}, "parent", "p-b"),
+		},
+	}
+
+	got, reassigned, err := SeparateSharedIDs(dest, source)
+
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []ReassignedID{
+		{EntityType: EntityTypePersons, OldID: "p-b", NewID: "p-b-2"},
+		{EntityType: EntityTypePersons, OldID: "p-gone", NewID: "p-gone-2", Missing: true},
+	}, reassigned)
+	assert.Equal(t, "p-b-2", got.Assertions["as-parent"].Value)
+	assert.Equal(t, "p-b-2", got.Assertions["as-witness"].Value)
+	assert.Equal(t, "p-gone-2", got.Assertions["as-missing"].Value, "must not name the destination's person")
+	assert.Equal(t, "p-b", got.Assertions["as-text"].Value, "free text is not a reference")
+	assert.Equal(t, "p-b", got.Assertions["as-person"].Value, "a person has no participants")
+	assert.Equal(t, "p-b", source.Assertions["as-parent"].Value, "the input is not modified")
+}
+
 func TestSeparateSharedIDs_IdenticalEntities(t *testing.T) {
 	marriage := func() *Relationship {
 		return &Relationship{Type: "marriage", Participants: []Participant{{Person: "person-1"}, {Person: "person-2"}}}
