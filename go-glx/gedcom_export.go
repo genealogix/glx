@@ -224,6 +224,10 @@ type ExportContext struct {
 	// family reconstruction leaves them out. Nil reads every link as accepted.
 	standings *RelationshipStandingIndex
 
+	// eventParticipations holds the assertions about who took part in each
+	// event, by event ID and person ID. Built on first use.
+	eventParticipations map[string]map[string][]*Assertion
+
 	// PersonPropertyAssertions maps personID -> property -> assertions
 	// Used to export SOUR on NAME, OCCU, RESI, etc. from assertion evidence
 	PersonPropertyAssertions map[string]map[string][]*Assertion

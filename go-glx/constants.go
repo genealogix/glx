@@ -475,6 +475,7 @@ const (
 	GedcomTagNo   = "NO"   // Negative assertion
 	GedcomTagExid = "EXID" // External ID
 	GedcomTagPedi = "PEDI" // Pedigree linkage type
+	GedcomTagStat = "STAT" // Status of a child-to-family link
 	GedcomTagCaln = "CALN" // Call number
 	GedcomTagTag  = "TAG"  // Extension tag name
 	GedcomTagURI  = "URI"  // Schema URI
