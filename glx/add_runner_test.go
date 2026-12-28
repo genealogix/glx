@@ -744,6 +744,25 @@ func TestAdd_AssertionRejectsEmptyFlagValues(t *testing.T) {
 	}
 }
 
+// An empty evidence ID is refused even when another evidence flag has a value.
+func TestAdd_AssertionRejectsEmptyEvidenceBesideValidID(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		opts addAssertionOptions
+	}{
+		{"empty source", addAssertionOptions{Sources: []string{"source-register", ""}}},
+		{"empty citation", addAssertionOptions{Sources: []string{"source-register"}, Citations: []string{""}}},
+		{"empty media", addAssertionOptions{Sources: []string{"source-register"}, Media: []string{""}}},
+		{"fact payload", addAssertionOptions{Property: "occupation", Value: "smith", Sources: []string{"source-register"}, Citations: []string{""}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validateAssertionPayload(&tc.opts); !errors.Is(err, ErrAddAssertionEmptyEvidence) {
+				t.Errorf("expected ErrAddAssertionEmptyEvidence, got %v", err)
+			}
+		})
+	}
+}
+
 func TestAddAssertionCmd_RecordsEmptyPayloadFlags(t *testing.T) {
 	for _, name := range []string{"property", "value", "participant"} {
 		t.Run(name, func(t *testing.T) {

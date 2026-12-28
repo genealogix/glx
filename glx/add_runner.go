@@ -1364,6 +1364,8 @@ func validateAssertionPayload(opts *addAssertionOptions) error {
 		return ErrAddAssertionPayloadRequired
 	case hasFact && hasParticipant:
 		return ErrAddAssertionPayloadConflict
+	case slices.Contains(opts.Sources, "") || slices.Contains(opts.Citations, "") || slices.Contains(opts.Media, ""):
+		return ErrAddAssertionEmptyEvidence
 	}
 
 	return nil

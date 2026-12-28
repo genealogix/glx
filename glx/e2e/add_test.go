@@ -360,6 +360,8 @@ func TestAddAssertion_Existential(t *testing.T) {
 		args := append([]string{"add", "assertion", "--subject-relationship", "rel-pc"}, extra...)
 		assertExitWithStderr(t, runGLX(t, archive, args...), "an assertion needs")
 	}
+	emptyBesideValid := runGLX(t, archive, "add", "assertion", "--subject-relationship", "rel-pc", "--source", "s-1", "--citation", "", "--skip-validate")
+	assertExitWithStderr(t, emptyBesideValid, "must not be empty")
 	assertTreeUnchanged(t, before, archive)
 
 	res := runGLX(t, archive, "add", "assertion", "--subject-relationship", "rel-pc", "--source", "s-1", "--status", "proven")
