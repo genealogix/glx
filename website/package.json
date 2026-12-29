@@ -27,7 +27,7 @@
     "@eslint/js": "^10.0.0",
     "@playwright/test": "^1.66.1",
     "eslint": "^10.17.0",
-    "eslint-plugin-vue": "^10.13.0",
+    "eslint-plugin-vue": "^10.14.0",
     "globals": "^17.15.0",
     "prettier": "^3.10.3",
     "vitepress": "^2.0.0-alpha.21"
