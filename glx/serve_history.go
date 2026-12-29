@@ -326,7 +326,7 @@ func (h *editHistory) ignored(path string) bool {
 	for depth := range parts {
 		dir := parts[:depth]
 		file := filepath.Join(h.worktree, filepath.Join(dir...), ".gitignore")
-		if data, err := os.ReadFile(file); err == nil {
+		if data, err := os.ReadFile(file); err == nil { // #nosec G304 -- a .gitignore between the work tree root and the archive
 			patterns = append(patterns, parseIgnorePatterns(data, dir)...)
 		}
 	}
@@ -348,7 +348,7 @@ func parseIgnorePatterns(data []byte, domain []string) []gitignore.Pattern {
 }
 
 func (h *editHistory) storeBlob(absPath string) (plumbing.Hash, error) {
-	data, err := os.ReadFile(absPath)
+	data, err := os.ReadFile(absPath) // #nosec G304 -- the entity file the editor just wrote, named from its validated ID
 	if err != nil {
 		return plumbing.ZeroHash, fmt.Errorf("reading the saved file: %w", err)
 	}
