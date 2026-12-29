@@ -142,6 +142,15 @@ var (
 	ErrServeRelationshipSelfLink = errors.New("a person cannot be related to themselves")
 	ErrServePropertyNotSimple    = errors.New("property is not a single value; edit it in a text editor")
 	ErrServeSerializePerson      = errors.New("serializing person")
+	ErrServeCommitNeedsEdit      = errors.New("--commit records changes made in the browser, so it needs --edit")
+	ErrServeCommitNoRepo         = errors.New("--commit needs an archive inside a Git repository; run 'git init' and commit the archive first")
+	ErrServeCommitNoCommits      = errors.New("the Git repository has no commits yet; commit the archive first (git add . && git commit -m \"Initial archive\")")
+	ErrServeCommitDetached       = errors.New("no Git branch is checked out (detached HEAD); switch to a branch first")
+	ErrServeCommitNoIdentity     = errors.New("git does not know who you are; set user.name and user.email with 'git config'")
+	ErrServeCommitSigning        = errors.New("commit.gpgSign is on and --commit cannot sign commits; serve without --commit and commit with git")
+	ErrServeCommitUnfinished     = errors.New("a Git merge, rebase, cherry-pick or revert is unfinished; finish it first")
+	ErrServeCommitLocked         = errors.New("another Git process is using the repository (index.lock exists)")
+	ErrServeCommitIgnored        = errors.New("file is excluded by .gitignore")
 
 	// `glx cache` errors
 	ErrCacheNotDirectory = errors.New("binary cache is only supported for multi-file (directory) archives")

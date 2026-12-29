@@ -29,6 +29,13 @@ the same checks as 'glx add person' and 'glx add relationship' and write the
 same files; an edit rewrites only that person's file, and is refused if the
 file changed since the page loaded. Editing needs a multi-file directory.
 
+With --edit --commit, each of those changes is also recorded as one Git commit
+on the current branch, with a message such as "Add person: Jane Webb". The
+commit holds only the file that change wrote; anything else you have changed or
+staged is left alone. Nothing is pushed, and Git hooks are not run. The archive
+must already be committed to a Git repository, with user.name and user.email
+set. If a commit cannot be made, the change stays saved and the page says why.
+
 Accepts either a multi-file directory or a single .glx file.
 If no path is given, the current directory is used.
 
@@ -53,15 +60,19 @@ glx serve [path] [flags]
 
   # Allow adding and editing people in the browser
   glx serve my-family-archive --edit
+
+  # Also record each change as a Git commit
+  glx serve my-family-archive --edit --commit
 ```
 
 ### Options
 
 ```
-      --edit[=true|false]   Allow adding and editing people and relationships (directory archives only)
-  -h, --help[=true|false]   help for serve
-      --host string         Host/interface to bind (use 127.0.0.1 to keep the viewer local) (default "127.0.0.1")
-  -p, --port int            Port to listen on (0 picks any free port) (default 8080)
+      --commit[=true|false]   Record each change made with --edit as a Git commit
+      --edit[=true|false]     Allow adding and editing people and relationships (directory archives only)
+  -h, --help[=true|false]     help for serve
+      --host string           Host/interface to bind (use 127.0.0.1 to keep the viewer local) (default "127.0.0.1")
+  -p, --port int              Port to listen on (0 picks any free port) (default 8080)
 ```
 
 ### Options inherited from parent commands
