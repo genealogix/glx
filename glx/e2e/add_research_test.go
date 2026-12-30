@@ -82,6 +82,38 @@ func TestAddResearch_LogSearchStudyWorkflow(t *testing.T) {
 	assertArchiveValid(t, archive)
 }
 
+// A search's --property flags land under the search entry, and the archive
+// (whose schema now allows properties on a search) stays valid.
+func TestAddResearch_SearchProperties(t *testing.T) {
+	archive := copyExample(t, "complete-family")
+
+	res := runGLX(t, archive, "add", "search", "--log", "research-log-john-smith-birth",
+		"--repository", "repository-tna", "--query", "John Smith 1861", "--result", "not_found",
+		"--property", "method=index search, exact surname",
+		"--property", "coverage=complete result set, 0 of 0")
+	require.Equal(t, 0, res.exitCode, res.stderr)
+
+	data, err := os.ReadFile(filepath.Join(archive, "research_logs", "research-log-john-smith-birth.glx"))
+	require.NoError(t, err)
+	var parsed struct {
+		ResearchLogs map[string]glxlib.ResearchLog `yaml:"research_logs"`
+	}
+	require.NoError(t, yaml.Unmarshal(data, &parsed))
+	searches := parsed.ResearchLogs["research-log-john-smith-birth"].Searches
+	require.NotEmpty(t, searches)
+	last := searches[len(searches)-1]
+	assert.Equal(t, map[string]any{
+		"method":   "index search, exact surname",
+		"coverage": "complete result set, 0 of 0",
+	}, last.Properties)
+	assertArchiveValid(t, archive)
+
+	bad := runGLX(t, archive, "add", "search", "--log", "research-log-john-smith-birth",
+		"--query", "x", "--property", "method")
+	assert.NotEqual(t, 0, bad.exitCode)
+	assert.Contains(t, bad.stderr, "key=value")
+}
+
 // Appending to a hand-written log keeps the rest of the file exactly as it
 // was: the diff is the new search lines and nothing else.
 func TestAddResearch_SearchPreservesExistingLayout(t *testing.T) {
