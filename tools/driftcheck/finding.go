@@ -27,7 +27,7 @@ const (
 	catRequiredOpt   = "Required vs Optional"
 )
 
-// severity mirrors the Severity Rubric in .claude/skills/check-code-drift/SKILL.md.
+// severity mirrors the scale in .claude/skills/check-suite/severity-rubric.md.
 type severity string
 
 const (

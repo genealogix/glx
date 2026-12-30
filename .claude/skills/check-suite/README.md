@@ -12,7 +12,7 @@ Each skill lives in its own sibling directory as `check-<name>/SKILL.md` and ref
 **What "one contract" means.** Every skill emits a `findings-json` block that *validates against* `findings.schema.json`, and every finding's `severity` comes from `severity-rubric.md`. The schema is intentionally permissive in two ways, so "shared contract" does not mean "byte-identical output":
 
 - The per-finding `category` is a free-form string, not an enum — each skill defines its own category vocabulary in its `SKILL.md` and is responsible for keeping it stable. Only the top-level `command` field is enum-constrained.
-- Some fields are optional and only some skills use them: `check-code-drift` additionally emits the `location` object (`go_line`/`schema_line`) and wraps its prose report with a `<!-- last-verified: SHA -->` marker and an `END_OF_DRIFT_REPORT` / `REPORT_TRUNCATED` sentinel for the runner's truncation detection. These are code-drift-specific extras layered on top of the shared schema, not suite-wide requirements.
+- Some fields are optional and only some skills use them: `check-code-drift` additionally emits the `location` object (`go_line`/`schema_line`).
 
 ## Cross-finding conventions
 
@@ -26,7 +26,7 @@ These hold across all five skills (the shared schema can't express them all, so 
 
 Invocation moves from `/check-*` slash commands to the skills surface (skills are model-invoked by description, or run via the Skill tool).
 
-Each `SKILL.md` carries `model: claude-opus-4-8` and an `allowed-tools:` list. **For a skill that runs inline in the active conversation (none here set `context: fork`), these are intent/forward-compat, not enforced at runtime:** the skill executes under whatever model and tool-permission set the current session already has, so `model:` does not switch models mid-session the way a slash command's `model:` does. They document the top-tier model and minimal tool surface these accuracy-sensitive checks are meant to run under, and become load-bearing if a skill later adopts `context: fork`. To actually run a check on Opus today, invoke it from an Opus session.
+Each `SKILL.md` carries a `model:` and an `allowed-tools:` list. Per the [skills reference](https://code.claude.com/docs/en/skills), running a skill as `/check-<name>` at the start of a message uses its `model:` for that turn, while a run Claude starts itself keeps the session's model. Keep the pin on a current model: an old one downgrades every direct run. `allowed-tools` pre-approves the listed tools without a prompt.
 
 ## Migration status (PR 2 of epic #1016)
 
