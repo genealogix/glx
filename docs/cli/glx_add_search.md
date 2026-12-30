@@ -17,6 +17,10 @@ searched. --result is validated against the search_result_types vocabulary
 (found, not_found, inconclusive, partial, not_searched, ... plus any values
 the archive adds). --source, --repository and --citation must reference
 existing entities; a --citation is also added to the log's own citations list.
+--property key=value (repeatable) records metadata about this one attempt,
+such as how it was run or what it covered; there is no search property
+vocabulary in this revision, so any key is accepted and the value is stored
+as a string.
 
 Only the file that holds the log is rewritten; the rest of the archive is not
 touched. The log ID is printed to stdout.
@@ -41,6 +45,12 @@ glx add search [flags]
   # Plan a search for later
   glx add search --log rl-death --collection "Rowan County, NC, Wills" \
     --result not_searched --archive ./archive
+
+  # Record how a negative search was run and what it covered
+  glx add search --log rl-death --collection "Illinois, Deaths, 1916-1947" \
+    --query "Little" --result not_found \
+    --property method="index search, surname only" \
+    --property coverage="complete result set, 0 of 0" --archive ./archive
 ```
 
 ### Options
@@ -54,6 +64,7 @@ glx add search [flags]
   -h, --help[=true|false]            help for search
       --log string                   Research log ID to append to (required)
       --note stringArray             Free-text note about this search (repeatable)
+      --property stringArray         Search property in the form key=value (repeatable; keys are not validated)
       --query string                 Search terms used
       --repository string            Repository ID searched
       --result string                Outcome (vocabulary key in search_result_types)
