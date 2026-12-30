@@ -117,6 +117,11 @@
             "pattern": "^[a-zA-Z0-9-]{1,64}$",
             "description": "Reference to the Citation produced when result is 'found'"
           },
+          "properties": {
+            "type": "object",
+            "description": "Metadata about this search attempt (extensible; no search property vocabulary in this revision, so keys are not validated)",
+            "additionalProperties": true
+          },
           "notes": {
             "oneOf": [
               { "type": "string" },
