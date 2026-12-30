@@ -1,6 +1,6 @@
 ---
 name: check-code-drift
-description: Detect drift between go-glx Go types and JSON schemas
+description: Detect semantic drift between the go-glx Go code, the JSON schemas and the specification that `make check-code-drift` cannot see
 allowed-tools:
   - Read
   - Grep
@@ -11,20 +11,16 @@ allowed-tools:
   - Bash(rg:*)
   - Bash(make check-code-drift:*)
   - Bash(make check-drift-allowlist:*)
-model: claude-opus-4-8
+model: claude-opus-5-6
 ---
-
-<!-- last-verified: 8709e09 -->
 
 # check-code-drift
 
 Identify drift between the GLX Go implementation and JSON schemas/specification. Emit one `findings-json` block per run, conforming to `.claude/skills/check-suite/findings.schema.json`. Severity levels follow `.claude/skills/check-suite/severity-rubric.md` — default to `info` when uncertain.
 
-> **Runner-dependent behaviors degrade gracefully.** Three behaviors below assume an eval-harness runner that does not exist yet: per-entity subagent fan-out (step 5), the runner-injected `telemetry` block (output format), and native structured-output emission (output discipline). Run as a plain inline skill today, all three fall back automatically — inline per-entity analysis, no `telemetry` block, and a hand-emitted-then-validated `findings-json` fence. Do not expect fan-out, telemetry, or `response_format` output until that runner ships; the findings and their schema are identical either way.
-
 ## Relationship to the deterministic checker
 
-`make check-code-drift` (`tools/driftcheck`, #673) runs in CI and mechanically catches structural drift: missing/extra fields, yaml-tag mismatches, `omitempty`-vs-`required` mismatches, and type-family mismatches. Those are already covered. Focus on what the deterministic tool cannot decide: semantic/validation drift (section 9), GEDCOM converter round-trip drift (section 11), documentation/comment mismatches, and structural cases the tool deliberately skips (value constraints like `minLength`/`pattern`/`enum`). Both tools read the same allowlist.
+`make check-code-drift` (`tools/driftcheck`, #673) runs in CI and compares every entity, nested type and vocabulary type against its schema: missing/extra fields, yaml-tag mismatches, `omitempty`-vs-`required` mismatches, and type-family mismatches. Do not redo that comparison by hand. This skill covers what the tool does not decide: reference tags (section 1), special cases (section 2), validation drift (section 3), GEDCOM converter drift (section 4), and comments that contradict the schema. Both read the same allowlist.
 
 ## Step 0 — Capture run context
 
@@ -41,7 +37,7 @@ Record the short SHA. It goes in the `commit` field of the `findings-json` block
 Unless the user passes `--full`:
 
 ```bash
-git diff --name-only origin/main...HEAD -- 'go-glx/*.go' 'specification/schema/v1/**/*.json'
+git diff --name-only origin/main...HEAD -- 'go-glx/*.go' 'glx/validator.go' 'specification/schema/v1/**/*.json' 'specification/4-entity-types/*.md'
 ```
 
 Check only the entities/vocabularies touched by the changed files. If nothing is returned (clean branch or no relevant changes), fall back to full scope. With `--full`, always check every entity and vocabulary.
@@ -59,33 +55,28 @@ Read `.claude/drift-allowlist.yaml` (validated by `.claude/drift-allowlist.schem
 
 Read `go-glx/types.go`. Find the `GLXFile` struct. For every field of type `map[string]*X` where X is any struct, treat that as one type-to-check. The yaml tag on the `GLXFile` field is the schema property name; the pointee struct is the Go side. Do not use a hard-coded entity list — this auto-tracks every type added in the future.
 
-As of the last-verified SHA above, `GLXFile` contains:
-- Entity maps: `persons`, `relationships`, `events`, `places`, `sources`, `citations`, `repositories`, `assertions`, `media`, `research_logs`, `studies`
-- VocabularyEntry maps: `event_types`, `participant_roles`, `confidence_levels`, `relationship_types`, `place_types`, `source_types`, `repository_types`, `media_types`, `sex_types`, `gender_types`, `search_result_types`, `research_log_status_types`, `lead_statuses`, `person_statuses`, `study_types`, `study_statuses`, `legal_statuses`
-- PropertyDefinition maps: `person_properties`, `event_properties`, `relationship_properties`, `place_properties`, `media_properties`, `repository_properties`, `citation_properties`, `source_properties`
+The fields fall into three groups: entity maps (one struct each), vocabulary maps (all `*VocabularyEntry`), and property maps (all `*PropertyDefinition`).
 
-This list is illustrative. Always derive it from the live file; the definitive list is whatever `GLXFile` contains at HEAD.
+## Step 4 — Run the deterministic checker
 
-## Step 4 — Deterministic pre-check per entity
+```bash
+make check-code-drift
+```
 
-For each entity in scope, before invoking LLM reasoning:
+- **Clean:** structure is settled for every entity. Go on to step 5 for every entity in scope. A clean result never means an entity can be skipped: the drift this skill looks for is invisible to the tool.
+- **Drift reported:** copy each finding into `findings-json` with its severity and line, `validator_caught: true` and `llm_only: false`. Then go on to step 5.
+- **Cannot run:** record one `validator_unavailable` finding as described in `.claude/skills/check-suite/README.md`, then go on to step 5.
 
-1. Count the fields in the Go struct.
-2. Count the properties in the corresponding JSON schema.
-3. Check that every yaml tag in the Go struct appears as a property name in the schema.
+## Step 5 — Per-entity analysis
 
-If field counts match AND all yaml tags match property names, record the entity as "no structural drift detected" and skip deep LLM analysis for it. Only apply full LLM reasoning to entities where a count or tag mismatch is found, or where the entity type is `Assertion` or involves custom marshaling.
-
-## Step 5 — Per-entity analysis (fan-out when available, inline otherwise)
-
-For each entity that requires full analysis, run the checks below against that entity's slice of context:
-- The relevant Go struct excerpt from `go-glx/types.go`
-- The corresponding JSON schema (`specification/schema/v1/<entity>.schema.json`)
-- The relevant section from `specification/4-entity-types/<entity>.md`
-- The relevant section from `go-glx/validation.go` (and `go-glx/validation_temporal.go` if needed)
+For each entity in scope, run the checks below against:
+- The Go struct in `go-glx/types.go`
+- The JSON schema (`specification/schema/v1/<entity>.schema.json`)
+- The specification page (`specification/4-entity-types/<entity>.md`)
+- The matching parts of `go-glx/validation*.go`
 - The allowlist (from step 2)
 
-**If the runner supports subagent fan-out** (the `Agent`/`Task` tool is available in this context), spawn one read-only subagent per entity, each receiving exactly that entity's slice above plus these check instructions, then merge and deduplicate their findings — keeping each context small is tied to fewer false positives by the research cited in #676. **Otherwise, analyze each entity inline**, one at a time, in this context. The per-entity checks and the merged `findings-json` output are identical either way; fan-out is a performance/isolation optimization, not a correctness requirement.
+With many entities in scope, use one read-only subagent per entity if the `Agent` tool is available, then merge and deduplicate their findings.
 
 ## Source of truth flow
 
@@ -98,40 +89,7 @@ Frame struct/field drift as "the Go code needs to change to match the schema." F
 
 ## What to check per entity
 
-### 1. Field presence
-
-- All fields in JSON schema `properties` exist in the Go struct.
-- All fields in the Go struct exist in the JSON schema (except internal fields like `validation *ValidationResult`).
-
-### 2. Field types
-
-Map JSON schema types to Go types:
-
-| Schema type | Expected Go type |
-|---|---|
-| `string` | `string` |
-| `array` of strings | `[]string` |
-| `array` of objects | `[]StructType` |
-| `object` | struct or `map[string]any` |
-| `number` | `float64` or `*float64` |
-| `boolean` (required) | `bool` |
-| `boolean` (optional, tri-state) | `*bool` — `nil` means omitted, which is distinct from `false`; `PropertyDefinition.Temporal` and `PropertyDefinition.MultiValue` use this pattern intentionally |
-| `oneOf: [string, array of strings]` | `NoteList` with custom YAML marshal/unmarshal |
-| `string` for dates | `DateString` (type alias) |
-| nested `object` (optional) | `*StructType` pointer |
-
-### 3. Required vs optional
-
-- Schema-required fields must NOT have `omitempty`.
-- Schema-optional fields should have `omitempty`.
-- Pointer types signal truly optional fields (e.g., `*float64` for latitude/longitude).
-
-### 4. YAML tag names
-
-- Go `yaml:"field_name"` must match the JSON schema property name exactly.
-- Check for snake_case vs camelCase mismatches.
-
-### 5. Reference types
+### 1. Reference types
 
 - Reference fields must carry a `refType:"<target>"` struct tag.
 - Two distinct reference patterns exist — apply the correct one:
@@ -139,58 +97,15 @@ Map JSON schema types to Go types:
   - **Vocabulary key pattern** (for `event_types`, `participant_roles`, etc.): `^[a-zA-Z0-9_-]+$` — underscores also allowed, no length cap.
   Do not apply the entity-ID pattern to vocabulary `refType` targets, or vice versa.
 
-### 6. Nested types
+### 2. Special cases
 
-- Check `Participant` struct (used by Event, Relationship, and Assertion). Verify it matches the schema's object definition and its required fields.
-- Check `EntityRef` struct (used by Assertion.Subject and ResearchLog.Subject).
+- **Assertion:** `property`/`participant` and `value`/`participant` are mutually exclusive, at least one of `sources`, `citations`, `media` is required, and `subject` accepts several entity types. Check that the schema, the Go validator and the spec page agree. Assertion has no `properties` map.
+- **EntityRef:** exactly one field must be set. The schema enforces it via `oneOf`; `validateEntityRef` enforces it in Go.
+- **VocabularyEntry:** one struct backs every type vocabulary, and its fields are the superset across all of them. YAML field order is load-bearing and guarded by `TestVocabularyEntryYAMLFieldOrder`.
+- **PropertyDefinition:** `Temporal` and `MultiValue` are `*bool` by design (`nil` means omitted, which is distinct from `false`).
+- **Vocabulary constants:** check `go-glx/constants.go` against the standard vocabularies.
 
-### 7. Special cases
-
-#### Assertion entity
-
-- Verify mutually exclusive fields: `property`/`participant`, `value`/`participant`.
-- Check that the `anyOf: [sources, citations, media]` constraint is handled.
-- Verify `subject` allows multiple entity types via `oneOf`.
-
-#### EntityRef
-
-- Mutually exclusive fields: Person, Event, Relationship, Place.
-- Schema enforces via `oneOf` — exactly one field must be set.
-- All fields have `omitempty` — Go serialization produces correct YAML.
-
-#### NoteList
-
-- Go type: `NoteList` (alias for `[]string`) with custom YAML marshal/unmarshal.
-- Schema: `oneOf: [{type: string}, {type: array, items: {type: string}}]`
-- Single note marshals as plain string; multiple as array.
-- Present in **11** locations in `types.go`: 9 entities (Person, Relationship, Event, Place, Source, Citation, Repository, Assertion, Media) + Participant + Metadata.
-
-#### Properties field
-
-- All entity types **except Assertion** have `properties map[string]any` with `omitempty`, documented as "Vocabulary-defined properties."
-- Assertion carries `property`/`value`/`participant` (mutually exclusive) instead of a `properties` map.
-
-#### Metadata and Submitter
-
-- `Metadata` struct — check against `glx-file.schema.json` property `metadata`.
-- `Submitter` is nested via `*Submitter` pointer — check against the schema's submitter object definition.
-
-#### GLXFile top-level
-
-- All entity type maps and vocabulary maps must be present.
-- yaml tags must match schema (e.g., `persons`, `events`).
-- `ImportMetadata *Metadata` field has yaml tag `metadata` — the Go field name vs yaml-tag difference is allowlisted.
-
-### 8. Vocabulary struct types
-
-All type-vocabulary schemas share `VocabularyEntry`. Its fields are the superset across all vocabularies; unused fields are elided via `omitempty`. The YAML field order `label, description, category, applies_to, mime_type, gedcom` is load-bearing — guarded by `TestVocabularyEntryYAMLFieldOrder`. Each `GLXFile` vocabulary map must use `map[string]*VocabularyEntry`.
-
-Also check:
-- `FieldDefinition` struct (Label, Description, ValueType) against property vocabulary schemas.
-- `PropertyDefinition` struct against all property vocabulary schemas. Note its `Temporal` and `MultiValue` fields are `*bool` by design (tri-state: true, false, nil-omitted).
-- `go-glx/constants.go` for vocabulary constant coverage.
-
-### 9. Validation logic and constraints
+### 3. Validation logic and constraints
 
 **Two-layer validation architecture:**
 
@@ -207,7 +122,7 @@ Do NOT flag constraints already enforced by the JSON schema as missing from Go c
 
 Also check the reverse: validation logic in Go code not documented in the specification.
 
-### 10. GEDCOM converter drift
+### 4. GEDCOM converter drift
 
 The GEDCOM converter is the I/O boundary to external genealogy software — field drift causes silent round-trip data loss. Importer: `gedcom_<entity>.go`. Exporter: `gedcom_export_<entity>.go`. Exceptions:
 - Person: `gedcom_individual.go` / `gedcom_export_person.go`
@@ -223,29 +138,22 @@ Search all `go-glx/gedcom_*.go` (including helpers and `_test.go` goldens), case
 
 ## Calibration examples (true positive / true negative)
 
-**True positive — critical:** Go struct has `State string \`yaml:"state"\`` but schema property is `state_province`. Tag mismatch that breaks marshaling. Report it.
+**True positive — critical:** A field was renamed in the schema and `types.go`, but `gedcom_export_<entity>.go` still writes the old property key. Exports silently lose the value. Report it.
 
-**True positive — major:** Schema property `language` is optional (not in `required` array) but Go field has no `omitempty`. Serialization produces the field even when empty. Report it.
+**True positive — major:** The spec page says a value MUST satisfy a constraint that neither the JSON schema nor `go-glx/validation*.go` checks. Report it, citing the spec line.
 
 **True negative — suppress:** `GLXFile.ImportMetadata` has Go name `ImportMetadata` but yaml tag `metadata`. This is in the allowlist as a permanent by-design difference. Do not report it.
 
-**True negative — suppress:** `PropertyDefinition.Temporal` is `*bool` while the schema type is `boolean`. This is intentional tri-state semantics (see section 2 above). Do not report it as a type mismatch.
+**True negative — suppress:** `PropertyDefinition.Temporal` is `*bool` while the schema type is `boolean`. This is intentional tri-state semantics (see section 2). Do not report it as a type mismatch.
 
 **Uncertain finding — default to info:** Go comment says "maximum 64 characters" but schema has no `maxLength` constraint visible in the excerpt you have. Without seeing the full schema, assign `info` rather than guessing `major`.
 
 ## Severity category table
 
+Structural findings keep the severity `make check-code-drift` gave them, with category `field_presence`, `field_type`, `required_optional` or `yaml_tag`. For everything else:
+
 | Category | Condition | Severity |
 |---|---|---|
-| `field_presence` | Required schema field has no Go counterpart | critical |
-| `field_presence` | Go field has no schema counterpart; schema has `additionalProperties: false` | critical |
-| `field_presence` | Optional schema field has no Go counterpart | major |
-| `field_presence` | Internal Go field not in schema (e.g., `validation *ValidationResult`) | info |
-| `required_optional` | Schema-required field has `omitempty` in Go | critical |
-| `required_optional` | Schema-optional field missing `omitempty` in Go | major |
-| `field_type` | Type mismatch that breaks marshaling (`string` vs `[]string`) | critical |
-| `field_type` | Type widening covered by custom marshaler (`NoteList` vs `oneOf[string,array]`) | info |
-| `yaml_tag` | Tag name mismatches schema property name | critical |
 | `ref_type` | Missing `refType` tag on a reference field | major |
 | `ref_type` | Wrong `refType` target (e.g., `persons` vs `events`) | critical |
 | `gedcom_converter` | Removed schema field still read/written by `gedcom_*.go` — silent data loss | critical |
@@ -266,7 +174,7 @@ For each entity type, emit a brief section:
 ```
 ## [Entity Type]
 
-No structural drift detected — counts match, all yaml tags align.
+No drift detected.
 
 OR
 
@@ -279,9 +187,7 @@ Findings in the human-readable section should include severity, category, a one-
 
 At the end of your report, emit exactly one fenced code block with info-string `findings-json`. The block must be valid JSON conforming to `.claude/skills/check-suite/findings.schema.json`.
 
-Every finding must have `file`, `line`, `severity`, `category`, `message`, `validator_caught`, `llm_only`, and `location`. The `location` object must include `go_line` and `schema_line` (integers or null). Drop any finding you cannot assign a line number to rather than emitting it as low-confidence noise — uncertain findings without coordinates cost more reviewer trust than they pay.
-
-The `telemetry` block is injected by the runner (Claude Code harness), not self-reported. Leave it absent; the runner will add it.
+Every finding must have `file`, `line`, `severity`, `category`, `message`, `validator_caught`, `llm_only`, and `location`. The `location` object must include `go_line` and `schema_line` (integers or null). For a missing check, `file` and `line` point at the requirement nobody enforces. Drop any other finding you cannot assign a line number to. Validate the block against the schema before finishing.
 
 ```findings-json
 {
@@ -294,22 +200,22 @@ The `telemetry` block is injected by the runner (Claude Code harness), not self-
   ],
   "findings": [
     {
-      "file": "go-glx/types.go",
-      "line": 152,
+      "file": "go-glx/gedcom_export_place.go",
+      "line": 42,
       "severity": "critical",
-      "category": "yaml_tag",
-      "message": "Go field State has yaml tag `state` but schema property is `state_province`.",
-      "fix": "Change yaml tag to `yaml:\"state_province,omitempty\"`.",
-      "validator_caught": true,
-      "llm_only": false,
+      "category": "gedcom_converter",
+      "message": "Exporter still writes property `old_key`, which the schema renamed to `new_key`; the value is lost on export.",
+      "fix": "Write `new_key` instead.",
+      "validator_caught": false,
+      "llm_only": true,
       "location": {
-        "go_line": 152,
+        "go_line": 42,
         "schema_line": 34
       }
     }
   ],
   "positive_notes": [
-    "Person struct: all 4 fields present, yaml tags match, required/optional alignment correct."
+    "Person: every refType target matches its schema pattern."
   ],
   "summary": {
     "critical": 1,
@@ -321,27 +227,7 @@ The `telemetry` block is injected by the runner (Claude Code harness), not self-
 }
 ```
 
-### Output discipline (terse instructions, native structured outputs)
-
-Keep reasoning terse and deterministic: when a comparison is ambiguous, prefer `info` with a short factual `message` over speculative prose — overlong chain-of-thought increases false positives here.
-
-When this skill runs through the eval harness or any runner that supports it, emit `findings-json` via the model's **native structured-output mode** (`response_format` with a `json_schema` compiled from `.claude/skills/check-suite/findings.schema.json`) rather than free-form "return JSON" generation — the schema exists for exactly this purpose and makes schema-violating output impossible. If native structured output is unavailable, fall back to emitting the fenced block by hand and validate it against the schema before finishing.
-
-### Closing sentinel
-
-End your report with one of these two lines — nothing after it:
-
-```
-END_OF_DRIFT_REPORT (entities checked: N, findings: M)
-```
-
-or, if you hit a context limit before completing all entities:
-
-```
-REPORT_TRUNCATED (last entity completed: <EntityName>)
-```
-
-The runner uses the sentinel to detect truncation and restart on the remaining scope.
+If you run out of context before covering every entity, say in the report which ones were not checked.
 
 ## Notes
 
