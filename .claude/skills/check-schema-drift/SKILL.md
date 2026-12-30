@@ -334,7 +334,7 @@ Two layers suppress already-known drift; apply both before finalizing:
 
 1. **File-backed allowlist (per-symbol).** The "Allowlisted Drift" section at the top of this skill already consults `.claude/drift-allowlist.yaml` for known, triaged drift on a specific `file` + symbol. Those are suppressed there and need no further action here.
 2. **Open GitHub issues (this section).** For drift that is not yet in the allowlist but may already be tracked as an open issue:
-   1. Run `gh issue list -R genealogix/glx --state open --limit 100 --json number,title --jq '.[] | "#\(.number) \(.title)"'`.
+   1. Run `gh issue list -R genealogix/glx --state open --limit 1000 --json number,title --jq '.[] | "#\(.number) \(.title)"'`.
    2. For each finding, scan titles for overlap on the schema file path or the field/entity name.
    3. If already tracked: omit it from the prose report and increment `suppressed_as_duplicate_of_known_issue` in the `findings-json` summary (do not also add it to `findings[]`).
    4. If NOT tracked: include it in full, in both the prose and `findings[]`.
