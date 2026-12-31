@@ -18,9 +18,12 @@ import (
 	"fmt"
 	"maps"
 	"path"
+	"runtime"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -297,19 +300,24 @@ func (s *DefaultSerializer) DeserializeMultiFileFromMap(files map[string][]byte)
 		filePaths = append(filePaths, filePath)
 	}
 	sort.Strings(filePaths)
-
-	for _, filePath := range filePaths {
+	filePaths = slices.DeleteFunc(filePaths, func(filePath string) bool {
 		ext := strings.ToLower(path.Ext(filePath))
-		if ext != FileExtGLX && ext != ".yaml" && ext != ".yml" {
-			continue
+
+		return ext != FileExtGLX && ext != ".yaml" && ext != ".yml"
+	})
+
+	// The files are parsed in parallel and merged one at a time in sorted
+	// order, so the result, its conflicts and the error reported for the first
+	// malformed file in that order are the same as a sequential parse.
+	partials, errs := unmarshalFragments(files, filePaths)
+	for i, filePath := range filePaths {
+		if errs[i] != nil {
+			return nil, nil, fmt.Errorf("failed to unmarshal %s: %w", filePath, errs[i])
 		}
-		var partial GLXFile
-		if err := yaml.Unmarshal(files[filePath], &partial); err != nil {
-			return nil, nil, fmt.Errorf("failed to unmarshal %s: %w", filePath, err)
-		}
-		conflicts, _ := glx.Merge(&partial)
+		conflicts, _ := glx.Merge(partials[i])
 		allConflicts = append(allConflicts, origins.annotate(conflicts, filePath)...)
-		origins.record(&partial, filePath)
+		origins.record(partials[i], filePath)
+		partials[i] = nil
 	}
 
 	// Fill vocabulary categories the archive does not define from the
@@ -384,4 +392,74 @@ func validateGLXFile(glx *GLXFile) error {
 	}
 
 	return nil
+}
+
+// maxFragmentParsers caps the goroutines unmarshalling archive files at once.
+const maxFragmentParsers = 16
+
+// unmarshalFragments parses each named file of a multi-file archive into its
+// own GLXFile fragment, using up to maxFragmentParsers goroutines, and returns
+// the fragments and errors in the order of filePaths. A large archive is tens
+// of thousands of small files, so parsing them one at a time leaves every core
+// but one idle on each command that loads it.
+func unmarshalFragments(files map[string][]byte, filePaths []string) ([]*GLXFile, []error) {
+	partials := make([]*GLXFile, len(filePaths))
+	errs := make([]error, len(filePaths))
+	parse := func(i int) {
+		var partial GLXFile
+		errs[i] = yaml.Unmarshal(files[filePaths[i]], &partial)
+		partials[i] = &partial
+	}
+
+	runParallel(len(filePaths), min(maxFragmentParsers, runtime.GOMAXPROCS(0)), parse)
+
+	return partials, errs
+}
+
+// runParallel calls do(i) for every i in [0, n) on up to workers goroutines and
+// returns once all calls have finished. A panic in do is raised again on the
+// calling goroutine, with the worker's stack in its value: a panic left on a
+// worker would end the process whatever the caller recovers, and the CLI and
+// the MCP server both rely on recover.
+func runParallel(n, workers int, do func(i int)) {
+	workers = min(workers, n)
+	if workers <= 1 {
+		for i := range n {
+			do(i)
+		}
+
+		return
+	}
+
+	var (
+		wg        sync.WaitGroup
+		panicOnce sync.Once
+		panicked  any
+	)
+	call := func(i int) {
+		defer func() {
+			if r := recover(); r != nil {
+				panicOnce.Do(func() { panicked = fmt.Sprintf("%v\n%s", r, debug.Stack()) })
+			}
+		}()
+		do(i)
+	}
+
+	next := make(chan int)
+	for range workers {
+		wg.Go(func() {
+			for i := range next {
+				call(i)
+			}
+		})
+	}
+	for i := range n {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+
+	if panicked != nil {
+		panic(panicked)
+	}
 }
