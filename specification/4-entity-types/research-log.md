@@ -129,7 +129,35 @@ All fields are optional.
 | `date` | date | Date this specific search was performed |
 | `result` | string | Outcome (validated against `search_result_types` vocabulary) |
 | `citation` | string | Reference to the Citation produced when result is `found` |
+| `properties` | object | Metadata about this one attempt. There is no search property vocabulary in this revision, so keys are not validated and unknown keys do not produce warnings. See [Search properties](#search-properties) |
 | `notes` | string \| string[] | Free-form notes about this attempt |
+
+### Search properties
+
+A log's `properties` describe the investigation as a whole; a search's `properties` describe one attempt. Two searches of the same collection, a year apart and by different methods, can differ in how they were run, how much of the source they covered, and whether anyone has checked them, so those facts belong on the search rather than on the log. For example:
+
+```yaml
+searches:
+  - repository: repository-familysearch
+    collection: "United States, Census, 1850"
+    query: "John Doe, Hartford County"
+    date: 2026-03-02
+    result: not_found
+    properties:
+      method: "index search, exact surname"
+      coverage: "complete result set: 0 of 0; control query (surname alone) 412"
+  - repository: repository-familysearch
+    collection: "United States, Census, 1850"
+    query: "Hartford County, images 210-260"
+    date: 2027-04-01
+    result: not_found
+    properties:
+      method: "browsed the images, line by line"
+      coverage: "images 210-260"
+      reviewed: "2027-04-03, second reader agrees"
+```
+
+Stated coverage is what makes a `not_found` usable as negative evidence. These keys are illustrative: a standard search property vocabulary may follow in a later revision.
 
 ### Search validation
 

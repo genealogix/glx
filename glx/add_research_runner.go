@@ -46,6 +46,7 @@ type addResearchLogOptions struct {
 	Conclusions         string
 	Citations           []string
 	Questions           []string
+	Properties          []string
 }
 
 // addResearchLog mints a ResearchLog entity from the supplied flags. The
@@ -77,6 +78,19 @@ func addResearchLog(io *IOStreams, opts *addResearchLogOptions) error {
 	if err != nil {
 		return err
 	}
+	props, err := buildFreePropertyFlags(opts.Properties)
+	if err != nil {
+		return err
+	}
+	if len(questions) > 0 {
+		if _, both := props[glxlib.ResearchLogQuestionProperty]; both {
+			return fmt.Errorf("%w: %s (given by --question and by --property)", ErrAddPropertyRepeated, glxlib.ResearchLogQuestionProperty)
+		}
+		if props == nil {
+			props = map[string]any{}
+		}
+		props[glxlib.ResearchLogQuestionProperty] = questions
+	}
 
 	// A log with none of these says nothing about what was researched.
 	if strings.TrimSpace(opts.Title) == "" && subject == nil && strings.TrimSpace(opts.Objective) == "" && opts.OverrideID == "" {
@@ -91,12 +105,10 @@ func addResearchLog(io *IOStreams, opts *addResearchLogOptions) error {
 		Status:      opts.Status,
 		Citations:   dedupeStrings(opts.Citations),
 		Conclusions: strings.TrimSpace(opts.Conclusions),
+		Properties:  props,
 	}
 	if len(opts.Notes) > 0 {
 		log.Notes = glxlib.NoteList(opts.Notes)
-	}
-	if len(questions) > 0 {
-		log.Properties = map[string]any{glxlib.ResearchLogQuestionProperty: questions}
 	}
 
 	id, err := newEntityID(ctx, glxlib.EntityTypeResearchLogs, log, &opts.addCommonOptions)
@@ -192,6 +204,7 @@ type addSearchOptions struct {
 	Result     string
 	Citation   string
 	Date       string
+	Properties []string
 }
 
 // addSearch appends one Search entry to an existing research log. Only the
@@ -284,6 +297,10 @@ func buildSearch(archive *glxlib.GLXFile, opts *addSearchOptions) (*glxlib.Searc
 	if err := validateVocabKey(archive, glxlib.VocabSearchResultTypes, opts.Result); err != nil {
 		return nil, err
 	}
+	props, err := buildFreePropertyFlags(opts.Properties)
+	if err != nil {
+		return nil, err
+	}
 
 	search := &glxlib.Search{
 		RepositoryID: opts.Repository,
@@ -293,6 +310,7 @@ func buildSearch(archive *glxlib.GLXFile, opts *addSearchOptions) (*glxlib.Searc
 		Date:         glxlib.DateString(opts.Date),
 		Result:       opts.Result,
 		CitationID:   opts.Citation,
+		Properties:   props,
 	}
 	if len(opts.Notes) > 0 {
 		search.Notes = glxlib.NoteList(opts.Notes)
@@ -480,6 +498,30 @@ func detectYAMLIndent(data []byte) int {
 	}
 
 	return 2
+}
+
+// buildFreePropertyFlags turns repeated --property key=value flags into a
+// properties map for an entity whose properties have no vocabulary in this
+// revision (ResearchLog, Search): any key is accepted and every value is
+// stored as a string. A key given twice is rejected rather than silently
+// overwritten, since there is no definition to say it is multi-value.
+func buildFreePropertyFlags(flags []string) (map[string]any, error) {
+	if len(flags) == 0 {
+		return nil, nil
+	}
+	props := make(map[string]any, len(flags))
+	for _, flag := range flags {
+		key, value, err := parsePropertyFlag(flag)
+		if err != nil {
+			return nil, err
+		}
+		if _, seen := props[key]; seen {
+			return nil, fmt.Errorf("%w: %s", ErrAddPropertyRepeated, key)
+		}
+		props[key] = value
+	}
+
+	return props, nil
 }
 
 // =============================================================================

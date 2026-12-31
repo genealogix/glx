@@ -1,251 +1,120 @@
 ---
 name: check-docs-drift
-description: Identify drift between docs/ folder and specification/schemas/code
+description: Find places where the hand-written user docs under docs/ contradict the specification, schemas or CLI, beyond what CI already checks
 allowed-tools:
   - Read
   - Grep
   - Glob
-  - Write
-  - Bash(mktemp -d /tmp/glx-drift-*:*)
-  - Bash(./bin/glx validate:*)
-  - Bash(rm -rf /tmp/glx-drift-*:*)
   - Bash(git rev-parse:*)
   - Bash(gh issue list:*)
-model: claude-opus-4-8
+  - Bash(make check-docs-snippets:*)
+  - Bash(make check-links:*)
+model: claude-opus-5-6
 ---
 
-You are tasked with identifying any drift between the GLX user documentation and the source of truth (specification, schemas, and code).
+# check-docs-drift
 
-**Note:** Example archives (`docs/examples/`) are checked separately by the `check-examples` skill. Auto-generated CLI pages (`docs/cli/`) are validated by `.github/workflows/docs-drift.yml` via `make docs-cli` — do not review them here. External GEDCOM PDFs (`docs/gedcom-spec/`) and historical Architecture Decision Records (`docs/decisions/`) are not in scope. This skill focuses only on hand-authored, user-facing documentation.
+Find drift between the hand-written user documentation and its sources of truth. Documentation is derived from the specification, the schemas and the code, so frame every finding as "documentation X needs to be updated because source Y says Z". Judge technical accuracy, not writing style.
 
-## Source of Truth Flow
+Emit one `findings-json` block per run, conforming to `.claude/skills/check-suite/findings.schema.json`. Severity levels follow `.claude/skills/check-suite/severity-rubric.md`; use `info` when uncertain.
 
-**IMPORTANT**: Documentation is derived from the source of truth:
+## What CI already checks
 
-```
-Specification (*.md) → Schema (*.schema.json) → Go Code (types.go)
-         ↓
-    User Docs
-  (quickstart,
-   guides/)
-```
+Do not redo these by hand:
 
-**This means:**
-- **Specification/Schema/Code are the source of truth**
-- Documentation is **derived from** these sources
-- Any drift detected means the **documentation needs to be updated**
-- When reporting drift, frame it as "Documentation X needs to be updated because source says Y"
+| Check | Covers |
+|---|---|
+| `make check-docs-snippets` | Every YAML block under `docs/` (except `cli/`, `decisions/`, `gedcom-spec/` and `rfcs/`) passes `glx validate`, or is listed as an excerpt in `glx/docs_snippets_test.go`. Structure only: not cross-references or vocabulary values |
+| `make check-links` | Internal links resolve and are relative `.md` paths. Not `#heading` anchors |
+| `make docs-cli` + `docs-drift.yml` | `docs/cli/` matches the CLI's commands and flags |
 
-## Output contract
+## Step 1 — Scope
 
-All findings — including a count of clean files — MUST be emitted in a single fenced `findings-json` block at the end of the run. See the schema at `.claude/skills/check-suite/findings.schema.json` and the shared severity rubric at `.claude/skills/check-suite/severity-rubric.md`. The eval harness greps for the info-string `findings-json` to extract this block; do not omit it.
+Run `git rev-parse HEAD` for the `commit` field.
 
-The block must be one JSON object (not per-file fragments) with top-level keys:
-- `command`: `"check-docs-drift"` (literal string, required)
-- `commit`: the HEAD SHA from `git rev-parse HEAD` (required)
-- `checked_files`: the actual post-exclusion list of files read this run (required; lets the eval harness detect under-scoping)
-- `findings`: array of finding objects — empty array when no drift detected
-- `positive_notes`: array of strings for things confirmed correct (clean files go here, not in `findings` as `info` items)
-- `summary`: object with `critical`, `major`, `minor`, `info` counts, and `suppressed_as_duplicate_of_known_issue` count from the cross-reference step
+Glob `docs/**/*.md`, drop the paths below, and add `glx/README.md`, which is published as the website's CLI page.
 
-Each finding object requires:
-- `file`: repo-relative path
-- `severity`: one of `critical | major | minor | info` (per the shared rubric — prefer `info` when uncertain)
-- `category`: one of the values defined in the category table below
-- `message`: what drifted and why it matters
-- `validator_caught`: `true` if `glx validate` or CI already flags this
-- `llm_only`: `true` if only the LLM semantic pass surfaced it — must be the logical inverse of `validator_caught`
-- `line`: 1-based line number, or `null` when not line-addressable
-- `fix` (optional): concrete suggested remediation
-
-**Category → default severity table** (skill-specific, anchors to the shared rubric at `.claude/skills/check-suite/severity-rubric.md`):
-
-| Category | Default severity | Notes |
-|----------|-----------------|-------|
-| `example_validation` | critical | `glx validate` non-zero exit on a doc code block — see fragment caveat below |
-| `required_optional` | major | Doc says required; spec says optional, or vice versa |
-| `field_type` | major | Field type mismatch between doc and spec |
-| `field_presence` | major | Field documented but not in spec, or in spec but undocumented with `additionalProperties: false` context |
-| `cli_example` | major | Documented CLI command/flag does not exist in code; or example no longer runs |
-| `vocabulary` | major | Referenced vocabulary type does not exist in `specification/5-standard-vocabularies/` |
-| `cross_reference` | minor | Stale internal link; link written as a website route (`/quickstart`) or extensionless path instead of a relative `.md` path |
-| `validator_unavailable` | info | `./bin/glx` could not be found; build with `make build-cli` or `go build -o bin/glx ./glx` |
-| `pedagogical` | info | Minor wording mismatch where technical accuracy is preserved |
-
-## Step 0 — Capture run provenance
-
-Before any file reading:
-
-```bash
-git rev-parse HEAD
-```
-
-Record the printed SHA; substitute it for `<HEAD_SHA>` in the final JSON block.
-
-## Step 1 — Enumerate files to check
-
-Use the Glob tool to enumerate `docs/**/*.md`. **Exclude** the following paths — they are either owned by other skills, auto-generated, or not derived from the GLX spec:
-
-| Excluded path pattern | Reason |
-|----------------------|--------|
+| Excluded | Reason |
+|---|---|
 | `docs/examples/**` | Owned by `check-examples` |
-| `docs/cli/**` | Auto-generated by `make docs-cli`; drift validated by CI |
-| `docs/decisions/**` | Architecture Decision Records — historical records, not derived from current spec |
-| `docs/gedcom-spec/**` | External GEDCOM reference PDFs and ancillary files |
+| `docs/cli/**` | Generated, checked by CI |
+| `docs/decisions/**` | Historical records |
+| `docs/rfcs/**` | Proposals: they describe fields and commands that do not exist yet |
+| `docs/gedcom-spec/**` | External GEDCOM reference |
 
-**Additionally include** these files that live outside `docs/` but are user-facing:
+`specification/**`, including the glossary, belongs to `check-spec`.
 
-- (The glossary `specification/6-glossary.md` is **owned by `check-spec`**, which has the dedicated glossary-consistency checks — it is intentionally *not* checked here. Specification entity-type files are also `check-spec`'s responsibility.)
+`checked_files` lists every documentation file in scope plus every source-of-truth file you open.
 
-**Also read** these cross-reference surfaces when checking CLI examples and sidebar coverage. Do NOT flag these as drifting documentation — they are source-of-truth surfaces, not documentation files:
-
-- `glx/cli_commands.go` — Cobra `Use`/`Short`/`Long`/`Example` declarations (the canonical CLI registry, per project `AGENTS.md`)
-- `glx/*_runner.go` — handler implementations where flags and runtime behaviour are defined
-- `website/.vitepress/config.js` — sidebar navigation; cross-check that every published doc appears
-
-The `checked_files` array is the complete post-exclusion glob result **plus** every cross-reference surface you actually open above (`glx/cli_commands.go`, the `glx/*_runner.go` files, `website/.vitepress/config.js`) — list what you read, so the provenance is complete and the eval harness can detect under-scoping.
-
-This dynamic enumeration means new guides added to `docs/` are automatically in scope on the next run without any prompt edits (resolving the recurring defect class tracked in GitHub issue #829).
-
-## Step 2 — Entity field documentation (check each file)
-
-Compare documented fields with `specification/4-entity-types/*.md`:
-- Check that field names match exactly (e.g., `state_province` not `state`)
-- Verify required vs optional matches the specification
-- Check field types are accurately described
-- Use categories `field_presence`, `field_type`, `required_optional` as appropriate
-
-## Step 3 — Example code blocks (deterministic validator pass)
-
-For each YAML-tagged fenced code block in a documentation markdown file:
-
-1. Extract the YAML body from the markdown source.
-
-2. **Classify the block by intent** — only blocks that present a *complete* archive or entity get deterministically validated; partial illustrations must NOT be forced through validation (they would false-fail). `glx validate <file>` validates archive-shape input; `glx validate --stdin --entity-type <type>` (#910) validates a complete bare entity/vocabulary-entry body:
-   - **Archive-shaped** — top-level keys are entity-collection names (`persons:`, `events:`, …), vocabulary-collection keys, or `metadata:`. This also covers a single entity keyed by its ID *under* its collection (e.g. `persons:` → `person-jane:` → body). Validate as a whole archive (step 4a).
-   - **Complete single entity / vocabulary entry** — the block shows the *full* body of one entity or vocabulary entry (the fields a real one carries; type clear from context). If it is keyed by a bare entity ID with **no** collection wrapper (e.g. `person-jane:` → body), use the value *under* that ID key as the body — do not feed the `person-jane:` wrapper to `--stdin` (the ID would become an unknown top-level property). Validate via `--stdin --entity-type <type>` (step 4b).
-   - **Focused / partial illustration** — the block deliberately shows only *part* of an entity to illustrate one field or sub-shape (e.g. a lone `participants:` list, a `properties:` excerpt, a single `date:` field), omitting other required fields on purpose. **This is the dominant false-positive source.** Do **not** run structural validation — record a `positive_notes` note ("illustrative partial fragment — not structurally validated") and rely on the narrative checks in Steps 2 and 4.
-   - **Non-object snippet** — a scalar or bare sequence that is not an entity/vocabulary entry at all. Skip structural validation the same way.
-
-3. Create a unique scratch directory and capture its path:
+## Step 2 — Run the deterministic checks
 
 ```bash
-mktemp -d /tmp/glx-drift-XXXXXX
+make check-docs-snippets
+make check-links
 ```
 
-   Read the printed path (e.g. `/tmp/glx-drift-aB3xYz`); substitute it for `<TMPDIR>` in the remaining steps. Bash sessions don't persist between tool calls, so each subsequent command must use the literal path you captured.
+- **Clean:** go on to step 3. A clean result never means a page can be skipped.
+- **Failure:** report each one with `validator_caught: true` and `llm_only: false`, category `example_validation` or `cross_reference`, then go on.
+- **Cannot run:** record one `validator_unavailable` finding as described in `.claude/skills/check-suite/README.md`, then go on.
 
-4. Use the **Write** tool to save the extracted YAML body to `<TMPDIR>/snippet.glx`. Using Write rather than shelling out via `cat`/`printf`/heredoc avoids every shell-quoting concern around YAML bodies that contain `$`, backticks, or quotes — for both paths below. Then run the validator (do NOT mentally simulate schema validation):
+## Step 3 — Read each page against its sources
 
-   **4a — archive-shaped block:**
+**Entity fields.** Compare prose, tables and excerpts with `specification/4-entity-types/*.md`: field names, types, and required or optional.
+
+**CLI.** The reference for commands and flags is `docs/cli/glx_<command>.md`. For each command shown or described, check that the command and flags exist, that defaults and described behavior match, and that sample output looks like what the command prints. Where the page does not settle a question, read the implementation in `glx/*_runner.go`. `glx <name>` for an unknown name can be a plugin (`docs/guides/cli-plugins.md`).
+
+**Vocabularies.** Vocabulary names and values, including those inside YAML blocks, must exist in `specification/5-standard-vocabularies/`, unless the page presents them as custom.
+
+**Links.** Check that `#heading` anchors match a heading in the target page.
+
+**Navigation.** Every page in scope should be reachable from `website/.vitepress/config.js`.
+
+## Step 4 — Drop findings already tracked
 
 ```bash
-./bin/glx validate <TMPDIR>/snippet.glx
+gh issue list -R genealogix/glx --state open --limit 1000 --json number,title --jq '.[] | "#\(.number) \(.title)"'
 ```
 
-   **4b — entity / vocabulary fragment** (redirect the file into stdin so the body is never re-quoted on a pipe):
+If an open issue already covers a finding, leave it out of `findings` and count it in `suppressed_as_duplicate_of_known_issue`.
 
-```bash
-./bin/glx validate --stdin --entity-type <type> < <TMPDIR>/snippet.glx
-```
+## Categories
 
-   `<type>` is the entity singular (`person`, `event`, …) or vocabulary-collection key (`event_types`, `place_types`, …) inferred from the block's context. `--stdin` runs Pass-1 structural validation only (no cross-reference resolution), which is exactly right for a context-free fragment.
+| Category | Default severity | Condition |
+|---|---|---|
+| `example_validation` | critical | `make check-docs-snippets` fails |
+| `required_optional` | major | Doc and spec disagree on required or optional |
+| `field_type` | major | Doc and spec disagree on a field's type |
+| `field_presence` | major | Doc describes a field the spec does not have, or presents a complete field list that omits one |
+| `cli_example` | major | Command or flag does not exist, or behaves differently from the doc |
+| `vocabulary` | major | Vocabulary or value does not exist |
+| `cross_reference` | minor | Broken link or anchor |
+| `navigation` | minor | Page missing from the website navigation |
+| `validator_unavailable` | info | A deterministic check could not run |
+| `pedagogical` | info | Wording is misleading but technically accurate |
 
-5. Clean up this snippet's scratch directory before moving to the next one:
+## Output
 
-```bash
-rm -rf <TMPDIR>
-```
-
-   Per-snippet cleanup keeps concurrent runs from racing on the `/tmp/glx-drift-*` namespace.
-
-6. Classify the result deterministically by exit code alone:
-   - **Exit 0** → snippet passed validation. Record this as a `positive_notes` entry — do **not** emit a finding (a clean validation is not drift, and `validator_caught: false` + `llm_only: false` is not a valid finding combination). Still apply the narrative checks in steps 2 and 4 — the validator does not catch specification-prose drift.
-   - **Exit 1** (structural/semantic failure) → normally **`category: example_validation`, default severity `critical`** (`validator_caught: true`, `llm_only: false`); put the validator's stderr verbatim in `message`. **Carve-out for partial illustrations:** if the *only* errors are `missing property '<field>'` / `missing properties …` **and** the block is a focused/partial illustration (step 2), it was mis-classified as complete — this is **not** drift. Record a `positive_notes` "illustrative partial fragment" note instead of a finding. Keep `critical` when the failure shows `additional properties … not allowed`, a type mismatch, a pattern or array-length (`minItems`) violation, or a missing-required field on a block the page presents as its *complete* canonical example.
-   - **Exit 2** (bad invocation — only reachable on the `--stdin` path: unknown/missing `--entity-type`, or an empty body) → this means *the skill picked the wrong `--entity-type` or mis-classified the block*, not documentation drift. Re-classify (the block was usually a sub-object excerpt that step 2 should skip) and re-run, or record one `category: validator_unavailable, severity: info` note (with `validator_caught: false, llm_only: true` — see below). **Never** emit an exit-2 result as a `critical` example finding.
-
-   If `./bin/glx` is unavailable, emit one `category: validator_unavailable, severity: info` finding and build with `make build-cli` (or `go build -o bin/glx ./glx`) if needed before proceeding. Per the suite convention (`.claude/skills/check-suite/README.md` → Cross-finding conventions), a `validator_unavailable` finding carries **`validator_caught: false, llm_only: true`** — the schema's `oneOf` forbids `false`/`false`, and it is the LLM run, not the validator, that surfaced the gap.
-
-## Step 4 — CLI command examples
-
-Cross-reference against `glx/cli_commands.go` (Use/Short/Long/Example declarations) and `glx/*_runner.go` (handler implementations, where flags are registered):
-
-- Verify every documented CLI command appears in `glx/cli_commands.go`
-- Verify flags and arguments documented in prose match flags registered in the corresponding `*_runner.go`
-- Verify output examples match the command's actual documented behavior
-- Use category `cli_example` for any mismatch
-
-Note: the glob pattern is `glx/cli_commands.go` plus `glx/*_runner.go`, NOT `glx/cmd_*.go` — the `cmd_*.go` pattern mostly matches test files and misses the 29 production command implementations (GitHub issue #800).
-
-## Step 5 — Vocabulary references
-
-Check referenced vocabulary types against `specification/5-standard-vocabularies/`:
-- Referenced vocabulary types must exist
-- Example values must be drawn from the standard vocabularies
-
-Use category `vocabulary`.
-
-## Step 6 — Internal links
-
-- Verify internal cross-doc links resolve to actual files (`make check-links` does this deterministically for file targets; it strips `#fragments`, so verify heading anchors by hand)
-- Internal links must be relative repository paths ending in `.md` (e.g. `../specification/2-core-concepts.md`), per root `AGENTS.md` and PR #1214. Website routes (`/quickstart`) and extensionless targets 404 on GitHub; the website's markdown plugin rewrites `.md` links to routes at build time. A link *without* `.md` is the drift, not one with it.
-
-Use category `cross_reference`.
-
-## Step 7 — Cross-Reference with Known Issues
-
-Before finalizing the report, suppress findings that are already tracked:
-
-```bash
-gh issue list -R genealogix/glx --state open --limit 100 --json number,title --jq '.[] | "#\(.number) \(.title)"'
-```
-
-For each finding, scan the issue title list for overlap on the doc file path, field name, or command name. If the finding is already tracked in an open issue, **omit it from `findings`** but increment `suppressed_as_duplicate_of_known_issue` in `summary`. If the finding is not tracked, include it in full.
-
-This prevents duplicate triage on every run.
-
-## Step 8 — Emit the findings-json block
-
-After all checks and the cross-reference step, emit the human-readable summary followed by the machine-readable block.
-
-Human-readable summary format:
-
-```
-# Documentation Drift Report
-
-## Scope
-- Commit: <HEAD_SHA>
-- Files checked: N
-
-### docs/quickstart.md
-No drift detected.
-
-### docs/guides/hands-on-cli-guide.md
-Drift detected — documentation needs updates:
-- Line 42: ...
-```
-
-Then emit the machine-readable block (the eval harness greps for the info-string):
+First a short human-readable report: the commit, the number of files checked, then each file with "No drift detected" or its findings with line numbers. End with exactly one `findings-json` block. Clean files go in `positive_notes`, not in `findings`.
 
 ```findings-json
 {
   "command": "check-docs-drift",
-  "commit": "<HEAD_SHA>",
-  "checked_files": ["docs/quickstart.md", "..."],
+  "commit": "<SHA from git rev-parse HEAD>",
+  "checked_files": ["docs/quickstart.md", "docs/cli/glx_validate.md", "..."],
   "findings": [
     {
       "file": "docs/quickstart.md",
       "line": 42,
       "severity": "major",
       "category": "required_optional",
-      "message": "Documentation says `name` is required, specification says optional",
-      "fix": "Change 'required' to 'optional' in the field description at line 42",
+      "message": "Documentation says `name` is required; the specification says it is optional.",
+      "fix": "Change 'required' to 'optional'.",
       "validator_caught": false,
       "llm_only": true
     }
   ],
   "positive_notes": [
-    "docs/guides/best-practices.md: all field names and types match specification"
+    "docs/guides/best-practices.md: field names and types match the specification"
   ],
   "summary": {
     "critical": 0,
@@ -257,22 +126,4 @@ Then emit the machine-readable block (the eval harness greps for the info-string
 }
 ```
 
-## Common issues to look for
-
-- Outdated CLI commands or flags (cross-reference `glx/cli_commands.go` and `glx/*_runner.go`)
-- Incorrect required/optional field documentation
-- Examples in prose with invalid YAML syntax
-- References to deprecated or renamed fields (e.g., `state` vs `state_province` — the latter is the current field name)
-- Wrong vocabulary type names
-- Internal links written as website routes or without the `.md` extension (should be relative `.md` paths per root `AGENTS.md` / #1214)
-
-## Notes
-
-- **Source of truth hierarchy**: Specification → Schema → Code → Documentation
-- User documentation errors are high severity — users rely on these
-- Minor wording differences are acceptable if technical accuracy is preserved
-- Focus on technical accuracy, not writing style
-- CLI examples should be copy-paste ready
-- The glossary (`specification/6-glossary.md`) is owned by `check-spec`, not this skill — do not check it here
-- See `.claude/skills/check-suite/severity-rubric.md` for the full shared severity scale; do not redefine it here
-- See `.claude/skills/check-suite/findings.schema.json` for the complete output schema
+If you run out of context before covering every page, say which ones were not checked.

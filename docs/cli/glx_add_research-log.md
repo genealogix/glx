@@ -24,6 +24,9 @@ Repeated --citation IDs are included once, in the order first supplied.
 marriage, children, occupation, identity, or an alias); it is stored as the
 log's `question` property, and "glx proof" lists the log's searches only under
 that question.
+--property key=value (repeatable) sets the log's other properties; there is no
+research-log property vocabulary in this revision, so any key is accepted
+and the value is stored as a string. A key given both ways is refused.
 
 ```
 glx add research-log [flags]
@@ -44,6 +47,10 @@ glx add research-log [flags]
   # Log that serves the parentage proof
   glx add research-log --id rl-parents --subject-person person-jane-webb \
     --question parentage --archive ./archive
+
+  # Log with properties
+  glx add research-log --id rl-1850 --objective "Locate John Doe in the 1850 census" \
+    --property recheck_after=2027-06 --archive ./archive
 ```
 
 ### Options
@@ -59,6 +66,7 @@ glx add research-log [flags]
       --id string                     Entity ID to use as typed (default: a generated ID such as person-a3f8d2c1)
       --note stringArray              Free-text note (repeatable)
       --objective string              Research question or goal
+      --property stringArray          Log property in the form key=value (repeatable; keys are not validated)
       --question stringArray          Proof question the log serves, e.g. parentage (repeatable; see glx proof)
       --researcher string             Name or identifier of the researcher
       --skip-validate[=true|false]    Skip whole-archive validation after adding (vocab and reference checks still run)
