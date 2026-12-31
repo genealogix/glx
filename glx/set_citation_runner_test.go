@@ -217,6 +217,8 @@ func TestSetCitation_Rejections(t *testing.T) {
 		{"unknown repository", setCitationOptions{ID: "cit-x", Repository: "repo-nope", RepositorySet: true}, ErrAddRefNotFound},
 		{"remove absent repository", setCitationOptions{ID: "cit-x", RepositorySet: true}, ErrSetFieldNotSet},
 		{"remove absent property", setCitationOptions{ID: "cit-x", Properties: map[string]string{"source_date": ""}}, ErrSetFieldNotSet},
+		{"blank value counts as removal", setCitationOptions{ID: "cit-x", Properties: map[string]string{"source_date": " "}}, ErrSetFieldNotSet},
+		{"blank note", setCitationOptions{ID: "cit-x", Notes: []string{""}}, ErrSetNoteBlank},
 		{"bad accessed", setCitationOptions{ID: "cit-x", Properties: map[string]string{"accessed": "not a date"}}, ErrAddDateInvalid},
 		{"bad source date", setCitationOptions{ID: "cit-x", Properties: map[string]string{"source_date": "31 Febtober"}}, ErrAddDateInvalid},
 	}

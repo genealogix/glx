@@ -91,6 +91,33 @@ func TestSetResearchLog_ChangesOnlyTheNamedFields(t *testing.T) {
 	}
 }
 
+func TestSetResearchLog_KeepsCommentOnTheChangedLine(t *testing.T) {
+	dir := initArchiveDir(t)
+	writeAddTestFile(t, dir, "research_logs/rl-x.glx", strings.Replace(setTestLog, "status: open", "status: open # since May", 1))
+	io, _, _ := TestIOStreams()
+
+	if err := setResearchLog(io, &setResearchLogOptions{ArchivePath: dir, ID: "rl-x", Status: "blocked", StatusSet: true}); err != nil {
+		t.Fatalf("setResearchLog: %v", err)
+	}
+	if body := readSetTestFile(t, dir); !strings.Contains(body, "status: blocked # since May") {
+		t.Errorf("comment on the changed line lost:\n%s", body)
+	}
+}
+
+func TestSetResearchLog_SameValueKeepsBlankLinesAndFolding(t *testing.T) {
+	dir := initArchiveDir(t)
+	content := "research_logs:\n  rl-x:\n    objective: >-\n      folded\n      text\n\n    status: open\n"
+	writeAddTestFile(t, dir, "research_logs/rl-x.glx", content)
+	io, _, _ := TestIOStreams()
+
+	if err := setResearchLog(io, &setResearchLogOptions{ArchivePath: dir, ID: "rl-x", Status: "open", StatusSet: true}); err != nil {
+		t.Fatalf("setResearchLog: %v", err)
+	}
+	if got := readSetTestFile(t, dir); got != content {
+		t.Errorf("setting the current value rewrote the file:\n%s", got)
+	}
+}
+
 func TestSetResearchLog_EmptyValuesRemoveFields(t *testing.T) {
 	dir := initArchiveDir(t)
 	writeAddTestFile(t, dir, "research_logs/rl-x.glx", setTestLog)
@@ -185,6 +212,7 @@ func TestSetResearchLog_Rejections(t *testing.T) {
 		{"bad property", setResearchLogOptions{ID: "rl-x", Properties: []string{"k"}}, ErrAddPropertyFormat},
 		{"repeated property", setResearchLogOptions{ID: "rl-x", Properties: []string{"k=a", "k=b"}}, ErrAddPropertyRepeated},
 		{"unset missing", setResearchLogOptions{ID: "rl-x", UnsetProperties: []string{"nope"}}, ErrSetPropertyNotSet},
+		{"blank note", setResearchLogOptions{ID: "rl-x", Notes: []string{"ok", " "}}, ErrSetNoteBlank},
 		{"set and unset", setResearchLogOptions{ID: "rl-x", Properties: []string{"keep=x"}, UnsetProperties: []string{"keep"}}, ErrSetPropertySetAndUnset},
 	}
 	for _, tc := range cases {

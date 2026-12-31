@@ -175,6 +175,9 @@ func buildSetResearchLogChange(archive *glxlib.GLXFile, existing *glxlib.Researc
 		change.unset = append(change.unset, key)
 		change.changed = append(change.changed, "-properties."+key)
 	}
+	if slices.ContainsFunc(opts.Notes, isBlank) {
+		return nil, ErrSetNoteBlank
+	}
 	if len(opts.Notes) > 0 {
 		change.changed = append(change.changed, fmt.Sprintf("+%d note(s)", len(opts.Notes)))
 	}
@@ -183,6 +186,11 @@ func buildSetResearchLogChange(archive *glxlib.GLXFile, existing *glxlib.Researc
 	}
 
 	return change, nil
+}
+
+// isBlank reports whether a flag value holds nothing but whitespace.
+func isBlank(value string) bool {
+	return strings.TrimSpace(value) == ""
 }
 
 // apply returns a copy of log with the change made. The input is not
@@ -306,8 +314,14 @@ func setResearchLogPreservingLayout(serializer *glxlib.DefaultSerializer, data [
 // encodeEditedYAML encodes a document edited at the node level with the
 // original file's indentation and line endings, and re-reads it: ok=false
 // unless the result parses to exactly the expected fragment, so a caller can
-// fall back to re-serializing the fragment.
+// fall back to re-serializing the fragment. When the edit changes no value the
+// original bytes are returned, because encoding alone would drop blank lines
+// and rewrap folded text.
 func encodeEditedYAML(serializer *glxlib.DefaultSerializer, data []byte, doc *yaml.Node, want *glxlib.GLXFile) ([]byte, bool) {
+	if original, err := serializer.DeserializeSingleFileBytes(data); err == nil && reflect.DeepEqual(original, want) {
+		return data, true
+	}
+
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(detectYAMLIndent(data))

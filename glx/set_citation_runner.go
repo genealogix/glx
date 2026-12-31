@@ -195,7 +195,7 @@ func buildSetCitationChange(archive *glxlib.GLXFile, existing *glxlib.Citation, 
 		if !given {
 			continue
 		}
-		if value == "" {
+		if isBlank(value) {
 			if _, has := existing.Properties[pf.key]; !has {
 				return nil, fmt.Errorf("%w: --%s", ErrSetFieldNotSet, pf.flag())
 			}
@@ -211,6 +211,9 @@ func buildSetCitationChange(archive *glxlib.GLXFile, existing *glxlib.Citation, 
 		}
 		change.setKeys[pf.key] = value
 		change.changed = append(change.changed, "properties."+pf.key)
+	}
+	if slices.ContainsFunc(opts.Notes, isBlank) {
+		return nil, ErrSetNoteBlank
 	}
 	if len(opts.Notes) > 0 {
 		change.changed = append(change.changed, fmt.Sprintf("+%d note(s)", len(opts.Notes)))
