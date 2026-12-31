@@ -98,6 +98,7 @@ The `glx` CLI groups its commands into archive management, import/export, explor
 - [`glx census`](docs/cli/glx_census.md) — census tooling (see subcommands)
 - [`glx census add`](docs/cli/glx_census_add.md) — generate entities from a census template
 - [`glx add`](docs/cli/glx_add.md) — create entities (person, place, event, source, citation, repository, relationship, assertion, and more) from flags; `glx add --help` lists every entity type
+- [`glx set`](docs/cli/glx_set.md) — change fields of an existing entity in place, keeping the rest (research logs today)
 - [`glx link`](docs/cli/glx_link.md) — create a FamilySearch citation (and source/repository scaffolding) from an ARK URL
 
 ### Analysis
