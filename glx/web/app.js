@@ -58,9 +58,17 @@ function externalLink(url, label) {
   return href ? h("a", { href, target: "_blank", rel: "noopener noreferrer" }, label || href) : null;
 }
 
+// pendingNotice is a message for the next page shown: a save navigates away
+// from its form, so there is nowhere on the form itself to put one.
+let pendingNotice = "";
+
 function render(node) {
   const root = app();
   root.replaceChildren(node);
+  if (pendingNotice) {
+    root.prepend(h("div", { class: "error", role: "alert" }, pendingNotice));
+    pendingNotice = "";
+  }
 }
 
 function showError(message) {
@@ -108,6 +116,9 @@ async function apiSend(method, path, body) {
   let data = null;
   try { data = await res.json(); } catch (_) { /* empty body */ }
   if (!res.ok) throw new Error((data && data.error) || res.statusText);
+  if (data && data.historyError) {
+    pendingNotice = `Your change is saved, but it was not added to the history: ${data.historyError}`;
+  }
   return data;
 }
 
