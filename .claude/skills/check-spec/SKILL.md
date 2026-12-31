@@ -316,7 +316,7 @@ Before finalizing your report, check that findings are not already tracked:
 1. Run:
 
    ```bash
-   gh issue list -R genealogix/glx --state open --limit 100 --json number,title \
+   gh issue list -R genealogix/glx --state open --limit 1000 --json number,title \
      --jq '.[] | "#\(.number) \(.title)"'
    ```
 
