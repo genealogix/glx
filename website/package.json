@@ -11,9 +11,7 @@
     "test:converter": "playwright test",
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix",
-    "format": "prettier --write \"**/*.{js,vue,json,md}\"",
-    "postinstall": "node scripts/patch-picomatch.mjs",
-    "test:security": "node --test scripts/picomatch-security.test.mjs"
+    "format": "prettier --write \"**/*.{js,vue,json,md}\""
   },
   "keywords": [
     "genealogy",
@@ -27,12 +25,12 @@
     "@eslint/js": "^10.0.0",
     "@playwright/test": "^1.66.1",
     "eslint": "^10.17.0",
-    "eslint-plugin-vue": "^10.13.0",
-    "globals": "^17.15.0",
+    "eslint-plugin-vue": "^10.14.0",
+    "globals": "^17.15.1",
     "prettier": "^3.10.3",
     "vitepress": "^2.0.0-alpha.21"
   },
   "overrides": {
-    "minimatch": "^11.0.1"
+    "minimatch": "^11.0.25"
   }
 }

@@ -349,7 +349,11 @@ type Search struct {
 	Date         DateString `yaml:"date,omitempty"`
 	Result       string     `refType:"search_result_types" yaml:"result,omitempty"`
 	CitationID   string     `refType:"citations"           yaml:"citation,omitempty"`
-	Notes        NoteList   `yaml:"notes,omitempty"`
+	// Properties holds metadata about this one attempt (how it was run, what
+	// it covered, who reviewed it). There is no search property vocabulary in
+	// this revision, so keys are not validated, as with ResearchLog.Properties.
+	Properties map[string]any `yaml:"properties,omitempty"`
+	Notes      NoteList       `yaml:"notes,omitempty"`
 }
 
 // ResearchLead is one competing hypothesis under investigation within a
