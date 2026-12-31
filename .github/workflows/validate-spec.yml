@@ -43,8 +43,8 @@ concurrency:
 #   - build-cli / validate-example / validate-examples — the aggregator exits 1
 #     unless build-cli's result is exactly `success`, so skipping the build
 #     would fail a required context.
-#   - validate-schemas, check-memory-drift — docs and memory-file changes are
-#     exactly what they check.
+#   - validate-schemas, check-memory-drift, check-docs-snippets — docs and
+#     memory-file changes are exactly what they check.
 # Pushes to main always run everything (the filter output defaults to true for
 # any non-pull_request event).
 #
@@ -166,6 +166,26 @@ jobs:
 
       - name: Detect memory-file drift
         run: make check-memory-drift
+
+  # Runs one Go test that test-conformance also runs, because that job is
+  # skipped on the docs-only PRs this one is for.
+  check-docs-snippets:
+    name: Docs YAML examples validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Validate YAML examples in docs/
+        run: make check-docs-snippets
 
   validate-schemas:
     # No name: — job key is a required status-check context (see note above).
