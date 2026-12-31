@@ -208,7 +208,7 @@ glx validate persons/ events/   # several directories are validated as one archi
 - 📋 **Census Import** - Generate GLX entities from structured census templates with person matching, assertions, head-only (1790–1840) tally schedules, page neighbors, and dry-run preview
 - 🔗 **Link** - Create a FamilySearch citation (and repository/source scaffolding) from an ARK URL, offline
 - ➕ **Add** - Create person, place, event, repository, source, citation, relationship, assertion, research log, or study entities from CLI flags with vocabulary and reference validation
-- 🧾 **Research Logging** - Append searches, including negative results, to a research log one at a time with `glx add search`, and change a log's status, conclusions, properties or notes in place with `glx set research-log`
+- 🧾 **Research Logging** - Append searches, including negative results, to a research log one at a time with `glx add search`, and change a log's status, conclusions, properties or notes in place with `glx set research-log`; correct a citation's transcription, locator, URL, dates, source or repository, or add a note, with `glx set citation`
 - 🔄 **Migrate** - Convert deprecated person properties to birth/death events
 - 🔌 **Plugins** - Discover and run third-party `glx-<name>` executables from PATH (git-style fallback); list with `glx --plugins`
 - 🖥️ **Serve** - Run a local web server with a browser-based viewer (dashboard, person profiles, family tree, sources); `--edit` adds person and relationship editing
