@@ -15,6 +15,7 @@
 package glx
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -183,6 +184,75 @@ func TestDerivedVitals(t *testing.T) {
 	assert.Nil(t, death, "nothing to count the age from")
 	require.NotNil(t, birth)
 	assert.Equal(t, "BET 1693-06-17 AND 1694-07-17", birth.Date)
+}
+
+func ageArchive(birth, eventType, eventDate string, ages ...string) *GLXFile {
+	archive := &GLXFile{Persons: map[string]*Person{"p": {}}, Events: map[string]*Event{}}
+	if birth != "" {
+		archive.Events["birth"] = &Event{Type: EventTypeBirth, Date: DateString(birth), Participants: []Participant{{Person: "p", Role: ParticipantRolePrincipal}}}
+	}
+	for i, age := range ages {
+		archive.Events["event-"+strconv.Itoa(i)] = &Event{Type: eventType, Date: DateString(eventDate), Participants: []Participant{{Person: "p", Role: ParticipantRolePrincipal, Properties: map[string]any{ParticipantPropertyAgeAtEvent: age}}}}
+	}
+
+	return archive
+}
+
+func TestAgeAtEventConflicts_CountedForwardAcrossMonthLengths(t *testing.T) {
+	cases := []struct {
+		birth, death, age string
+		conflict          bool
+	}{
+		// 80y 1m reaches 20 February 1880, a leap year: eleven days to 2 March,
+		// ten without the day itself, twelve with a 30-day month.
+		{"1800-01-20", "1880-03-02", "80y 1m 11d", false},
+		{"1800-01-20", "1880-03-02", "80y 1m 10d", false},
+		{"1800-01-20", "1880-03-02", "80y 1m 12d", false},
+		{"1800-01-20", "1880-03-02", "80y 1m 20d", true},
+		{"1800-01-20", "1880-03-02", "80y 2m 11d", true},
+		{"1800-01-31", "1801-02-28", "1y 1m", false},
+		{"1800-01-31", "1801-02-28", "1y 3m", true},
+		// An age in years gets no allowance.
+		{"1800-03-02", "1880-03-02", "80y", false},
+		{"1800-03-03", "1880-03-02", "80y", true},
+		{"1800-03-03", "1880-03-02", "79y", false},
+		{"1800-01-01", "1850-01-01", "> 21y", false},
+		{"1840-01-01", "1850-01-01", "> 21y", true},
+		{"1840-01-01", "1850-01-01", "< 21y", false},
+	}
+	for _, tc := range cases {
+		got := AgeAtEventConflicts(ageArchive(tc.birth, EventTypeDeath, tc.death, tc.age), "p")
+		assert.Equal(t, tc.conflict, len(got) > 0, "born %s, died %s aged %s: %+v", tc.birth, tc.death, tc.age, got)
+	}
+	got := AgeAtEventConflicts(ageArchive("1840-01-01", EventTypeDeath, "1850-01-01", "> 21y"), "p")
+	require.Len(t, got, 1)
+	assert.Equal(t, "BEF 1829-01-01", got[0].ImpliedBirth)
+}
+
+// Every birth counted forward to its exact age falls in the window that age
+// implies.
+func TestBirthWindowInvertsAddAge(t *testing.T) {
+	start := time.Date(1799, time.December, 25, 0, 0, 0, 0, time.UTC)
+	for offset := range 100 {
+		birth := start.AddDate(0, 0, offset)
+		for _, age := range []Age{{Years: 80, Months: 1, Days: 10, Unit: AgeUnitDay}, {Years: 1, Months: 1, Unit: AgeUnitMonth}, {Months: 1, Days: 30, Unit: AgeUnitDay}, {Years: 21}} {
+			event := addAge(birth, age.Years, age.Months, age.Days)
+			w := age.birthWindow(dayWindow{event, event})
+			assert.True(t, w.intersects(dayWindow{birth, birth}), "born %s aged %s: %s", isoDay(birth), age, w.glx())
+		}
+	}
+	// No birth is exactly one month before 30 March 1801.
+	day := time.Date(1801, time.March, 30, 0, 0, 0, 0, time.UTC)
+	assert.Equal(t, "BET 1801-02-28 AND 1801-03-01", Age{Months: 1, Unit: AgeUnitDay}.birthWindow(dayWindow{day, day}).glx())
+}
+
+func TestDerivedBirthFromLowerBoundAge(t *testing.T) {
+	birth, _ := DerivedVitals(ageArchive("", EventTypeCensus, "1850-06-01", "> 21y"), "p")
+	assert.Equal(t, &DerivedVital{Date: "1829-05-31", OnOrBefore: true, Basis: "aged > 21y at census on 1850-06-01"}, birth)
+
+	birth, _ = DerivedVitals(ageArchive("", EventTypeCensus, "1850-06-01", "> 21y 6m", "30"), "p")
+	require.NotNil(t, birth)
+	assert.Equal(t, "BET 1819-06-02 AND 1820-06-01", birth.Date, "an age beats a more precise lower bound")
 }
 
 func TestPlaceLabelPathAt(t *testing.T) {

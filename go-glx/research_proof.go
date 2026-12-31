@@ -245,7 +245,9 @@ func buildProof(personID string, person *Person, topic string, archive *GLXFile,
 	// judged again either.
 	conflictInput := withoutRejected(withoutRejected(relevant, candidates.rejected), candidates.governed)
 	if topic == topicChildren {
-		conflictInput = slices.DeleteFunc(conflictInput, func(pa proofAssertion) bool { return !childrenConflictRelevant(&pa, personID) })
+		// withoutRejected returns relevant itself when nothing is rejected, and
+		// DeleteFunc edits in place, so delete from a copy.
+		conflictInput = slices.DeleteFunc(slices.Clone(conflictInput), func(pa proofAssertion) bool { return !childrenConflictRelevant(&pa, personID) })
 	}
 	conflicts := detectProofConflictsFor(conflictInput, archive, topic == topicOccupation || topic == topicIdentity, opts.Comparison)
 	if topic == topicBirth || topic == topicDeath {

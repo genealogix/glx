@@ -95,7 +95,7 @@ func TestBuildProof_RelationshipTypeAssertionEvidencesParentage(t *testing.T) {
 	// A disproven type assertion excludes the relationship like an existential one.
 	archive.Assertions["type"].Status = statusDisproven
 	result = mustProof(t, archive, "c", QuestionParentage)
-	assert.Equal(t, ConclusionInsufficient, result.Conclusion)
+	assert.Equal(t, proofConclusionInsufficient, result.Conclusion)
 	assert.Len(t, result.Excluded, 2)
 	// A type assertion naming another type is a property, not standing.
 	archive.Assertions["type"].Value = RelationshipTypeAdoptiveParentChild
@@ -158,7 +158,7 @@ func TestBuildProof_DisprovenBrideClaimExcluded(t *testing.T) {
 		}},
 	}
 	result := mustProof(t, archive, "anna", QuestionMarriage)
-	assert.Equal(t, ConclusionInsufficient, result.Conclusion)
+	assert.Equal(t, proofConclusionInsufficient, result.Conclusion)
 	assert.Empty(t, result.Conflicts)
 	require.Len(t, result.Evidence, 1)
 	require.Len(t, result.Excluded, 1)
@@ -238,7 +238,7 @@ func TestBuildProof_Occupation(t *testing.T) {
 	archive.Persons["a"].Properties[PersonPropertyOccupation] = "schoolmaster"
 	result = mustProof(t, archive, "a", QuestionOccupation)
 	require.Len(t, result.Answers, 2)
-	assert.Equal(t, ConclusionInsufficient, result.Conclusion, "an occupation recorded without an assertion is unsupported")
+	assert.Equal(t, proofConclusionInsufficient, result.Conclusion, "an occupation recorded without an assertion is unsupported")
 	assert.Contains(t, result.Summary, "No assertion supports schoolmaster.")
 }
 
@@ -280,7 +280,7 @@ func TestBuildProof_Children(t *testing.T) {
 	// the marriage, not for children: its empty results prove nothing.
 	archive.ResearchLogs["kids"].Properties = nil
 	result = mustProof(t, archive, "c", QuestionChildren)
-	assert.Equal(t, ConclusionInsufficient, result.Conclusion)
+	assert.Equal(t, proofConclusionInsufficient, result.Conclusion)
 	assert.Empty(t, result.Searches)
 	archive.ResearchLogs["kids"].Properties = map[string]any{ResearchLogQuestionProperty: "children"}
 
@@ -289,7 +289,7 @@ func TestBuildProof_Children(t *testing.T) {
 	for _, outcome := range []string{SearchResultRequiresVisit, SearchResultInconclusive, SearchResultUnavailable} {
 		archive.ResearchLogs["kids"].Searches[1].Result = outcome
 		result = mustProof(t, archive, "c", QuestionChildren)
-		assert.Equal(t, ConclusionInsufficient, result.Conclusion, outcome)
+		assert.Equal(t, proofConclusionInsufficient, result.Conclusion, outcome)
 		assert.Contains(t, result.Summary, "1 of 2 logged searches still outstanding.", outcome)
 	}
 	archive.ResearchLogs["kids"].Searches[1].Result = SearchResultRequiresVisit
@@ -460,4 +460,27 @@ func TestMarkSearchedGapsAndProbatePriority(t *testing.T) {
 	assert.False(t, ok)
 	_, ok = negativeSearchSummary([]ProofSearch{{Result: SearchResultFound}})
 	assert.False(t, ok)
+}
+
+// A cited date on a child's birth is left out of the children question's
+// conflict check without being removed from the evidence that is scored.
+func TestBuildProof_ChildrenWithCitedBirthDate(t *testing.T) {
+	archive := &GLXFile{
+		Persons: map[string]*Person{
+			"dad": {Properties: map[string]any{"name": "Dad Roe"}},
+			"kid": {Properties: map[string]any{"name": "Kid Roe"}},
+		},
+		Events: map[string]*Event{"birth": {Type: EventTypeBirth, Date: "1821-01-01", Participants: []Participant{
+			{Person: "kid", Role: ParticipantRolePrincipal}, {Person: "dad", Role: ParticipantRoleParent},
+		}}},
+		Assertions: map[string]*Assertion{
+			"date": {Subject: EntityRef{Event: "birth"}, Property: "date", Value: "1821-01-01", Confidence: "high"},
+		},
+	}
+	result, err := BuildProof(archive, "dad", topicChildren, ProofOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, proofConclusionInsufficient, result.Conclusion)
+	assert.Contains(t, result.Summary, "Kid Roe")
+	require.Len(t, result.Evidence, 1)
+	assert.Equal(t, "date", result.Evidence[0].AssertionID)
 }

@@ -138,8 +138,12 @@ func (w dayWindow) intersects(o dayWindow) bool {
 	return !w.last.Before(o.first) && !o.last.Before(w.first)
 }
 
-// glx renders the window as a GLX date: one day, or a BET range.
+// glx renders the window as a GLX date: one day, a BET range, or BEF for a
+// window with no first day.
 func (w dayWindow) glx() string {
+	if w.first.IsZero() {
+		return "BEF " + isoDay(w.last.AddDate(0, 0, 1))
+	}
 	if w.first.Equal(w.last) {
 		return isoDay(w.first)
 	}
@@ -211,24 +215,64 @@ func (a Age) span() (young, old Age) {
 	return young, old
 }
 
-// birthWindow returns the days a person of this age at an event in window
-// could have been born on.
-func (a Age) birthWindow(event dayWindow) dayWindow {
-	young, old := a.span()
-	w := dayWindow{
-		first: addAge(event.first, -old.Years, -old.Months, -old.Days).AddDate(0, 0, 1),
-		last:  addAge(event.last, -young.Years, -young.Months, -young.Days),
+// latestBirth returns the last day of birth from which the age, counted
+// forward, is reached by limit. Counting back from limit lands a few days off
+// when the months between differ in length, so that day is only the start of
+// the search.
+func latestBirth(limit time.Time, years, months, days int) time.Time {
+	reached := func(birth time.Time) bool { return !addAge(birth, years, months, days).After(limit) }
+	birth := addAge(limit, -years, -months, -days)
+	for !reached(birth) {
+		birth = birth.AddDate(0, 0, -1)
 	}
+	for next := birth.AddDate(0, 0, 1); reached(next); next = next.AddDate(0, 0, 1) {
+		birth = next
+	}
+
+	return birth
+}
+
+// birthWindow returns the days a person of this age at an event in window
+// could have been born on. A lower bound ("> 21y") says nothing about how much
+// older they were, so its window has a zero first day.
+func (a Age) birthWindow(event dayWindow) dayWindow {
 	switch {
 	case a.Less:
-		w.first = addAge(event.first, -a.Years, -a.Months, -a.Days).AddDate(0, 0, 1)
-		w.last = event.last
+		return dayWindow{
+			first: latestBirth(event.first, a.Years, a.Months, a.Days).AddDate(0, 0, 1),
+			last:  event.last,
+		}
 	case a.Greater:
-		w.first = time.Time{}
-		w.last = addAge(event.last, -a.Years, -a.Months, -a.Days).AddDate(0, 0, -1)
+		return dayWindow{last: latestBirth(event.last.AddDate(0, 0, -1), a.Years, a.Months, a.Days)}
+	}
+	young, old := a.span()
+	w := dayWindow{
+		first: latestBirth(event.first, old.Years, old.Months, old.Days).AddDate(0, 0, 1),
+		last:  latestBirth(event.last, young.Years, young.Months, young.Days),
+	}
+	if w.last.Before(w.first) {
+		// No birth gives exactly this age: one month after 28 February is
+		// 28 March, and after 1 March 1 April. Name the days either side.
+		w.first, w.last = w.last, w.first
 	}
 
 	return w
+}
+
+// ageCountingAllowance is how many days an age stated in months or days may be
+// out before it disagrees with a birth. Clerks counted the odd days with
+// months of 28 to 31 days, and with or without the day itself.
+const ageCountingAllowance = 3
+
+// admitsBirth reports whether a birth in the anchor window fits the window the
+// age implies, allowing for how the days were counted.
+func (a Age) admitsBirth(implied, anchor dayWindow) bool {
+	if a.Unit != AgeUnitYear {
+		anchor.first = anchor.first.AddDate(0, 0, -ageCountingAllowance)
+		anchor.last = anchor.last.AddDate(0, 0, ageCountingAllowance)
+	}
+
+	return implied.intersects(anchor)
 }
 
 // burialDeathAllowance is how long before a burial or cremation the death
@@ -258,7 +302,8 @@ type AgeAtEventConflict struct {
 // AgeAtEventConflicts checks every age recorded for the person against their
 // birth or, failing that, their baptism or christening. An age disagrees when
 // the birth it implies, allowing for the age's own precision (a day for
-// "80y 5m 14d", a year for "80y", a further year either way for "about 80"),
+// "80y 5m 14d", a year for "80y", a further year either way for "about 80")
+// and a few days for how months and days were counted,
 // cannot fall on the recorded birth date, or within a year before the
 // baptism. Dates in the Julian calendar are converted first.
 func AgeAtEventConflicts(archive *GLXFile, personID string) []AgeAtEventConflict {
@@ -269,7 +314,7 @@ func AgeAtEventConflicts(archive *GLXFile, personID string) []AgeAtEventConflict
 	var conflicts []AgeAtEventConflict
 	for _, rec := range recordedAges(archive, personID) {
 		implied := rec.age.birthWindow(rec.window)
-		if implied.intersects(anchor) {
+		if rec.age.admitsBirth(implied, anchor) {
 			continue
 		}
 		conflicts = append(conflicts, AgeAtEventConflict{
@@ -286,9 +331,9 @@ func AgeAtEventConflicts(archive *GLXFile, personID string) []AgeAtEventConflict
 type DerivedVital struct {
 	// Date is a GLX date in the Gregorian calendar: a day or a BET range.
 	Date string `json:"date"`
-	// OnOrBefore marks Date as the latest day the event can fall on, for a
-	// death counted from a baptism: the birth came first, so the death came
-	// no later than the age counted from the baptism.
+	// OnOrBefore marks Date as the latest day the event can fall on: for a
+	// death counted from a baptism, since the birth came first, and for a
+	// birth counted from an age that is only a lower bound ("> 21y").
 	OnOrBefore bool `json:"on_or_before,omitempty"`
 	// Basis says how it was derived, e.g. "aged 80y 5m 14d at burial on
 	// 1774-07-17, counted from baptism".
@@ -302,7 +347,8 @@ type DerivedVital struct {
 //     death counted forward from the birth (a day or a range), or from the
 //     baptism (a bound: on or before that day, since the birth came first);
 //   - birth, when neither a birth nor a baptism date is recorded: counted
-//     back from the most precise recorded age.
+//     back from the most precise recorded age, or a bound (on or before
+//     that day) when every age is a lower bound ("> 21y").
 //
 // Either is nil when it cannot be derived.
 func DerivedVitals(archive *GLXFile, personID string) (birth, death *DerivedVital) {
@@ -353,16 +399,31 @@ func derivedDeath(archive *GLXFile, personID string, ages []recordedAge) *Derive
 func derivedBirth(ages []recordedAge) *DerivedVital {
 	best := -1
 	for i, rec := range ages {
-		if best < 0 || rec.age.Unit > ages[best].age.Unit {
+		if best < 0 || betterBirthAge(rec.age, ages[best].age) {
 			best = i
 		}
 	}
 	rec := ages[best]
-
-	return &DerivedVital{
-		Date:  rec.age.birthWindow(rec.window).glx(),
+	window := rec.age.birthWindow(rec.window)
+	derived := &DerivedVital{
+		Date:  window.glx(),
 		Basis: fmt.Sprintf("aged %s at %s on %s", rec.raw, rec.event.Type, rec.event.Date),
 	}
+	if window.first.IsZero() {
+		derived.Date, derived.OnOrBefore = isoDay(window.last), true
+	}
+
+	return derived
+}
+
+// betterBirthAge reports whether a dates a birth better than b: any age beats
+// a lower bound, then the more precise unit wins.
+func betterBirthAge(a, b Age) bool {
+	if a.Greater != b.Greater {
+		return b.Greater
+	}
+
+	return a.Unit > b.Unit
 }
 
 func minTime(a, b time.Time) time.Time {
