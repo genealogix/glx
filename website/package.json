@@ -11,9 +11,7 @@
     "test:converter": "playwright test",
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix",
-    "format": "prettier --write \"**/*.{js,vue,json,md}\"",
-    "postinstall": "node scripts/patch-picomatch.mjs",
-    "test:security": "node --test scripts/picomatch-security.test.mjs"
+    "format": "prettier --write \"**/*.{js,vue,json,md}\""
   },
   "keywords": [
     "genealogy",
