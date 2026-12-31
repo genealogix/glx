@@ -341,3 +341,25 @@ func TestDirRoots_ReadsNestedFilesAndClosesSubRoots(t *testing.T) {
 	}
 	d.close()
 }
+
+// An archive can have more directories than the process may have open files, so
+// the number held open is capped and the rest are read through the root.
+func TestDirRoots_CapsOpenDirectories(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+	defer func() { _ = root.Close() }()
+
+	d := newDirRoots(root)
+	defer d.close()
+	for i := range maxDirRoots + 10 {
+		rel := fmt.Sprintf("d-%03d/f.glx", i)
+		require.NoError(t, root.Mkdir(fmt.Sprintf("d-%03d", i), 0o755))
+		require.NoError(t, root.WriteFile(rel, []byte(rel), 0o644))
+
+		data, err := d.read((*os.Root).ReadFile, rel)
+		require.NoError(t, err)
+		assert.Equal(t, rel, string(data))
+	}
+	assert.Len(t, d.subs, maxDirRoots)
+}

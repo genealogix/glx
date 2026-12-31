@@ -19,6 +19,7 @@ import (
 	"maps"
 	"path"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strings"
@@ -410,29 +411,55 @@ func unmarshalFragments(files map[string][]byte, filePaths []string) ([]*GLXFile
 		partials[i] = &partial
 	}
 
-	workers := min(maxFragmentParsers, runtime.GOMAXPROCS(0), len(filePaths))
+	runParallel(len(filePaths), min(maxFragmentParsers, runtime.GOMAXPROCS(0)), parse)
+
+	return partials, errs
+}
+
+// runParallel calls do(i) for every i in [0, n) on up to workers goroutines and
+// returns once all calls have finished. A panic in do is raised again on the
+// calling goroutine, with the worker's stack in its value: a panic left on a
+// worker would end the process whatever the caller recovers, and the CLI and
+// the MCP server both rely on recover.
+func runParallel(n, workers int, do func(i int)) {
+	workers = min(workers, n)
 	if workers <= 1 {
-		for i := range filePaths {
-			parse(i)
+		for i := range n {
+			do(i)
 		}
 
-		return partials, errs
+		return
+	}
+
+	var (
+		wg        sync.WaitGroup
+		panicOnce sync.Once
+		panicked  any
+	)
+	call := func(i int) {
+		defer func() {
+			if r := recover(); r != nil {
+				panicOnce.Do(func() { panicked = fmt.Sprintf("%v\n%s", r, debug.Stack()) })
+			}
+		}()
+		do(i)
 	}
 
 	next := make(chan int)
-	var wg sync.WaitGroup
 	for range workers {
 		wg.Go(func() {
 			for i := range next {
-				parse(i)
+				call(i)
 			}
 		})
 	}
-	for i := range filePaths {
+	for i := range n {
 		next <- i
 	}
 	close(next)
 	wg.Wait()
 
-	return partials, errs
+	if panicked != nil {
+		panic(panicked)
+	}
 }

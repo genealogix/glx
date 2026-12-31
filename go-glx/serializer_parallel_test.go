@@ -16,6 +16,7 @@ package glx
 
 import (
 	"fmt"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -69,5 +70,23 @@ func TestDeserializeMultiFileFromMap_DuplicateWinnerIsTheFirstInSortedOrder(t *t
 		assert.Contains(t, conflicts[0], "p-0007")
 		name := fmt.Sprint(glx.Persons["p-0007"].Properties["name"])
 		assert.Contains(t, name, "Person 7", "the merge order, and so the surviving record, is the sorted file order")
+	}
+}
+
+func TestRunParallel_PanicReachesTheCaller(t *testing.T) {
+	for _, workers := range []int{1, 4} {
+		var calls atomic.Int32
+		func() {
+			defer func() {
+				assert.Contains(t, fmt.Sprint(recover()), "bad file", "%d workers", workers)
+			}()
+			runParallel(100, workers, func(i int) {
+				calls.Add(1)
+				if i == 99 {
+					panic("bad file")
+				}
+			})
+		}()
+		assert.Equal(t, int32(100), calls.Load(), "%d workers", workers)
 	}
 }

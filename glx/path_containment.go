@@ -279,11 +279,19 @@ func readWalkedFiles(root *os.Root, paths []string, readFile func(*os.Root, stri
 // fails through a sub-root (or a directory that cannot be opened as one) is
 // made again through root, so errors and symlink handling are exactly those of
 // reading through root.
+//
+// At most maxDirRoots directories are held open. Files in the directories
+// after that are read through root, which costs the extra opens but keeps an
+// archive with more directories than the process may have open files loadable.
 type dirRoots struct {
 	root *os.Root
 	mu   sync.Mutex
 	subs map[string]*os.Root
 }
+
+// maxDirRoots caps the directories held open at once. The standard layout uses
+// about a dozen, and the lowest common open-file limit is 256 (macOS shells).
+const maxDirRoots = 64
 
 func newDirRoots(root *os.Root) *dirRoots {
 	return &dirRoots{root: root, subs: map[string]*os.Root{}}
@@ -306,7 +314,7 @@ func (d *dirRoots) sub(dir string) *os.Root {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	sub, ok := d.subs[dir]
-	if !ok {
+	if !ok && len(d.subs) < maxDirRoots {
 		sub, _ = d.root.OpenRoot(dir)
 		d.subs[dir] = sub
 	}
