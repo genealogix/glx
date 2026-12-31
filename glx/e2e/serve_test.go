@@ -243,12 +243,20 @@ func TestServe_EditWritesOnlyTheTouchedFiles(t *testing.T) {
 	require.Equal(t, http.StatusCreated, status, body)
 	relID, _ := body["id"].(string)
 
+	status, body = v.sendJSON(t, http.MethodPost, "/api/events", map[string]any{
+		"type": "birth", "date": "ABT 1880", "placeId": "place-springfield",
+		"participants": []any{map[string]any{"personId": newID, "role": "principal"}},
+	})
+	require.Equal(t, http.StatusCreated, status, body)
+	eventID, _ := body["id"].(string)
+
 	// snapshotTree keys are slash-separated on every OS.
 	diff := diffTrees(before, snapshotTree(t, archive))
 	assert.Equal(t, []string{"persons/person-robert-thompson.glx"}, diff.changed)
 	assert.ElementsMatch(t, []string{
 		"persons/" + newID + ".glx",
 		"relationships/" + relID + ".glx",
+		"events/" + eventID + ".glx",
 	}, diff.created)
 	assert.Empty(t, diff.removed)
 
