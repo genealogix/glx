@@ -65,6 +65,8 @@ type serveOptions struct {
 	// persons and adding relationships. Off by default, so a plain
 	// `glx serve` stays a read-only viewer.
 	Edit bool
+	// Commit records each change made with Edit as a Git commit.
+	Commit bool
 }
 
 // viewerServer serves a browser UI and JSON API over an in-memory snapshot of
@@ -80,6 +82,9 @@ type viewerServer struct {
 	// editable registers the write API. Only directory archives can be
 	// edited; serveArchive refuses --edit for a single-file archive.
 	editable bool
+
+	// history commits each write to Git; nil unless --commit is given.
+	history *editHistory
 
 	// mu guards archive and the vital index: read handlers hold it shared for
 	// their whole run, and a write holds it exclusively while it changes the
@@ -99,8 +104,19 @@ type viewerServer struct {
 // is interrupted (Ctrl-C / SIGTERM). It is the thin command body behind
 // `glx serve`.
 func serveArchive(streams *IOStreams, opts serveOptions) error {
+	if opts.Commit && !opts.Edit {
+		return ErrServeCommitNeedsEdit
+	}
 	if opts.Edit {
 		if err := requireEditableArchive(opts.ArchivePath); err != nil {
+			return err
+		}
+	}
+
+	var history *editHistory
+	if opts.Commit {
+		var err error
+		if history, err = openEditHistory(opts.ArchivePath); err != nil {
 			return err
 		}
 	}
@@ -120,6 +136,7 @@ func serveArchive(streams *IOStreams, opts serveOptions) error {
 		archivePath: opts.ArchivePath,
 		assets:      sub,
 		editable:    opts.Edit,
+		history:     history,
 	}
 
 	// Interrupt triggers a graceful shutdown so in-flight requests complete.
@@ -155,6 +172,9 @@ func serveArchive(streams *IOStreams, opts serveOptions) error {
 		len(archive.Persons), len(archive.Sources), len(archive.Events))
 	if opts.Edit {
 		streams.Printf("  Editing enabled: changes are written to the archive files.\n")
+	}
+	if history != nil {
+		streams.Printf("  %s\n", history.describe())
 	}
 	streams.Printf("\n  Open this URL in your browser: %s\n  Press Ctrl-C to stop.\n\n", url)
 	if !isLoopbackHost(opts.Host) {
