@@ -406,13 +406,62 @@ func (s *viewerServer) handleUpdatePerson(w http.ResponseWriter, r *http.Request
 
 		return
 	}
+	s.finishWrite(w, http.StatusOK, glxlib.EntityTypePersons, id, "Edit")
+}
+
+// savedDTO answers a successful write. HistoryError is set when the change is
+// on disk but could not be committed: the save itself stands, so the status
+// stays a success and the UI shows the reason.
+type savedDTO struct {
+	ID           string `json:"id"`
+	HistoryError string `json:"historyError,omitempty"`
+}
+
+// finishWrite reloads the snapshot after entity id was written, commits its
+// file when history is on, and answers the request.
+func (s *viewerServer) finishWrite(
+	w http.ResponseWriter, status int, entityType glxlib.EntityType, id, verb string,
+) {
 	if err := s.reloadArchive(); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{"id": id})
+	saved := savedDTO{ID: id}
+	if s.history != nil {
+		if err := s.commitEntity(entityType, id, verb); err != nil {
+			saved.HistoryError = err.Error()
+		}
+	}
+	writeJSON(w, status, saved)
+}
+
+func (s *viewerServer) commitEntity(entityType glxlib.EntityType, id, verb string) error {
+	name, err := glxlib.EntityIDToFilename(id)
+	if err != nil {
+		return fmt.Errorf("%w: %s", ErrAddInvalidID, id)
+	}
+
+	return s.history.commitFile(entityType.String()+"/"+name, s.commitMessage(entityType, id, verb))
+}
+
+// commitMessage describes a change in the archive's own terms, e.g.
+// "Add person: Jane Webb".
+func (s *viewerServer) commitMessage(entityType glxlib.EntityType, id, verb string) string {
+	label := id
+	if entityType == glxlib.EntityTypePersons {
+		label = personName(s.archive, id)
+	} else if rel := s.archive.Relationships[id]; rel != nil {
+		names := make([]string, 0, len(rel.Participants))
+		for _, p := range rel.Participants {
+			names = append(names, personName(s.archive, p.Person))
+		}
+		label = fmt.Sprintf("%s (%s)", strings.Join(names, ", "), rel.Type)
+	}
+
+	// A line break inside a name would end the commit's subject line.
+	return fmt.Sprintf("%s %s: %s", verb, entityType.Singular(), strings.Join(strings.Fields(label), " "))
 }
 
 // updatePerson applies a form edit to the person's file: re-read it, refuse
@@ -604,7 +653,7 @@ func (s *viewerServer) handleCreatePerson(w http.ResponseWriter, r *http.Request
 	opts.Sex = strings.TrimSpace(req.Sex)
 	opts.Gender = strings.TrimSpace(req.Gender)
 
-	s.finishCreate(w, func(streams *IOStreams) error { return addPerson(streams, opts) })
+	s.finishCreate(w, glxlib.EntityTypePersons, func(streams *IOStreams) error { return addPerson(streams, opts) })
 }
 
 type relationshipCreateRequest struct {
@@ -633,7 +682,7 @@ func (s *viewerServer) handleCreateRelationship(w http.ResponseWriter, r *http.R
 	// A relationship the archive already records is refused by addRelationship
 	// itself (ErrAddRelationshipDuplicate, answered 409): from a form a second
 	// copy is almost always a double-submit rather than a second relationship.
-	s.finishCreate(w, func(streams *IOStreams) error { return addRelationship(streams, opts) })
+	s.finishCreate(w, glxlib.EntityTypeRelationships, func(streams *IOStreams) error { return addRelationship(streams, opts) })
 }
 
 // relationshipOptions turns the "add relative" form into `glx add
@@ -665,7 +714,7 @@ func relationshipOptions(req *relationshipCreateRequest) (*addRelationshipOption
 // finishCreate runs a `glx add` function against the archive on disk, then
 // reloads the snapshot and answers with the new entity's ID, which the add
 // function prints on its machine-readable stream.
-func (s *viewerServer) finishCreate(w http.ResponseWriter, add func(*IOStreams) error) {
+func (s *viewerServer) finishCreate(w http.ResponseWriter, entityType glxlib.EntityType, add func(*IOStreams) error) {
 	var out, machine, errOut bytes.Buffer
 	streams := &IOStreams{Out: &out, MachineOut: &machine, ErrOut: &errOut}
 	if err := add(streams); err != nil {
@@ -673,13 +722,7 @@ func (s *viewerServer) finishCreate(w http.ResponseWriter, add func(*IOStreams) 
 
 		return
 	}
-	if err := s.reloadArchive(); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, err.Error())
-
-		return
-	}
-
-	writeJSON(w, http.StatusCreated, map[string]string{"id": strings.TrimSpace(machine.String())})
+	s.finishWrite(w, http.StatusCreated, entityType, strings.TrimSpace(machine.String()), "Add")
 }
 
 // ============================================================================
