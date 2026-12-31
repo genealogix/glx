@@ -156,6 +156,8 @@ var (
 	ErrServeCommitNoIdentity     = errors.New("git does not know who you are; set user.name and user.email with 'git config'")
 	ErrServeCommitSigning        = errors.New("commit.gpgSign is on and --commit cannot sign commits; serve without --commit and commit with git")
 	ErrServeCommitUnfinished     = errors.New("a Git merge, rebase, cherry-pick or revert is unfinished; finish it first")
+	ErrServeCommitConflicts      = errors.New("the Git index has unresolved conflicts; resolve them first")
+	ErrServeCommitNotDirectory   = errors.New("directory is a symlink or submodule in Git, which --commit does not write through")
 	ErrServeCommitLocked         = errors.New("another Git process is using the repository (index.lock exists)")
 	ErrServeCommitIgnored        = errors.New("file is excluded by .gitignore")
 

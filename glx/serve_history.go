@@ -15,6 +15,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -25,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-git/go-billy/v5"
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
@@ -36,8 +38,12 @@ import (
 )
 
 // gitIndexLock is the file the `git` binary creates while it changes the
-// index. Holding it keeps a concurrent `git add` or `git commit` out.
-const gitIndexLock = "index.lock"
+// index. Holding it keeps a concurrent `git add` or `git commit` out. As git
+// does, the new index is written to it and then renamed over gitIndex.
+const (
+	gitIndex     = "index"
+	gitIndexLock = "index.lock"
+)
 
 // gitUnfinishedMarkers are the files and directories git keeps in .git while
 // an operation waits for the user. A commit made meanwhile would become part
@@ -236,11 +242,11 @@ func (h *editHistory) describe() string {
 // archive) as it is on disk now. A file that already matches HEAD makes no
 // commit.
 func (h *editHistory) commitFile(relPath, message string) (err error) {
-	unlock, err := h.lockIndex()
+	lock, err := h.lockIndex()
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, unlock()) }()
+	defer func() { err = errors.Join(err, lock.release()) }()
 
 	for _, marker := range gitUnfinishedMarkers {
 		if _, statErr := h.storage.Filesystem().Stat(marker); statErr == nil {
@@ -265,11 +271,22 @@ func (h *editHistory) commitFile(relPath, message string) (err error) {
 	if err != nil {
 		return fmt.Errorf("reading the Git index: %w", err)
 	}
+	// A conflict from `git stash pop` leaves no marker file, only entries with
+	// a stage. (go-git's index.Merged is 1, not the 0 git uses.)
+	if slices.ContainsFunc(idx.Entries, func(e *index.Entry) bool { return e.Stage != 0 }) {
+		return ErrServeCommitConflicts
+	}
 
 	path := h.prefix + relPath
+	if err := h.requireRealDirs(path); err != nil {
+		return err
+	}
 	mode := filemode.Regular
 	if entry, findErr := root.FindEntry(path); findErr == nil {
-		mode = entry.Mode
+		// Saving replaced a symlink with a regular file.
+		if entry.Mode != filemode.Symlink {
+			mode = entry.Mode
+		}
 	} else if h.ignored(path) {
 		return fmt.Errorf("%w: %s", ErrServeCommitIgnored, path)
 	}
@@ -286,16 +303,50 @@ func (h *editHistory) commitFile(relPath, message string) (err error) {
 	if tree == root.Hash {
 		return nil
 	}
+	// Everything that can fail on the index's content is done before the
+	// branch moves, which leaves only the rename for afterwards.
+	if err := stageFile(idx, path, absPath, mode, blob); err != nil {
+		return err
+	}
+	if err := lock.write(idx); err != nil {
+		return err
+	}
 	if err := h.advanceBranch(head, tree, message); err != nil {
 		return err
 	}
 
-	return h.updateIndex(idx, path, absPath, mode, blob)
+	return lock.commit()
 }
 
-// lockIndex takes git's own index lock and returns the function releasing it.
-func (h *editHistory) lockIndex() (func() error, error) {
-	lock, err := h.storage.Filesystem().OpenFile(gitIndexLock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, filePermissions)
+// requireRealDirs refuses a file below a symlinked directory, as `git add`
+// does: git tracks the link, so the file is not part of this work tree.
+func (h *editHistory) requireRealDirs(path string) error {
+	parts := strings.Split(path, "/")
+	for depth := 1; depth < len(parts); depth++ {
+		dir := filepath.Join(parts[:depth]...)
+		info, err := os.Lstat(filepath.Join(h.worktree, dir))
+		if err != nil {
+			return fmt.Errorf("reading %s: %w", dir, err)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("%w: %s", ErrServeCommitNotDirectory, filepath.ToSlash(dir))
+		}
+	}
+
+	return nil
+}
+
+// indexLock is git's own index lock, held for the length of one commit.
+type indexLock struct {
+	fs   billy.Filesystem
+	file billy.File
+	// closed is set once file is closed, renamed once it became the index.
+	closed, renamed bool
+}
+
+func (h *editHistory) lockIndex() (*indexLock, error) {
+	fs := h.storage.Filesystem()
+	file, err := fs.OpenFile(gitIndexLock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, filePermissions)
 	if errors.Is(err, os.ErrExist) {
 		return nil, ErrServeCommitLocked
 	}
@@ -303,9 +354,47 @@ func (h *editHistory) lockIndex() (func() error, error) {
 		return nil, fmt.Errorf("locking the Git index: %w", err)
 	}
 
-	return func() error {
-		return errors.Join(lock.Close(), h.storage.Filesystem().Remove(gitIndexLock))
-	}, nil
+	return &indexLock{fs: fs, file: file}, nil
+}
+
+// write stores idx in the lock file. The index itself is unchanged until
+// commit, so a failure or a crash never leaves it half written, which go-git's
+// own SetIndex, writing in place, could.
+func (l *indexLock) write(idx *index.Index) error {
+	var buf bytes.Buffer
+	if err := index.NewEncoder(&buf).Encode(idx); err != nil {
+		return fmt.Errorf("updating the Git index: %w", err)
+	}
+	_, err := l.file.Write(buf.Bytes())
+	l.closed = true
+	if err := errors.Join(err, l.file.Close()); err != nil {
+		return fmt.Errorf("updating the Git index: %w", err)
+	}
+
+	return nil
+}
+
+// commit makes the written lock file the index, which also releases the lock.
+func (l *indexLock) commit() error {
+	if err := l.fs.Rename(gitIndexLock, gitIndex); err != nil {
+		return fmt.Errorf("updating the Git index: %w", err)
+	}
+	l.renamed = true
+
+	return nil
+}
+
+// release drops the lock unless commit already did.
+func (l *indexLock) release() error {
+	if l.renamed {
+		return nil
+	}
+	var err error
+	if !l.closed {
+		err = l.file.Close()
+	}
+
+	return errors.Join(err, l.fs.Remove(gitIndexLock))
 }
 
 // ignored reports whether gitignore rules exclude a new file, which `git add`
@@ -377,7 +466,12 @@ func (h *editHistory) treeWithFile(base *object.Tree, parts []string, entry obje
 	entry.Name = parts[0]
 	if len(parts) > 1 {
 		var child *object.Tree
-		if at >= 0 && entries[at].Mode == filemode.Dir {
+		if at >= 0 {
+			// Replacing a submodule, link or file with a directory would
+			// drop it from the commit.
+			if entries[at].Mode != filemode.Dir {
+				return plumbing.ZeroHash, fmt.Errorf("%w: %s", ErrServeCommitNotDirectory, parts[0])
+			}
 			var err error
 			if child, err = h.repo.TreeObject(entries[at].Hash); err != nil {
 				return plumbing.ZeroHash, fmt.Errorf("reading the last commit: %w", err)
@@ -437,11 +531,9 @@ func (h *editHistory) advanceBranch(head *plumbing.Reference, tree plumbing.Hash
 	return nil
 }
 
-// updateIndex records the committed file in the index, leaving every other
-// entry alone, so `git status` does not show it as changed.
-func (h *editHistory) updateIndex(
-	idx *index.Index, path, absPath string, mode filemode.FileMode, blob plumbing.Hash,
-) error {
+// stageFile records the committed file in idx, leaving every other entry
+// alone, so `git status` does not show it as changed.
+func stageFile(idx *index.Index, path, absPath string, mode filemode.FileMode, blob plumbing.Hash) error {
 	info, err := os.Stat(absPath)
 	if err != nil {
 		return fmt.Errorf("updating the Git index: %w", err)
@@ -455,9 +547,6 @@ func (h *editHistory) updateIndex(
 	entry.ModifiedAt = info.ModTime()
 	entry.Size = uint32(info.Size()) //#nosec G115 -- git stores the size modulo 2^32
 	entry.IntentToAdd = false
-	if err := h.repo.Storer.SetIndex(idx); err != nil {
-		return fmt.Errorf("updating the Git index: %w", err)
-	}
 
 	return nil
 }

@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-git/go-git/v5/config"
 	"github.com/stretchr/testify/assert"
@@ -202,6 +203,14 @@ func TestServeCommitFailureKeepsTheSave(t *testing.T) {
 			t.Helper()
 			require.NoError(t, os.WriteFile(filepath.Join(dir, ".git", "index.lock"), nil, 0o600))
 		}, ErrServeCommitLocked},
+		{"unresolved stash conflict", func(t *testing.T, dir string) {
+			t.Helper()
+			blob := historyGit(t, dir, "hash-object", "-w", "--stdin")
+			cmd := exec.CommandContext(t.Context(), "git", "-C", dir, "update-index", "--index-info")
+			cmd.Stdin = strings.NewReader("100644 " + blob + " 2\tnotes.txt\n100644 " + blob + " 3\tnotes.txt\n")
+			out, err := cmd.CombinedOutput()
+			require.NoError(t, err, string(out))
+		}, ErrServeCommitConflicts},
 		{"detached", func(t *testing.T, dir string) {
 			t.Helper()
 			historyGit(t, dir, "checkout", "--detach")
@@ -236,6 +245,67 @@ func TestServeCommitFailureKeepsTheSave(t *testing.T) {
 		require.NoError(t, os.Remove(marker))
 		assert.Empty(t, addTestPerson(t, srv).HistoryError)
 	})
+}
+
+// Git tracks a symlink or a submodule as one entry. A commit must not replace
+// it with a directory holding only the edited file.
+func TestServeCommitKeepsLinkedDirectories(t *testing.T) {
+	t.Run("symlink", func(t *testing.T) {
+		isolateGitConfig(t)
+		srv := newEditTestServer(t)
+		persons := filepath.Join(srv.archivePath, "persons")
+		require.NoError(t, os.Rename(persons, filepath.Join(srv.archivePath, "people")))
+		if err := os.Symlink("people", persons); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		commitAll(t, srv.archivePath)
+		openTestHistory(t, srv)
+
+		err := srv.history.commitFile("persons/person-dad.glx", "Edit person: Dad")
+
+		require.ErrorIs(t, err, ErrServeCommitNotDirectory)
+		assert.Equal(t, "1", commitCount(t, srv.archivePath))
+	})
+	t.Run("submodule", func(t *testing.T) {
+		srv := newHistoryTestServer(t)
+		dir := srv.archivePath
+		head := historyGit(t, dir, "rev-parse", "HEAD")
+		historyGit(t, dir, "rm", "-r", "-q", "--cached", "persons")
+		historyGit(t, dir, "update-index", "--add", "--cacheinfo", "160000,"+head+",persons")
+		historyGit(t, dir, "commit", "-q", "-m", "Move persons to a submodule")
+
+		saved := addTestPerson(t, srv)
+
+		assert.Contains(t, saved.HistoryError, ErrServeCommitNotDirectory.Error())
+		assert.Equal(t, "2", commitCount(t, dir))
+	})
+}
+
+// An index go-git cannot write must stop the commit before the branch moves,
+// and must be left as it was.
+func TestServeCommitFailedIndexWriteChangesNothing(t *testing.T) {
+	srv := newHistoryTestServer(t)
+	dir := srv.archivePath
+	saved := addTestPerson(t, srv)
+	require.Empty(t, saved.HistoryError)
+	before, err := os.ReadFile(filepath.Join(dir, ".git", "index"))
+	require.NoError(t, err)
+
+	// The index format has no room for a time before 1970.
+	file := filepath.Join(dir, "persons", saved.ID+".glx")
+	data, err := os.ReadFile(file)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(file, append(data, "# note\n"...), 0o600))
+	old := time.Date(1960, 1, 1, 0, 0, 0, 0, time.UTC)
+	require.NoError(t, os.Chtimes(file, old, old))
+
+	require.Error(t, srv.history.commitFile("persons/"+saved.ID+".glx", "Edit person"))
+
+	after, err := os.ReadFile(filepath.Join(dir, ".git", "index"))
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+	assert.Equal(t, "2", commitCount(t, dir))
+	assert.NoFileExists(t, filepath.Join(dir, ".git", "index.lock"))
 }
 
 func TestOpenEditHistoryRefusals(t *testing.T) {
