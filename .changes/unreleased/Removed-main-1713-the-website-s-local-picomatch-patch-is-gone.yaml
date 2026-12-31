@@ -1,0 +1,5 @@
+kind: Removed
+body: '**The website''s local `picomatch` patch is gone** — GitHub withdrew [GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf) as not a security issue, so the `postinstall` backport, its tests, `make test-website-security` and the accepted `npm audit` entry are removed.'
+time: '2026-12-30T00:00:02Z'
+custom:
+  Issue: 'PR #1713'
