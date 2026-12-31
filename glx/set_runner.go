@@ -175,6 +175,9 @@ func buildSetResearchLogChange(archive *glxlib.GLXFile, existing *glxlib.Researc
 		change.unset = append(change.unset, key)
 		change.changed = append(change.changed, "-properties."+key)
 	}
+	if slices.ContainsFunc(opts.Notes, isBlank) {
+		return nil, ErrSetNoteBlank
+	}
 	if len(opts.Notes) > 0 {
 		change.changed = append(change.changed, fmt.Sprintf("+%d note(s)", len(opts.Notes)))
 	}
@@ -183,6 +186,11 @@ func buildSetResearchLogChange(archive *glxlib.GLXFile, existing *glxlib.Researc
 	}
 
 	return change, nil
+}
+
+// isBlank reports whether a flag value holds nothing but whitespace.
+func isBlank(value string) bool {
+	return strings.TrimSpace(value) == ""
 }
 
 // apply returns a copy of log with the change made. The input is not
@@ -222,6 +230,21 @@ func (c *setResearchLogChange) apply(log *glxlib.ResearchLog) *glxlib.ResearchLo
 // log, its parsed fragment and its bytes. A log defined in no file, or in
 // more than one, is an error.
 func findResearchLogFile(files map[string][]byte, logID string) (string, *glxlib.GLXFile, []byte, error) {
+	return findEntityFile(files, glxlib.EntityTypeResearchLogs, logID, ErrAddSearchLogAmbiguous,
+		func(frag *glxlib.GLXFile) bool {
+			_, ok := frag.ResearchLogs[logID]
+
+			return ok
+		})
+}
+
+// findEntityFile returns the one archive file whose fragment defines the
+// entity (has reports whether a fragment does), the parsed fragment and its
+// bytes. An entity defined in no file is ErrAddRefNotFound; one defined in
+// more than one file is the ambiguous error.
+func findEntityFile(files map[string][]byte, entityType glxlib.EntityType, id string, ambiguous error,
+	has func(*glxlib.GLXFile) bool,
+) (string, *glxlib.GLXFile, []byte, error) {
 	serializer := createSerializer(false, "  ")
 	relPaths := slices.Sorted(maps.Keys(files))
 
@@ -236,7 +259,7 @@ func findResearchLogFile(files map[string][]byte, logID string) (string, *glxlib
 		if err != nil {
 			return "", nil, nil, fmt.Errorf("failed to parse %s: %w", relPath, err)
 		}
-		if _, ok := frag.ResearchLogs[logID]; !ok {
+		if !has(frag) {
 			continue
 		}
 		found = append(found, relPath)
@@ -244,11 +267,11 @@ func findResearchLogFile(files map[string][]byte, logID string) (string, *glxlib
 	}
 	switch len(found) {
 	case 0:
-		return "", nil, nil, fmt.Errorf("%w: %s %q", ErrAddRefNotFound, glxlib.EntityTypeResearchLogs, logID)
+		return "", nil, nil, fmt.Errorf("%w: %s %q", ErrAddRefNotFound, entityType, id)
 	case 1:
 		return found[0], fragment, oldData, nil
 	default:
-		return "", nil, nil, fmt.Errorf("%w: %q is defined in %s", ErrAddSearchLogAmbiguous, logID, strings.Join(found, ", "))
+		return "", nil, nil, fmt.Errorf("%w: %q is defined in %s", ambiguous, id, strings.Join(found, ", "))
 	}
 }
 
@@ -285,10 +308,24 @@ func setResearchLogPreservingLayout(serializer *glxlib.DefaultSerializer, data [
 		}
 	}
 
+	return encodeEditedYAML(serializer, data, &doc, want)
+}
+
+// encodeEditedYAML encodes a document edited at the node level with the
+// original file's indentation and line endings, and re-reads it: ok=false
+// unless the result parses to exactly the expected fragment, so a caller can
+// fall back to re-serializing the fragment. When the edit changes no value the
+// original bytes are returned, because encoding alone would drop blank lines
+// and rewrap folded text.
+func encodeEditedYAML(serializer *glxlib.DefaultSerializer, data []byte, doc *yaml.Node, want *glxlib.GLXFile) ([]byte, bool) {
+	if original, err := serializer.DeserializeSingleFileBytes(data); err == nil && reflect.DeepEqual(original, want) {
+		return data, true
+	}
+
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(detectYAMLIndent(data))
-	if err := enc.Encode(&doc); err != nil {
+	if err := enc.Encode(doc); err != nil {
 		return nil, false
 	}
 	if err := enc.Close(); err != nil {
@@ -307,9 +344,11 @@ func setResearchLogPreservingLayout(serializer *glxlib.DefaultSerializer, data [
 	return out, true
 }
 
-// setMappingScalar sets key to a plain string scalar in a block mapping,
-// replacing the existing value in place (so the key keeps its position) or
-// appending the key. An empty value removes the key.
+// setMappingScalar sets key to a string scalar in a block mapping, replacing
+// the existing value in place (so the key keeps its position) or appending
+// the key. An existing string scalar that already holds the value is left
+// untouched, and a replaced scalar keeps its quoting style and comments. An
+// empty value removes the key.
 func setMappingScalar(mapping *yaml.Node, key, value string) {
 	for i := 0; i+1 < len(mapping.Content); i += 2 {
 		if mapping.Content[i].Value != key {
@@ -320,7 +359,16 @@ func setMappingScalar(mapping *yaml.Node, key, value string) {
 
 			return
 		}
-		mapping.Content[i+1] = &yaml.Node{Kind: yaml.ScalarNode, Tag: yamlStringTag, Value: value}
+		old := mapping.Content[i+1]
+		if old.Kind == yaml.ScalarNode && old.ShortTag() == yamlStringTag && old.Value == value {
+			return
+		}
+		replacement := &yaml.Node{Kind: yaml.ScalarNode, Tag: yamlStringTag, Value: value}
+		if old.Kind == yaml.ScalarNode {
+			replacement.Style = old.Style &^ yaml.TaggedStyle
+			replacement.HeadComment, replacement.LineComment, replacement.FootComment = old.HeadComment, old.LineComment, old.FootComment
+		}
+		mapping.Content[i+1] = replacement
 
 		return
 	}
