@@ -15,7 +15,6 @@
 package main
 
 import (
-	"fmt"
 	"maps"
 	"net/http"
 	"slices"
@@ -30,6 +29,7 @@ const participantContextEvent = "event"
 
 type placeOptionDTO struct {
 	ID    string `json:"id"`
+	Name  string `json:"name"`
 	Label string `json:"label"`
 }
 
@@ -39,7 +39,11 @@ type placeOptionDTO struct {
 func (s *viewerServer) handleEditPlaces(w http.ResponseWriter, _ *http.Request) {
 	places := make([]placeOptionDTO, 0, len(s.archive.Places))
 	for _, id := range sortedKeys(s.archive.Places) {
-		places = append(places, placeOptionDTO{ID: id, Label: s.placeLabel(id)})
+		option := placeOptionDTO{ID: id, Label: s.placeLabel(id)}
+		if place := s.archive.Places[id]; place != nil {
+			option.Name = strings.TrimSpace(place.Name)
+		}
+		places = append(places, option)
 	}
 	sort.SliceStable(places, func(i, j int) bool {
 		return strings.ToLower(places[i].Label) < strings.ToLower(places[j].Label)
@@ -103,12 +107,7 @@ func (s *viewerServer) handleCreateEvent(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	opts.ArchivePath = s.archivePath
-
-	if id := s.identicalEvent(&req); id != "" {
-		writeEditError(w, fmt.Errorf("%w: %s", ErrServeEventDuplicate, id))
-
-		return
-	}
+	opts.RefuseIdentical = true
 
 	s.finishCreate(w, glxlib.EntityTypeEvents, func(streams *IOStreams) error { return addEvent(streams, opts) })
 }
@@ -143,22 +142,22 @@ func eventOptions(req *eventCreateRequest) (*addEventOptions, error) {
 	return opts, nil
 }
 
-// identicalEvent returns the ID of an event that already records exactly what
-// the form says, or "". Event IDs are random, so without this check a form
-// submitted twice would record the event twice. Any difference, a note
-// included, makes it a separate event.
-func (s *viewerServer) identicalEvent(req *eventCreateRequest) string {
-	want := make([]glxlib.Participant, 0, len(req.Participants))
-	for _, p := range req.Participants {
-		want = append(want, glxlib.Participant{Person: p.PersonID, Role: p.Role})
-	}
-	for _, id := range sortedKeys(s.archive.Events) {
-		event := s.archive.Events[id]
-		if event == nil || event.Type != req.Type || string(event.Date) != req.Date || event.PlaceID != req.PlaceID {
+// identicalEvent returns the ID of an event in archive that already records
+// everything the form can say about event, or "". Event IDs are random, so
+// without this check a form submitted twice would record the event twice. Any
+// difference, a note included, makes it a separate event. A title or property
+// on the recorded event is ignored, because the form cannot show either.
+func identicalEvent(archive *glxlib.GLXFile, event *glxlib.Event) string {
+	notes := strings.Join(notesToStrings(event.Notes), "\n")
+	participants := participantSet(event.Participants)
+	for _, id := range sortedKeys(archive.Events) {
+		recorded := archive.Events[id]
+		if recorded == nil || recorded.Type != event.Type || recorded.Date != event.Date ||
+			recorded.PlaceID != event.PlaceID {
 			continue
 		}
-		if strings.Join(notesToStrings(event.Notes), "\n") == req.Notes &&
-			maps.Equal(participantSet(event.Participants), participantSet(want)) {
+		if strings.Join(notesToStrings(recorded.Notes), "\n") == notes &&
+			maps.Equal(participantSet(recorded.Participants), participants) {
 			return id
 		}
 	}

@@ -517,34 +517,47 @@ async function viewEditPerson(id) {
 let pickerCount = 0;
 
 // picker is a text box that suggests matches as the user types, for lists too
-// long for a <select>. items are {id, label}. The box holds text, so value()
-// maps it back to an ID, and throws when it matches nothing: a half-typed name
-// must not be saved as "not set".
+// long for a <select>. items are {id, name, label}. The box holds text, so
+// value() maps it back to an ID with pickedID.
 function picker(what, items, required) {
   const listId = `picker-${++pickerCount}`;
-  const ids = new Map(items.map((item) => [`${item.label} · ${item.id}`, item.id]));
   const input = h("input", {
     type: "text", list: listId, autocomplete: "off", required: required ? "required" : null,
     placeholder: `Type to search ${items.length}…`,
   });
-  const list = h("datalist", { id: listId }, [...ids.keys()].map((text) => h("option", { value: text })));
+  const list = h("datalist", { id: listId }, items.map((item) => h("option", { value: suggestion(item) })));
   return {
     input,
     list,
-    value() {
-      const text = input.value.trim();
-      if (!text) return "";
-      const id = ids.get(text);
-      if (!id) throw new Error(`“${text}” is not a ${what} in this archive. Choose one from the suggestions.`);
-      return id;
-    },
+    value: () => pickedID(what, items, input.value),
   };
+}
+
+function suggestion(item) {
+  return `${item.label} · ${item.id}`;
+}
+
+// pickedID returns the ID the text in a picker stands for: a suggestion, or a
+// name typed in full when only one item has it. Anything else throws, because
+// a half-typed or shared name must not be saved as "not set" or as a guess.
+function pickedID(what, items, value) {
+  const text = value.trim();
+  if (!text) return "";
+  const chosen = items.find((item) => suggestion(item) === text);
+  if (chosen) return chosen.id;
+
+  const typed = text.toLowerCase();
+  const named = items.filter((item) => [item.name, item.label].some((s) => s && s.toLowerCase() === typed));
+  if (named.length === 1) return named[0].id;
+  throw new Error(named.length
+    ? `“${text}” matches more than one ${what}. Choose one from the suggestions.`
+    : `“${text}” does not match any ${what} you can choose here. Choose one from the suggestions.`);
 }
 
 function personItems(persons) {
   return persons.map((p) => {
     const years = lifespan(p);
-    return { id: p.id, label: years ? `${p.name} (${years})` : p.name };
+    return { id: p.id, name: p.name, label: years ? `${p.name} (${years})` : p.name };
   });
 }
 

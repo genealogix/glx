@@ -16,7 +16,10 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -77,6 +80,33 @@ func TestServeCreateEventTwiceIsConflict(t *testing.T) {
 	assert.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 }
 
+// The check reads the archive on disk, not the snapshot the server holds, so it
+// follows changes made outside the browser.
+func TestServeCreateEventDuplicateCheckReadsDisk(t *testing.T) {
+	srv := newEditTestServer(t)
+	rec := doEditRequest(t, srv, http.MethodPost, "/api/events", momBirth())
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var saved savedDTO
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &saved))
+
+	// Deleted outside the browser, then added again.
+	require.NoError(t, os.Remove(filepath.Join(srv.archivePath, "events", saved.ID+".glx")))
+	rec = doEditRequest(t, srv, http.MethodPost, "/api/events", momBirth())
+	assert.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+	// Added by the CLI, with a title the form does not show, then in the browser.
+	cli := &addEventOptions{
+		Type: "census", Date: "1850", Title: "1850 census", Participants: []string{"person-mom:principal"},
+	}
+	cli.ArchivePath = srv.archivePath
+	require.NoError(t, addEvent(&IOStreams{Out: io.Discard, MachineOut: io.Discard, ErrOut: io.Discard}, cli))
+	rec = doEditRequest(t, srv, http.MethodPost, "/api/events", eventCreateRequest{
+		Type: "census", Date: "1850",
+		Participants: []eventParticipantRequest{{PersonID: "person-mom", Role: "principal"}},
+	})
+	assert.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+}
+
 func TestServeCreateEventRejectsInput(t *testing.T) {
 	srv := newEditTestServer(t)
 	before := len(srv.archive.Events)
@@ -125,9 +155,9 @@ func TestServeEventFormOptions(t *testing.T) {
 	}
 	doServeRequest(t, srv, "/api/edit/places", &body)
 	assert.Equal(t, []placeOptionDTO{
-		{ID: "place-state", Label: "Illinois"},
+		{ID: "place-state", Name: "Illinois", Label: "Illinois"},
 		{ID: "place-unnamed", Label: "place-unnamed"},
-		{ID: "place-town", Label: "Springfield, Illinois"},
+		{ID: "place-town", Name: "Springfield", Label: "Springfield, Illinois"},
 	}, body.Places)
 }
 

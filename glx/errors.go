@@ -147,7 +147,7 @@ var (
 	ErrServePersonNameRequired   = errors.New("a given name or a surname is required")
 	ErrServeRelationUnknown      = errors.New("relation must be parent, child, or spouse")
 	ErrServeRelationshipSelfLink = errors.New("a person cannot be related to themselves")
-	ErrServeEventDuplicate       = errors.New("the archive already records this exact event")
+	ErrServeEventDuplicate       = errors.New("the archive already records an event with this type, date, place, people and notes")
 	ErrServeParticipantEmpty     = errors.New("every participant needs a person and a role")
 	ErrServePropertyNotSimple    = errors.New("property is not a single value; edit it in a text editor")
 	ErrServeSerializePerson      = errors.New("serializing person")
