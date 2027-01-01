@@ -71,3 +71,22 @@ test("the tooltip uses the ID when no name is present and keeps text literal", (
   const node = renderNode({ name: "", id: "person-<literal>", lifespan: "b. bef. 1850" });
   assert.equal(tooltip(node), "person-<literal>\nb. bef. 1850");
 });
+
+const pickedID = runInContext("pickedID", viewer);
+const towns = [
+  { id: "place-il", name: "Springfield", label: "Springfield, Illinois" },
+  { id: "place-ma", name: "Springfield", label: "Springfield, Massachusetts" },
+  { id: "place-boston", name: "Boston", label: "Boston, Massachusetts" },
+];
+
+test("a picker accepts a suggestion, a full label or a name only one item has", () => {
+  assert.equal(pickedID("place", towns, "Springfield, Illinois · place-il"), "place-il");
+  assert.equal(pickedID("place", towns, "Springfield, Massachusetts"), "place-ma");
+  assert.equal(pickedID("place", towns, " boston "), "place-boston");
+  assert.equal(pickedID("place", towns, "  "), "");
+});
+
+test("a picker refuses a shared name and text that matches nothing", () => {
+  assert.throws(() => pickedID("place", towns, "Springfield"), /matches more than one place/);
+  assert.throws(() => pickedID("place", towns, "Bost"), /does not match any place/);
+});

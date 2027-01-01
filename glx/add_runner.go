@@ -772,6 +772,9 @@ type addEventOptions struct {
 	Principals   []string
 	Participants []string
 	Properties   []string
+	// RefuseIdentical refuses an event the archive already records. The
+	// browser form sets it; the CLI does not, and adds the event again.
+	RefuseIdentical bool
 }
 
 // addEvent mints an Event entity from the supplied flags. Participants are
@@ -820,6 +823,11 @@ func addEvent(io *IOStreams, opts *addEventOptions) error {
 	}
 	if len(opts.Notes) > 0 {
 		event.Notes = glxlib.NoteList(opts.Notes)
+	}
+	if opts.RefuseIdentical {
+		if existing := identicalEvent(ctx.archive, event); existing != "" {
+			return fmt.Errorf("%w: %s", ErrServeEventDuplicate, existing)
+		}
 	}
 
 	id, err := newEntityID(ctx, glxlib.EntityTypeEvents, event, &opts.addCommonOptions)
