@@ -16,6 +16,7 @@ package glx
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -198,23 +199,73 @@ func convertIndividual(indiRecord *GEDCOMRecord, conv *ConversionContext) error 
 		}
 	}
 
-	// A citation on the INDI itself says no more than that the source documents
-	// the person, which is an existential assertion.
-	if refs := extractEvidence(indiRecord, conv); refs.hasEvidence() {
-		assertion := &Assertion{
-			Subject:   EntityRef{Person: personID},
-			Sources:   refs.SourceIDs,
-			Citations: refs.CitationIDs,
-		}
-		conv.GLX.Assertions[conv.newID(EntityTypeAssertions, assertion)] = assertion
-		conv.Stats.AssertionsCreated++
-	}
+	createExistentialAssertions(personID, indiRecord, conv)
 
 	// Store person
 	conv.GLX.Persons[personID] = person
 	conv.Stats.PersonsCreated++
 
 	return nil
+}
+
+// createExistentialAssertions records the citations on the INDI itself. Each says
+// no more than that the source documents the person, which is an existential
+// assertion. Citations with no standing of their own share one assertion. Those
+// with a NOTE that export wrote for an existential assertion get back the
+// assertion it describes, so a source that disproves the person does not return
+// as support.
+func createExistentialAssertions(personID string, indiRecord *GEDCOMRecord, conv *ConversionContext) {
+	type group struct {
+		assertion *Assertion
+		record    *GEDCOMRecord
+	}
+	var groups []*group
+	byNote := make(map[string]*group)
+	for _, sub := range indiRecord.SubRecords {
+		if sub.Tag != GedcomTagSour {
+			continue
+		}
+		sour, assertion, note := splitExistentialNote(sub, conv)
+		g := byNote[note]
+		if g == nil {
+			assertion.Subject = EntityRef{Person: personID}
+			g = &group{assertion: assertion, record: &GEDCOMRecord{Tag: indiRecord.Tag, Line: indiRecord.Line}}
+			byNote[note] = g
+			groups = append(groups, g)
+		}
+		g.record.SubRecords = append(g.record.SubRecords, sour)
+	}
+
+	for _, g := range groups {
+		refs := extractEvidence(g.record, conv)
+		if !refs.hasEvidence() {
+			continue
+		}
+		g.assertion.Sources, g.assertion.Citations = refs.SourceIDs, refs.CitationIDs
+		conv.GLX.Assertions[conv.newID(EntityTypeAssertions, g.assertion)] = g.assertion
+		conv.Stats.AssertionsCreated++
+	}
+}
+
+// splitExistentialNote separates a SOUR from the NOTE that export wrote for its
+// existential assertion. It returns the SOUR without that NOTE, the assertion it
+// describes and its text, or the SOUR unchanged, an empty assertion and "" when
+// there is none. Export writes the NOTE last, so the last match is the one.
+func splitExistentialNote(sour *GEDCOMRecord, conv *ConversionContext) (*GEDCOMRecord, *Assertion, string) {
+	for i, sub := range slices.Backward(sour.SubRecords) {
+		if sub.Tag != GedcomTagNote {
+			continue
+		}
+		text := extractNoteText(sub, conv)
+		if assertion, ok := parseExistentialNote(text); ok {
+			rest := *sour
+			rest.SubRecords = slices.Delete(slices.Clone(sour.SubRecords), i, i+1)
+
+			return &rest, assertion, text
+		}
+	}
+
+	return sour, &Assertion{}, ""
 }
 
 // extractNameSubstructure extracts NAME substructure fields
