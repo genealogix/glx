@@ -38,6 +38,9 @@ func generateSite(streams *IOStreams, opts publishOptions) error {
 	if err != nil {
 		return err
 	}
+	// Person pages show properties concluded from assertions (#1511); the
+	// living-person filter below covers them too.
+	archive = glxlib.WithConcludedPersonProperties(archive)
 
 	if opts.Living {
 		redacted := glxlib.PrivatizeLiving(archive, time.Now(), glxlib.LivingThresholdYears)

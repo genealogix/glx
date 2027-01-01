@@ -447,6 +447,31 @@ func TestAddResearch_PropertyFlagRejections(t *testing.T) {
 	}
 }
 
+// --question and --property share the log's properties map, so neither may drop
+// the other, and naming the question both ways is refused.
+func TestAddResearchLog_QuestionWithProperty(t *testing.T) {
+	dir := initArchiveDir(t)
+	io, _, _ := TestIOStreams()
+	if err := addResearchLog(io, &addResearchLogOptions{
+		ArchivePath: dir, OverrideID: "rl-both", Objective: "x",
+		Questions: []string{"parentage"}, Properties: []string{"recheck_after=2027-06"},
+	}); err != nil {
+		t.Fatalf("addResearchLog: %v", err)
+	}
+	want := map[string]any{"question": []any{"parentage"}, "recheck_after": "2027-06"}
+	if got := readBackArchive(t, dir).ResearchLogs["rl-both"].Properties; !reflect.DeepEqual(got, want) {
+		t.Errorf("properties: got %v, want %v", got, want)
+	}
+
+	err := addResearchLog(io, &addResearchLogOptions{
+		ArchivePath: dir, OverrideID: "rl-twice", Objective: "x",
+		Questions: []string{"parentage"}, Properties: []string{"question=birth"},
+	})
+	if !errors.Is(err, ErrAddPropertyRepeated) {
+		t.Errorf("got %v, want ErrAddPropertyRepeated", err)
+	}
+}
+
 func TestAddSearch_RejectsLogDefinedTwice(t *testing.T) {
 	files := map[string][]byte{
 		"a.glx": []byte("research_logs:\n  rl-x:\n    objective: a\n"),
