@@ -157,6 +157,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ### Fixed
 
+- **GEDCOM import keeps citations attached to a person** — A `SOUR` directly under an `INDI`, as opposed to one under a name, event or attribute, was dropped without a warning. It is now an existential assertion about the person, and GEDCOM export writes the sources of a person's existential assertions back as `INDI.SOUR`, which it also did not do. A `NOTE` carries the assertion's date and notes, and says so when it is disproven or uncertain; import reads that `NOTE` back into the assertion, so rejected evidence does not return as support. (#1728)
 - **CodeQL runs on pull requests from forks** — `main` requires CodeQL results before a merge, but GitHub's default setup produced none for fork PRs, so each one needed a maintainer to bypass the rule. CodeQL now runs from `.github/workflows/codeql.yml`, with the same languages and query suite. (PR #1740)
 - GEDCOM import keeps the date of each occupation, religion, education, nationality, caste and national ID entry, even when the same value appears more than once. (#1711)
 - **`glx proof` treats a Julian date and its Gregorian equivalent as one value** — The conflict line reads `JULIAN 1645-10-12 = 1645-10-22 [high, proven] vs 1645-10-29 [high, disproven]`, and the conclusion states the bound once, in the calendar of the event's own date. ([#1551](https://github.com/genealogix/glx/issues/1551))
