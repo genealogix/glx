@@ -1453,6 +1453,10 @@ func TestExportGEDCOM_PersonSourceAlsoAsserted(t *testing.T) {
 		"no status dated": {date: "ABT 1900", note: "Supports existence of this person, date ABT 1900"},
 		"disproven":       {status: "disproven", note: "Disproven: existence of this person"},
 		"disproven dated": {status: "disproven", date: "1900", note: "Disproven: existence of this person, date 1900"},
+		"disproven abbreviated date": {
+			status: "disproven", date: "c. 1900", notes: NoteList{"Wrong Jane"},
+			note: `Disproven: existence of this person, date "c. 1900". Wrong Jane`,
+		},
 		"speculative": {
 			status: "speculative", date: "1900", notes: NoteList{"Age fits"},
 			note: "Speculative: existence of this person, date 1900. Age fits",
@@ -1501,8 +1505,14 @@ func TestRoundtrip_ExistentialAssertionStanding(t *testing.T) {
 		"interpreted with notes": {
 			Status: "disproven", Date: "INT 1900 (ca. 1900, acc. to Jane)", Notes: NoteList{"Wrong Jane. See the will (p. 2)"},
 		},
-		"invalid date": {Status: "disproven", Date: "unknown", Notes: NoteList{"Wrong Jane. See the will"}},
-		"long notes":   {Status: "disproven", Notes: NoteList{strings.Repeat("A long argument ", 40) + "ends\nhere"}},
+		"invalid date":                {Status: "disproven", Date: "unknown", Notes: NoteList{"Wrong Jane. See the will"}},
+		"abbreviated date":            {Status: "disproven", Date: "c. 1900"},
+		"abbreviated date with notes": {Status: "disproven", Date: "Abt. 1900", Notes: NoteList{"Wrong Jane. See the will"}},
+		"date ending in a period":     {Status: "disproven", Date: "1900 ca.", Notes: NoteList{"Wrong Jane"}},
+		"quoted date": {
+			Status: "disproven", Date: `"c. 1900" \ or "later"`, Notes: NoteList{`Wrong "Jane". See the will`},
+		},
+		"long notes": {Status: "disproven", Notes: NoteList{strings.Repeat("A long argument ", 40) + "ends\nhere"}},
 	} {
 		for _, version := range []GEDCOMVersion{GEDCOM551, GEDCOM70} {
 			t.Run(fmt.Sprint(name, " ", version), func(t *testing.T) {
@@ -1628,6 +1638,9 @@ func TestParseExistentialNote_OtherText(t *testing.T) {
 		"Proven: existence of this person",
 		"Disproven: existence of this person, perhaps",
 		"Disproven: existence of this personage",
+		"Disproven: existence of this person, date \"1900\"",
+		"Disproven: existence of this person, date \"c. 1900",
+		"Disproven: existence of this person, date \"c. 1900\" or later",
 		"Disproven: gives name Jane",
 	} {
 		_, ok := parseExistentialNote(text)

@@ -17,11 +17,10 @@ package glx
 import (
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/genealogix/glx/go-glx/glxdate"
 )
 
 // GEDCOM has no assertion status, so a source, participant or parent the
@@ -191,25 +190,36 @@ func parseExistentialNote(text string) (*Assertion, bool) {
 	return a, true
 }
 
-// splitExistentialClaim separates the date from the notes in the text that
-// follows existentialClaim. An interpreted date can hold the separator itself,
-// as in "INT 1900 (ca. 1900)", so the date ends at the first separator that
-// leaves a valid one, or at the first separator when none does.
-func splitExistentialClaim(text string) (date, notes string) {
-	claim, notes, _ := strings.Cut(text, assertionNotesSep)
-	dated, isDated := strings.CutPrefix(text, existentialDate)
-	if !isDated {
-		return claim, notes
-	}
-	parts := strings.Split(dated, assertionNotesSep)
-	for i := range parts {
-		date = strings.Join(parts[:i+1], assertionNotesSep)
-		if _, err := glxdate.Parse(date); err == nil {
-			return date, strings.Join(parts[i+1:], assertionNotesSep)
-		}
+// existentialDateText returns an assertion's date as its NOTE gives it. A date
+// that holds the separator itself, as in "c. 1900" or "INT 1900 (ca. 1900)", is
+// quoted so that splitExistentialClaim can tell where it ends.
+func existentialDateText(date DateString) string {
+	text := string(date)
+	if strings.Contains(text, assertionNotesSep) || strings.HasPrefix(text, `"`) {
+		return strconv.Quote(text)
 	}
 
-	return strings.TrimPrefix(claim, existentialDate), notes
+	return text
+}
+
+// splitExistentialClaim separates the date from the notes in the text that
+// follows existentialClaim. The date ends at its closing quote when
+// existentialDateText quoted it, and at the first separator otherwise.
+func splitExistentialClaim(text string) (date, notes string) {
+	dated, isDated := strings.CutPrefix(text, existentialDate)
+	if !isDated {
+		claim, notes, _ := strings.Cut(text, assertionNotesSep)
+
+		return claim, notes
+	}
+	if quoted, err := strconv.QuotedPrefix(dated); err == nil {
+		if date, err = strconv.Unquote(quoted); err == nil {
+			return date, strings.TrimPrefix(dated[len(quoted):], assertionNotesSep)
+		}
+	}
+	date, notes, _ = strings.Cut(dated, assertionNotesSep)
+
+	return date, notes
 }
 
 // assertionNote returns the NOTE for a SOUR whose assertion is disproven or
@@ -223,7 +233,7 @@ func assertionNote(a *Assertion, expCtx *ExportContext) *GEDCOMRecord {
 	if assertionIsExistential(a) {
 		claim = existentialClaim
 		if a.Date != "" {
-			claim += existentialDate + string(a.Date)
+			claim += existentialDate + existentialDateText(a.Date)
 		}
 	} else {
 		claim = "gives " + a.Property + " " + assertedValueText(a, expCtx)
