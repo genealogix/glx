@@ -117,6 +117,8 @@ Both properties are temporal, allowing changes over time. Out-of-vocabulary valu
 
 `living` is a non-temporal boolean property used to opt a person into export-time privacy filters such as `glx export --privatize-living`. Setting it to `true` is the explicit way to say "redact this person's data on export"; setting it to `false` is the explicit way to opt out of the date-based heuristic for someone the tool would otherwise guess is living. When the property is absent, privacy filters fall back to a heuristic — no recorded death, burial, or cremation event AND a birth event less than 100 years before the current wall clock implies living. The property has no GEDCOM mapping; it is GLX-specific and never written to a GEDCOM file.
 
+A person imported with a GEDCOM `RESN` of `CONFIDENTIAL` or `PRIVACY`, which import keeps as the `resn` property, also counts as living when `living` is absent and no death, burial, or cremation is recorded, whatever their birth year.
+
 #### `status` — Research Placeholders
 
 `status` is a non-temporal property that marks a person as a research placeholder: someone the research implies exists but has not identified, such as an unknown ancestor pair predicted from a DNA match cluster. Its value comes from the [person statuses vocabulary](vocabularies.md#person-statuses-vocabulary). Leave it unset for an ordinary person. See [Research Placeholders](#research-placeholders) for how to use it.
