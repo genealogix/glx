@@ -7,6 +7,7 @@ allowed-tools:
   - Glob
   - Bash(git rev-parse:*)
   - Bash(git diff:*)
+  - Bash(gh issue list:*)
   - Bash(grep:*)
   - Bash(rg:*)
   - Bash(make check-code-drift:*)
@@ -135,6 +136,14 @@ Search all `go-glx/gedcom_*.go` (including helpers and `_test.go` goldens), case
 - Renamed field: search for old name — any active read/write is drift.
 - Removed field: search for field name — active read/write is drift; an `assert.NotEqual` or "should be skipped" guard assertion is the post-cleanup state, not drift.
 - Added field: zero matches means the GEDCOM layer ignores the field. Some GLX fields legitimately have no GEDCOM tag — ask "is this intentionally not exported?"
+
+## Step 6 — Drop findings already tracked
+
+```bash
+gh issue list -R genealogix/glx --state open --limit 1000 --json number,title --jq '.[] | "#\(.number) \(.title)"'
+```
+
+If an open issue already covers a finding, leave it out of `findings` and count it in `suppressed_as_duplicate_of_known_issue`.
 
 ## Calibration examples (true positive / true negative)
 
