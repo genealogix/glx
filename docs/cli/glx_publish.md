@@ -29,8 +29,10 @@ rules as export --privatize-living: a person is treated as living when their
 living: true property is set, or — under the fallback heuristic — when no
 recorded death, burial, or cremation event exists (regardless of whether the
 event has a date) and their most recent known birth year is less than 100
-years ago. Use --embed-media to inline images as base64 for a fully
-self-contained set of pages.
+years ago. A person imported with a GEDCOM RESN of CONFIDENTIAL or PRIVACY is
+also treated as living, whatever their birth year, unless a death, burial, or
+cremation is recorded or living: false is set. Use --embed-media to inline
+images as base64 for a fully self-contained set of pages.
 
 ```
 glx publish [flags]
@@ -55,7 +57,7 @@ glx publish [flags]
   -a, --archive string             Archive path (directory or single file) (default ".")
       --embed-media[=true|false]   Embed images as base64 for fully self-contained pages
   -h, --help[=true|false]          help for publish
-      --living[=true|false]        Redact living persons (explicit living: true, or no death/burial/cremation event and born <100 years ago)
+      --living[=true|false]        Redact living persons (explicit living: true, or no death/burial/cremation event and either born <100 years ago or marked RESN CONFIDENTIAL/PRIVACY)
   -o, --output string              Output directory for the generated site (default "./site")
       --title string               Site title (default "GLX Family Archive")
 ```
