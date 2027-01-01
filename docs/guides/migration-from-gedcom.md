@@ -491,7 +491,7 @@ GEDCOM `FAMC.PEDI` tags specify the nature of parent-child relationships. The im
 | (empty or `unknown`) | `parent_child` |
 | Any other value | `parent_child` |
 
-`FAMC.STAT` and its `PHRASE` become a relationship note such as `GEDCOM STAT: CHALLENGED. Baptism names another father`, beside any `FAMC.NOTE`. Import does not turn the status into an assertion, because `FAMC` carries no citation and an assertion needs one. Export writes the note back as a `NOTE` under `FAMC`, not as `STAT`. When a parent has more than one link to the same child, export cannot tell which family that parent's notes are about, so it writes only the notes of the other parent's link, and warns about a note that it writes nowhere. A link marked `DISPROVEN` is still imported as a parent, and `glx import` prints a warning.
+`FAMC.STAT` and its `PHRASE` become a relationship note such as `GEDCOM STAT: CHALLENGED. Baptism names another father`, beside any `FAMC.NOTE`. Import does not turn the status into an assertion, because `FAMC` carries no citation and an assertion needs one. Export writes the note back as a `NOTE` under `FAMC`, not as `STAT`. `FAMC` covers both parents, and export merges a family with only one of them into the couple's, so a note that is not about every link there says whose it is: `For the link to Abel Example: GEDCOM STAT: DISPROVEN`, or `For one of the links to Abel Example: ...` when the child has another link to that parent without the note. Export warns about a note it cannot place in one family, and about a link whose note it writes only once together with another link's. A link marked `DISPROVEN` is still imported as a parent, and `glx import` prints a warning.
 
 ### Address Handling
 

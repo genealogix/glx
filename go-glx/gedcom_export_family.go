@@ -138,6 +138,7 @@ func reconstructFamilies(expCtx *ExportContext) {
 			parentRelsByChild[childID] = append(parentRelsByChild[childID], relID)
 		}
 	}
+	familiesByChild := make(map[string][]*ExportFamily) // parallel to PersonChildFamilies
 	for i, family := range expCtx.Families {
 		order.Sort(family.ChildIDs)
 		xref := fmt.Sprintf("@F%d@", i+1)
@@ -161,16 +162,14 @@ func reconstructFamilies(expCtx *ExportContext) {
 				expCtx.PersonChildFamilies[childID], childFamilyRef{
 					FamilyXRef: xref,
 					Pedigree:   pedi,
-					Standing: append(
-						parentageStandingRecords(childID, family, parentRelsByChild[childID], expCtx),
-						parentageNotes(childID, family, parentRelsByChild[childID], expCtx)...,
-					),
+					Standing:   parentageStandingRecords(childID, family, parentRelsByChild[childID], expCtx),
 				},
 			)
+			familiesByChild[childID] = append(familiesByChild[childID], family)
 		}
 	}
 	for _, childID := range slices.Sorted(maps.Keys(parentRelsByChild)) {
-		warnLostParentageNotes(childID, parentRelsByChild[childID], expCtx)
+		addParentageNotes(childID, familiesByChild[childID], parentRelsByChild[childID], expCtx)
 	}
 }
 

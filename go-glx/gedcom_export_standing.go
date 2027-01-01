@@ -282,55 +282,234 @@ func parentageStandingRecords(childID string, family *ExportFamily, relIDs []str
 	return append([]*GEDCOMRecord{{Tag: GedcomTagStat, Value: status}}, notes...)
 }
 
-// parentageNotes returns the notes of the relationships that place a child in a
-// family as FAMC NOTEs, writing a text once even when both parents' links carry
-// it. A parent in two of the child's families has a link for each, and nothing
-// says which link is this family's, so only a parent with one link is used.
-func parentageNotes(childID string, family *ExportFamily, relIDs []string, expCtx *ExportContext) []*GEDCOMRecord {
-	links := make(map[string]int)
-	for _, relID := range relIDs {
-		parentIDs, _ := extractParentChildIDs(expCtx.GLX.Relationships[relID])
-		for _, parentID := range parentIDs {
-			if expCtx.standings.Link(relID, parentID, childID) != RelationshipStandingDisproven {
-				links[parentID]++
-			}
-		}
-	}
-
-	var notes []*GEDCOMRecord
-	seen := make(map[string]bool)
-	for _, relID := range relIDs {
-		linked := parentsLinkedInFamily(relID, childID, family, expCtx)
-		if !slices.ContainsFunc(linked, func(id string) bool { return links[id] == 1 }) {
-			continue
-		}
-		for _, text := range expCtx.GLX.Relationships[relID].Notes {
-			if !seen[text] {
-				seen[text] = true
-				notes = append(notes, &GEDCOMRecord{Tag: GedcomTagNote, Value: text})
-			}
-		}
-	}
-
-	return notes
+// childLink is one parent-child relationship as seen from the child. parentsIn
+// maps the index of each of the child's families it can belong to, to the
+// parents it links there.
+type childLink struct {
+	relID     string
+	notes     []string
+	parentsIn map[int][]string
 }
 
-// warnLostParentageNotes reports each relationship with a note that none of the
-// child's FAMC links carries.
-func warnLostParentageNotes(childID string, relIDs []string, expCtx *ExportContext) {
-	written := make(map[string]bool)
-	for _, ref := range expCtx.PersonChildFamilies[childID] {
-		for _, record := range ref.Standing {
-			written[record.Value] = true
+// hasParent reports whether the link is to the given parent.
+func (l *childLink) hasParent(parentID string) bool {
+	for _, parentIDs := range l.parentsIn {
+		if slices.Contains(parentIDs, parentID) {
+			return true
 		}
 	}
+
+	return false
+}
+
+// famcNote is a note to write under one FAMC, and the parents whose links to
+// the child carry it.
+type famcNote struct {
+	text    string
+	parents map[string]bool
+}
+
+// parentNote identifies a note text on the links to one parent.
+type parentNote struct {
+	parentID string
+	text     string
+}
+
+// childLinks reads the child's parent-child relationships against its exported
+// families.
+func childLinks(childID string, families []*ExportFamily, relIDs []string, expCtx *ExportContext) []*childLink {
+	links := make([]*childLink, 0, len(relIDs))
 	for _, relID := range relIDs {
-		lost := func(text string) bool { return !written[text] }
-		if slices.ContainsFunc(expCtx.GLX.Relationships[relID].Notes, lost) {
-			expCtx.addExportWarning(EntityTypeRelationships, relID,
+		link := &childLink{relID: relID, parentsIn: make(map[int][]string)}
+		for _, text := range expCtx.GLX.Relationships[relID].Notes {
+			if !slices.Contains(link.notes, text) {
+				link.notes = append(link.notes, text)
+			}
+		}
+		for i, family := range families {
+			if parentIDs := parentsLinkedInFamily(relID, childID, family, expCtx); len(parentIDs) > 0 {
+				link.parentsIn[i] = parentIDs
+			}
+		}
+		links = append(links, link)
+	}
+
+	return links
+}
+
+// addParentageNotes writes the notes of a child's parent-child relationships as
+// NOTEs under its FAMC records. families are the child's exported families, in
+// the order of its PersonChildFamilies. A relationship does not say which family
+// it came from, so its notes are written only where they can be placed, and a
+// NOTE that is not about every link in its FAMC names the parent it is about.
+// Notes that are left out, or that share a NOTE with another link to the same
+// parent, are reported.
+func addParentageNotes(childID string, families []*ExportFamily, relIDs []string, expCtx *ExportContext) {
+	hasNotes := func(relID string) bool { return !expCtx.GLX.Relationships[relID].Notes.IsEmpty() }
+	if !slices.ContainsFunc(relIDs, hasNotes) {
+		return
+	}
+	links := childLinks(childID, families, relIDs, expCtx)
+	placed := make([][]*famcNote, len(families))
+	var unplaced []*childLink
+	for _, link := range links {
+		if len(link.parentsIn) != 1 {
+			unplaced = append(unplaced, link)
+
+			continue
+		}
+		for i, parentIDs := range link.parentsIn {
+			if placeLinkNotes(&placed[i], link.notes, parentIDs) {
+				expCtx.addExportWarning(EntityTypeRelationships, link.relID,
+					"notes not exported separately: another link to the same parent has the same note under this FAMC")
+			}
+		}
+	}
+	lost := matchUnplacedNotes(placed, unplaced)
+	for _, link := range unplaced {
+		if lost[link.relID] {
+			expCtx.addExportWarning(EntityTypeRelationships, link.relID,
 				"notes not exported: they fit no single FAMC link of the child")
 		}
 	}
+
+	refs := expCtx.PersonChildFamilies[childID]
+	for i, notes := range placed {
+		for _, note := range notes {
+			refs[i].Standing = append(refs[i].Standing, &GEDCOMRecord{
+				Tag: GedcomTagNote, Value: famcNoteText(note, families[i], placed, links, expCtx),
+			})
+		}
+	}
+}
+
+// placeLinkNotes adds a link's notes to those of the one FAMC it belongs to. It
+// reports whether an earlier link to the same parent already had one of them.
+func placeLinkNotes(placed *[]*famcNote, texts, parentIDs []string) bool {
+	repeated := false
+	for _, text := range texts {
+		note := findFamcNote(*placed, text)
+		if note == nil {
+			note = &famcNote{text: text, parents: make(map[string]bool)}
+			*placed = append(*placed, note)
+		}
+		for _, parentID := range parentIDs {
+			repeated = repeated || note.parents[parentID]
+			note.parents[parentID] = true
+		}
+	}
+
+	return repeated
+}
+
+// matchUnplacedNotes handles the links that could belong to several families,
+// such as those of a mother with two husbands. Import puts a FAMC's notes on
+// both parents' links, so such a link belongs where the other parent's link has
+// placed the same text, provided there are enough links for all those families.
+// It returns the relationships that have a note it could not match.
+func matchUnplacedNotes(placed [][]*famcNote, unplaced []*childLink) map[string]bool {
+	lost := make(map[string]bool)
+	waiting := make(map[parentNote][]*childLink)
+	for _, link := range unplaced {
+		if len(link.parentsIn) == 0 && len(link.notes) > 0 {
+			lost[link.relID] = true
+		}
+		parentIDs := make(map[string]bool)
+		for _, inFamily := range link.parentsIn {
+			for _, parentID := range inFamily {
+				parentIDs[parentID] = true
+			}
+		}
+		for parentID := range parentIDs {
+			for _, text := range link.notes {
+				key := parentNote{parentID, text}
+				waiting[key] = append(waiting[key], link)
+			}
+		}
+	}
+	for key, links := range waiting {
+		var open []*famcNote
+		for i, notes := range placed {
+			note := findFamcNote(notes, key.text)
+			canHold := func(l *childLink) bool { return slices.Contains(l.parentsIn[i], key.parentID) }
+			if note != nil && !note.parents[key.parentID] && slices.ContainsFunc(links, canHold) {
+				open = append(open, note)
+			}
+		}
+		matched := len(open)
+		if len(links) < matched {
+			matched = 0 // nothing says which of the families the links are about
+		}
+		for _, note := range open[:matched] {
+			note.parents[key.parentID] = true
+		}
+		for _, link := range links[matched:] {
+			lost[link.relID] = true
+		}
+	}
+
+	return lost
+}
+
+// famcNoteText returns the text of a FAMC NOTE. FAMC covers both parents, and
+// export merges a child's one-parent families into the couple's, so a note that
+// is not about every link the FAMC stands for says whose link it is about.
+func famcNoteText(note *famcNote, family *ExportFamily, placed [][]*famcNote, links []*childLink, expCtx *ExportContext) string {
+	var names []string
+	all, oneOf := true, false
+	for _, parentID := range []string{family.HusbandID, family.WifeID} {
+		if parentID == "" {
+			continue
+		}
+		if !note.parents[parentID] {
+			all = false
+
+			continue
+		}
+		names = append(names, PersonDisplayName(expCtx.GLX.Persons[parentID]))
+		oneOf = oneOf || parentHasLinkWithoutNote(parentID, note.text, placed, links)
+	}
+	switch {
+	case oneOf:
+		return "For one of the links to " + strings.Join(names, " and ") + ": " + note.text
+	case !all:
+		return "For the link to " + strings.Join(names, " and ") + ": " + note.text
+	default:
+		return note.text
+	}
+}
+
+// parentHasLinkWithoutNote reports whether the child has more links to the
+// parent without this note than there are other families to hold them, so that
+// one of them may share a FAMC with the note.
+func parentHasLinkWithoutNote(parentID, text string, placed [][]*famcNote, links []*childLink) bool {
+	without := 0
+	for _, link := range links {
+		if link.hasParent(parentID) && !slices.Contains(link.notes, text) {
+			without++
+		}
+	}
+	otherFamilies := 0
+	for i, notes := range placed {
+		inFamily := slices.ContainsFunc(links, func(l *childLink) bool { return slices.Contains(l.parentsIn[i], parentID) })
+		note := findFamcNote(notes, text)
+		if inFamily && (note == nil || !note.parents[parentID]) {
+			otherFamilies++
+		}
+	}
+
+	return without > otherFamilies
+}
+
+// findFamcNote returns the note with the given text, or nil.
+func findFamcNote(notes []*famcNote, text string) *famcNote {
+	for _, note := range notes {
+		if note.text == text {
+			return note
+		}
+	}
+
+	return nil
 }
 
 // parentsLinkedInFamily returns the parents through whom a relationship places
