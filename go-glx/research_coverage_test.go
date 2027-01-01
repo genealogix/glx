@@ -669,7 +669,7 @@ func TestCollectPersonStates_FromEventPlace(t *testing.T) {
 
 func TestBuildStateCensusRecords_Wisconsin(t *testing.T) {
 	// Person born 1850, died 1920, connected to Wisconsin
-	records := buildStateCensusRecords(1850, 1920, []string{"Wisconsin"}, nil, nil, nil)
+	records := buildStateCensusRecords(censusBirth{year: 1850}, 1920, []string{"Wisconsin"}, nil, nil, nil)
 
 	labels := make([]string, 0, len(records))
 	for _, r := range records {
@@ -689,7 +689,7 @@ func TestBuildStateCensusRecords_Wisconsin(t *testing.T) {
 
 func TestBuildStateCensusRecords_NoStateMatch(t *testing.T) {
 	// Person in a state with no state censuses
-	records := buildStateCensusRecords(1850, 1920, []string{"Virginia"}, nil, nil, nil)
+	records := buildStateCensusRecords(censusBirth{year: 1850}, 1920, []string{"Virginia"}, nil, nil, nil)
 	assert.Empty(t, records)
 }
 
@@ -697,7 +697,7 @@ func TestBuildStateCensusRecords_MatchesExistingEvent(t *testing.T) {
 	events := []personSourceInfo{
 		{Ref: "event-1855-census", EventType: EventTypeCensus, Year: 1855, Title: "1855 Wisconsin State Census", Evidenced: true},
 	}
-	records := buildStateCensusRecords(1850, 1920, []string{"Wisconsin"}, nil, events, nil)
+	records := buildStateCensusRecords(censusBirth{year: 1850}, 1920, []string{"Wisconsin"}, nil, events, nil)
 
 	for _, r := range records {
 		if strings.Contains(r.Label, "1855") {
@@ -715,7 +715,7 @@ func TestBuildStateCensusRecords_FederalNotConfusedWithState(t *testing.T) {
 	events := []personSourceInfo{
 		{Ref: "event-1860-federal", EventType: EventTypeCensus, Year: 1860, Title: "1860 US Federal Census"},
 	}
-	records := buildStateCensusRecords(1850, 1920, []string{"Mississippi"}, nil, events, nil)
+	records := buildStateCensusRecords(censusBirth{year: 1850}, 1920, []string{"Mississippi"}, nil, events, nil)
 
 	for _, r := range records {
 		if strings.Contains(r.Label, "1860") {
@@ -868,7 +868,7 @@ func TestBuildCoverage_IncludesStateCensus(t *testing.T) {
 
 func TestBuildCensusRecords_EnhancedAnnotations(t *testing.T) {
 	// Person born 1830 — check 1850 and 1880 annotations
-	records := buildCensusRecords(1830, 1920, []*CensusSchedule{censusSchedulesByCountry[CensusCountryUnitedStates]}, nil, nil, nil, nil)
+	records := buildCensusRecords(censusBirth{year: 1830}, 1920, []*CensusSchedule{censusSchedulesByCountry[CensusCountryUnitedStates]}, nil, nil, nil, nil)
 
 	for _, r := range records {
 		if strings.HasPrefix(r.Label, "1850") && !r.Found {
@@ -884,7 +884,7 @@ func TestBuildCensusRecords_EnhancedAnnotations(t *testing.T) {
 
 func TestBuildCensusRecords_1850InParentsHousehold(t *testing.T) {
 	// Person born 1840 — at 1850 census they're age ~10, should note "likely in parents' household"
-	records := buildCensusRecords(1840, 1920, []*CensusSchedule{censusSchedulesByCountry[CensusCountryUnitedStates]}, nil, nil, nil, nil)
+	records := buildCensusRecords(censusBirth{year: 1840}, 1920, []*CensusSchedule{censusSchedulesByCountry[CensusCountryUnitedStates]}, nil, nil, nil, nil)
 
 	for _, r := range records {
 		if strings.HasPrefix(r.Label, "1850") && !r.Found {

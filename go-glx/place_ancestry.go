@@ -64,6 +64,88 @@ func (glx *GLXFile) PlacePathAt(placeID string, date DateString) []string {
 	return path
 }
 
+// PlaceLabelPathAt returns the path to label a place with for an event on
+// date: the place, then the ancestors in force then. PlacePathAt stops at the
+// first ancestor a date leaves in doubt, which is right for proof but drops
+// the jurisdiction from a label in two common cases this settles the way a
+// reader would (#1566):
+//
+//   - an open date (BEF 1820-05-09, AFT 1812, TO 1802, FROM 1800) is read at
+//     its finite boundary, the way Place.ParentAt reads it: such a date is
+//     nearly always a bound taken from a neighboring record of that day (a
+//     death before the burial, a birth before the baptism);
+//   - a date of at most a year that lies wholly inside two overlapping parent
+//     periods takes the later one, the state in force at the end of the
+//     overlap. A change known only to its year (TO 1816 and FROM 1816) makes
+//     every day of 1816 fall in both, and otherwise leaves every event of that
+//     year with the bare place name. A date that straddles a boundary known
+//     more exactly (1816 against FROM 1816-12-11) keeps its doubt.
+//
+// Any other date gives PlacePathAt's projection.
+func (glx *GLXFile) PlaceLabelPathAt(placeID string, date DateString) []string {
+	path, _ := glx.placeLabelProjection(placeID, date)
+
+	return path
+}
+
+// labelSettleSpan is the longest date window, in days, whose overlap of two
+// parent periods placeLabelProjection settles in favor of the later one.
+const labelSettleSpan = 366
+
+func (glx *GLXFile) placeLabelProjection(placeID string, date DateString) ([]string, bool) {
+	mode, window := placeDateScope(date)
+	if mode != placePossiblePath {
+		return glx.placePathProjection(placeID, date)
+	}
+	window, _ = clampOpenLookup(window)
+	if window.Start == math.MinInt || window.End == math.MaxInt || window.End-window.Start > labelSettleSpan {
+		return glx.placePathProjection(placeID, date)
+	}
+	var best []string
+	var bestStarts []int
+	straddles := false
+	cycle := glx.walkPlacePaths(placeID, mode, window, func(path []string, _ glxdate.Interval) {
+		starts, covered := glx.pathPeriodStarts(path, window)
+		straddles = straddles || !covered
+		if best == nil || slices.Compare(starts, bestStarts) > 0 || (slices.Equal(starts, bestStarts) && len(path) > len(best)) {
+			best, bestStarts = slices.Clone(path), starts
+		}
+	})
+	if straddles {
+		return glx.placePathProjection(placeID, date)
+	}
+
+	return best, cycle
+}
+
+// pathPeriodStarts returns, for each hop of path, the start of the dated
+// parent period the hop follows (math.MinInt for an undated or plain parent),
+// so that of two paths through overlapping periods the one through the later
+// period compares greater. covered reports whether each dated hop's period
+// contains the whole window.
+func (glx *GLXFile) pathPeriodStarts(path []string, window glxdate.Interval) (starts []int, covered bool) {
+	starts = make([]int, 0, len(path))
+	covered = true
+	for i := 0; i+1 < len(path); i++ {
+		start, dated, contains := math.MinInt, false, false
+		if place := glx.Places[path[i]]; place != nil {
+			for _, period := range place.ParentHistory {
+				span, ok := parentPeriodSpan(period.Date)
+				if period.Value != path[i+1] || !ok || !span.Intersects(window) {
+					continue
+				}
+				dated = true
+				contains = contains || span.Contains(window)
+				start = max(start, span.Start)
+			}
+		}
+		covered = covered && (!dated || contains)
+		starts = append(starts, start)
+	}
+
+	return starts, covered
+}
+
 func (glx *GLXFile) placePathProjection(placeID string, date DateString) ([]string, bool) {
 	mode, window := placeDateScope(date)
 	if mode == placeUnplacedDate {
