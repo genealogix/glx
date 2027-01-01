@@ -150,8 +150,8 @@ func (conv *ConversionContext) Convert(records []*GEDCOMRecord) error {
 				conv.Logger.LogWarning(0, "FAMC", link.FamilyRef, "Family not found or has no parents")
 				if len(link.Notes) > 0 {
 					conv.addWarning(link.Line, GedcomTagFamc, fmt.Sprintf(
-						"Status and notes of %s (%s) as a child of family %s dropped: family not found or has no parents",
-						PersonDisplayName(conv.GLX.Persons[link.PersonID]), link.PersonID, link.FamilyRef,
+						"Status and notes of %s as a child of family %s dropped: family not found or has no parents",
+						personWarningLabel(link.PersonID, conv), link.FamilyRef,
 					))
 				}
 
@@ -160,8 +160,8 @@ func (conv *ConversionContext) Convert(records []*GEDCOMRecord) error {
 
 			if strings.EqualFold(link.Status, "disproven") {
 				conv.addWarning(link.Line, GedcomTagStat, fmt.Sprintf(
-					"%s (%s) is marked DISPROVEN as a child of family %s but is imported as one; the status is kept in the relationship's notes",
-					PersonDisplayName(conv.GLX.Persons[link.PersonID]), link.PersonID, link.FamilyRef,
+					"%s is marked DISPROVEN as a child of family %s but is imported as one; the status is kept in the relationship's notes",
+					personWarningLabel(link.PersonID, conv), link.FamilyRef,
 				))
 			}
 
@@ -378,3 +378,13 @@ func isExtensionTag(tag string) bool {
 // convertMedia is implemented in gedcom_media.go
 // convertIndividual is implemented in gedcom_individual.go
 // convertFamily is implemented in gedcom_family.go
+
+// personWarningLabel identifies a person in an import warning: the name and ID,
+// or the ID alone when the person has no name.
+func personWarningLabel(personID string, conv *ConversionContext) string {
+	if name := PersonDisplayName(conv.GLX.Persons[personID]); name != "" {
+		return name + " (" + personID + ")"
+	}
+
+	return personID
+}

@@ -1312,6 +1312,7 @@ func TestRoundtrip_ChildLinkStatusAndNotes(t *testing.T) {
 func TestRoundtrip_ChildLinkNotesStayWithTheirFamily(t *testing.T) {
 	const (
 		abel, beth, carl = "1 HUSB @I1@\n", "1 WIFE @I2@\n", "1 HUSB @I3@\n"
+		unnamed          = "1 HUSB @I5@\n"
 		disproven        = "2 STAT DISPROVEN\n"
 	)
 	type famc struct{ parents, details string }
@@ -1328,6 +1329,19 @@ func TestRoundtrip_ChildLinkNotesStayWithTheirFamily(t *testing.T) {
 		"each parent alone, beside the couple": {
 			links: []famc{{abel + beth, ""}, {beth, disproven}, {abel, disproven}},
 			want:  []string{"For one of the links to Abel Example and Beth Sample: GEDCOM STAT: DISPROVEN"},
+		},
+		"couple, beside the mother alone": {
+			links: []famc{{abel + beth, disproven}, {beth, ""}},
+			want:  []string{"For the link to Abel Example and one of the links to Beth Sample: GEDCOM STAT: DISPROVEN"},
+		},
+		"couple, beside the father alone": {
+			links: []famc{{abel + beth, disproven}, {abel, ""}},
+			want:  []string{"For one of the links to Abel Example and the link to Beth Sample: GEDCOM STAT: DISPROVEN"},
+		},
+		"unnamed father of a married couple": {
+			links:  []famc{{unnamed, disproven}, {beth, ""}},
+			couple: unnamed + beth,
+			want:   []string{"For the link to the unnamed parent (HUSB): GEDCOM STAT: DISPROVEN"},
 		},
 		"stepfather married to the mother": {
 			links:  []famc{{abel + beth, "2 STAT PROVEN\n2 NOTE only F0\n"}, {carl, "2 NOTE only F1\n"}},
@@ -1396,13 +1410,14 @@ func TestRoundtrip_ChildLinkNotesFamilyListedTwice(t *testing.T) {
 
 // exportedChildLinkNotes imports a child (Dora, @I4@) with the given FAMC and
 // FAM records, exports the archive, and returns the NOTEs of each FAMC, joined
-// with "|", and the export warnings. Abel, Beth and Carl are @I1@ to @I3@.
+// with "|", and the export warnings. Abel, Beth and Carl are @I1@ to @I3@, and
+// @I5@ is a man without a name.
 func exportedChildLinkNotes(t *testing.T, famc, families string) (notes, warnings []string) {
 	t.Helper()
 	archive, _, err := ImportGEDCOM(strings.NewReader("0 HEAD\n1 GEDC\n2 VERS 7.0\n"+
 		"0 @I1@ INDI\n1 NAME Abel /Example/\n1 SEX M\n0 @I2@ INDI\n1 NAME Beth /Sample/\n1 SEX F\n"+
 		"0 @I3@ INDI\n1 NAME Carl /Specimen/\n1 SEX M\n0 @I4@ INDI\n1 NAME Dora /Example/\n"+
-		famc+families+"0 TRLR\n"), nil)
+		famc+"0 @I5@ INDI\n1 SEX M\n"+families+"0 TRLR\n"), nil)
 	require.NoError(t, err)
 	exported, result, err := ExportGEDCOM(archive, GEDCOM70, nil)
 	require.NoError(t, err)
@@ -1460,6 +1475,41 @@ func TestImportGEDCOM_ChildLinkSharedNoteAndNoParents(t *testing.T) {
 	require.Len(t, result.Statistics.Warnings, 1)
 	assert.Equal(t, GedcomTagFamc, result.Statistics.Warnings[0].Tag)
 	assert.Contains(t, result.Statistics.Warnings[0].Message, "dropped")
+}
+
+// TestImportGEDCOM_ChildLinkWarningsUnnamedChild checks that the warnings about a
+// child's link identify a child without a name by ID alone.
+func TestImportGEDCOM_ChildLinkWarningsUnnamedChild(t *testing.T) {
+	archive, result, err := ImportGEDCOM(strings.NewReader(`0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @I1@ INDI
+1 NAME Abel /Example/
+0 @I2@ INDI
+1 FAMC @F1@
+2 STAT DISPROVEN
+1 FAMC @F2@
+2 STAT CHALLENGED
+0 @F1@ FAM
+1 HUSB @I1@
+1 CHIL @I2@
+0 @F2@ FAM
+1 CHIL @I2@
+0 TRLR
+`), nil)
+	require.NoError(t, err)
+
+	var childID string
+	for id, person := range archive.Persons {
+		if PersonDisplayName(person) == "" {
+			childID = id
+		}
+	}
+	require.NotEmpty(t, childID)
+	require.Len(t, result.Statistics.Warnings, 2)
+	assert.True(t, strings.HasPrefix(result.Statistics.Warnings[0].Message, childID+" is marked DISPROVEN"),
+		result.Statistics.Warnings[0].Message)
+	assert.Contains(t, result.Statistics.Warnings[1].Message, "Status and notes of "+childID+" as a child")
 }
 
 // TestRoundtrip_ResidenceEventNoPlace tests that a RESI record without a PLAC

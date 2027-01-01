@@ -453,30 +453,51 @@ func matchUnplacedNotes(placed [][]*famcNote, unplaced []*childLink) map[string]
 
 // famcNoteText returns the text of a FAMC NOTE. FAMC covers both parents, and
 // export merges a child's one-parent families into the couple's, so a note that
-// is not about every link the FAMC stands for says whose link it is about.
+// is not about every link the FAMC stands for says whose link it is about. Each
+// parent is worded alone: one may have another link without the note when the
+// other parent has only this one.
 func famcNoteText(note *famcNote, family *ExportFamily, placed [][]*famcNote, links []*childLink, expCtx *ExportContext) string {
-	var names []string
-	all, oneOf := true, false
-	for _, parentID := range []string{family.HusbandID, family.WifeID} {
-		if parentID == "" {
+	const onlyLink, oneOfLinks = "the link to ", "one of the links to "
+	var subjects []string
+	everyLink, previous := true, ""
+	for _, parent := range []struct{ id, tag string }{
+		{family.HusbandID, GedcomTagHusb}, {family.WifeID, GedcomTagWife},
+	} {
+		if parent.id == "" {
 			continue
 		}
-		if !note.parents[parentID] {
-			all = false
+		if !note.parents[parent.id] {
+			everyLink = false
 
 			continue
 		}
-		names = append(names, PersonDisplayName(expCtx.GLX.Persons[parentID]))
-		oneOf = oneOf || parentHasLinkWithoutNote(parentID, note.text, placed, links)
+		wording := onlyLink
+		if parentHasLinkWithoutNote(parent.id, note.text, placed, links) {
+			wording, everyLink = oneOfLinks, false
+		}
+		name := famcParentName(parent.id, parent.tag, expCtx)
+		if wording == previous {
+			subjects = append(subjects, name) // the first parent's wording covers both
+		} else {
+			subjects = append(subjects, wording+name)
+		}
+		previous = wording
 	}
-	switch {
-	case oneOf:
-		return "For one of the links to " + strings.Join(names, " and ") + ": " + note.text
-	case !all:
-		return "For the link to " + strings.Join(names, " and ") + ": " + note.text
-	default:
+	if everyLink {
 		return note.text
 	}
+
+	return "For " + strings.Join(subjects, " and ") + ": " + note.text
+}
+
+// famcParentName returns a parent's name for a FAMC NOTE. A parent without one
+// is identified by the tag that points to them in the exported FAM.
+func famcParentName(parentID, tag string, expCtx *ExportContext) string {
+	if name := PersonDisplayName(expCtx.GLX.Persons[parentID]); name != "" {
+		return name
+	}
+
+	return "the unnamed parent (" + tag + ")"
 }
 
 // parentHasLinkWithoutNote reports whether the child has more links to the
