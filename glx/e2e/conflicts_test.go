@@ -354,7 +354,8 @@ assertions:
 	for _, label := range []string{"Alex (p) — parent", "Alex (q) — parent", "Alex (p) — witness"} {
 		require.Contains(t, result.stdout, label)
 	}
-	require.Contains(t, result.stdout, "3 reports across 3 values")
+	// Two people, one of them in two roles: participants, not rival values (#1494).
+	require.Contains(t, result.stdout, "3 reports across 2 participants")
 	require.Contains(t, result.stdout, "Known dispute: Alex (p) — witness")
 	require.NotContains(t, result.stdout, "Best evidence:")
 	asJSON := runGLX(t, dir, "evidence", "event", "", "--archive", path, "--format", "json")
