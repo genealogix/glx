@@ -198,9 +198,9 @@ type personSourceInfo struct {
 	Estimated  bool // events only: only hypothetical assertions resolve any evidence
 	// Doubt is how sure the person's place in the event is, when it is not
 	// certain (EventParticipant.Certainty); events only.
-	Doubt string
-	OwnRecord  bool // events only: the event is the person's own record
-	Present    bool // events only: the role implies presence at the event's place
+	Doubt     string
+	OwnRecord bool // events only: the event is the person's own record
+	Present   bool // events only: the role implies presence at the event's place
 }
 
 // collectPersonSources gathers all sources and citations that reference a person
