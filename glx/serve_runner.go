@@ -62,7 +62,7 @@ type serveOptions struct {
 	Host        string
 	Port        int
 	// Edit enables the write API (issue #93, Phase 2): creating and editing
-	// persons and adding relationships. Off by default, so a plain
+	// persons and adding relationships and events. Off by default, so a plain
 	// `glx serve` stays a read-only viewer.
 	Edit bool
 	// Commit records each change made with Edit as a Git commit.

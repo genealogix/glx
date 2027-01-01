@@ -219,6 +219,8 @@ Relative file paths in the GEDCOM are resolved from the directory containing the
 
 #### Properties
 
+For `OCCU`, `RELI`, `EDUC`, `NATI`, `CAST` and `SSN`, each entry keeps its own `DATE` when present. A single undated value stays a plain string.
+
 | GEDCOM Tag | GLX Property | Notes |
 |------------|-------------|-------|
 | `NAME` | `name` | Parsed into structured fields (see [Name Conversion](#name-conversion)) |

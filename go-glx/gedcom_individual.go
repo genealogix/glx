@@ -476,39 +476,36 @@ func handlePersonPropertyTag(personID string, person *Person, tag string, record
 	}
 
 	value := record.Value
-	if value == "" {
-		// Some GEDCOM files store the value in PLAC sub-record (e.g., habsburg OCCU)
-		for _, sub := range record.SubRecords {
-			if sub.Tag == GedcomTagPlac && sub.Value != "" {
+	var date DateString
+	for _, sub := range record.SubRecords {
+		switch sub.Tag {
+		case GedcomTagPlac:
+			// Some files store the value in PLAC instead of the tag itself.
+			if value == "" {
 				value = sub.Value
-
-				break
 			}
-		}
-		if value == "" {
-			return true
+		case GedcomTagDate:
+			date = parseGEDCOMDate(sub.Value)
 		}
 	}
+	if value == "" {
+		return true
+	}
 
-	// Append to list if property already exists (e.g., multiple OCCU)
-	// Wrap in {value: ...} objects for temporal list compatibility
-	if existing, exists := person.Properties[propertyKey]; exists {
-		newItem := map[string]any{"value": value}
-		switch v := existing.(type) {
-		case []any:
-			person.Properties[propertyKey] = append(v, newItem)
-		case string:
-			// Convert existing simple string to temporal list
-			person.Properties[propertyKey] = []any{
-				map[string]any{"value": v},
-				newItem,
-			}
-		default:
-			// Existing is already a map or other type, wrap in list
-			person.Properties[propertyKey] = []any{v, newItem}
-		}
-	} else {
+	// Keep a single undated value as a string. In a list, each value
+	// needs its own object so dates stay with the right occurrence.
+	existing, exists := person.Properties[propertyKey]
+	if !exists && date == "" {
 		person.Properties[propertyKey] = value
+	} else {
+		if previous, ok := existing.(string); ok {
+			person.Properties[propertyKey] = map[string]any{"value": previous}
+		}
+		item := map[string]any{"value": value}
+		if date != "" {
+			item["date"] = string(date)
+		}
+		appendTemporalProperty(person, propertyKey, item)
 	}
 	createPropertyAssertion(personID, propertyKey, value, record, conv)
 

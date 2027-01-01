@@ -34,7 +34,7 @@ import (
 )
 
 // serveMaxEditBody bounds a write request's JSON body. The largest legitimate
-// payload is a person form, a few hundred bytes.
+// payload is an event form with a long note.
 const serveMaxEditBody = 64 << 10
 
 // Relations the "add relative" form offers, named from the viewed person's
@@ -61,14 +61,16 @@ func requireEditableArchive(path string) error {
 }
 
 // editRoutes registers the write API (issue #93, Phase 2). Creates go through
-// the same code as `glx add person` / `glx add relationship`, so the editor
+// the same code as `glx add person`, `relationship` and `event`, so the editor
 // refuses exactly what the CLI refuses and writes the same files.
 func (s *viewerServer) editRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/edit/options", s.readLocked(s.handleEditOptions))
+	mux.HandleFunc("GET /api/edit/places", s.readLocked(s.handleEditPlaces))
 	mux.HandleFunc("GET /api/persons/{id}/edit", s.readLocked(s.handlePersonEditForm))
 	mux.HandleFunc("POST /api/persons", s.writeLocked(s.handleCreatePerson))
 	mux.HandleFunc("PUT /api/persons/{id}", s.writeLocked(s.handleUpdatePerson))
 	mux.HandleFunc("POST /api/relationships", s.writeLocked(s.handleCreateRelationship))
+	mux.HandleFunc("POST /api/events", s.writeLocked(s.handleCreateEvent))
 }
 
 // writeLocked guards a write handler: it accepts only a same-origin JSON
@@ -166,6 +168,8 @@ type editOptionsDTO struct {
 	Sex               []vocabOptionDTO `json:"sex"`
 	Gender            []vocabOptionDTO `json:"gender"`
 	RelationshipTypes []vocabOptionDTO `json:"relationshipTypes"`
+	EventTypes        []vocabOptionDTO `json:"eventTypes"`
+	EventRoles        []vocabOptionDTO `json:"eventRoles"`
 }
 
 func (s *viewerServer) handleEditOptions(w http.ResponseWriter, _ *http.Request) {
@@ -173,6 +177,8 @@ func (s *viewerServer) handleEditOptions(w http.ResponseWriter, _ *http.Request)
 		Sex:               vocabOptions(s.archive.SexTypes),
 		Gender:            vocabOptions(s.archive.GenderTypes),
 		RelationshipTypes: vocabOptions(s.archive.RelationshipTypes),
+		EventTypes:        vocabOptions(s.archive.EventTypes),
+		EventRoles:        vocabOptions(eventRoles(s.archive.ParticipantRoles)),
 	})
 }
 
@@ -453,15 +459,24 @@ func (s *viewerServer) commitMessage(entityType glxlib.EntityType, id, verb stri
 	if entityType == glxlib.EntityTypePersons {
 		label = personName(s.archive, id)
 	} else if rel := s.archive.Relationships[id]; rel != nil {
-		names := make([]string, 0, len(rel.Participants))
-		for _, p := range rel.Participants {
-			names = append(names, personName(s.archive, p.Person))
-		}
-		label = fmt.Sprintf("%s (%s)", strings.Join(names, ", "), rel.Type)
+		label = s.participantsLabel(rel.Participants, rel.Type)
+	} else if event := s.archive.Events[id]; event != nil {
+		label = s.participantsLabel(event.Participants, event.Type)
 	}
 
 	// A line break inside a name would end the commit's subject line.
 	return fmt.Sprintf("%s %s: %s", verb, entityType.Singular(), strings.Join(strings.Fields(label), " "))
+}
+
+// participantsLabel names the people and the type, e.g.
+// "Jane Webb, Robert Webb (marriage)".
+func (s *viewerServer) participantsLabel(participants []glxlib.Participant, typ string) string {
+	names := make([]string, 0, len(participants))
+	for _, p := range participants {
+		names = append(names, personName(s.archive, p.Person))
+	}
+
+	return fmt.Sprintf("%s (%s)", strings.Join(names, ", "), typ)
 }
 
 // updatePerson applies a form edit to the person's file: re-read it, refuse
@@ -737,6 +752,7 @@ var editConflictErrors = []error{
 	ErrServeTemporalName,
 	ErrServePropertyNotSimple,
 	ErrAddRelationshipDuplicate,
+	ErrServeEventDuplicate,
 }
 
 // editInputErrors are refusals of the request itself, from the editor or from
@@ -754,6 +770,10 @@ var editInputErrors = []error{
 	ErrAddPersonNameRequired,
 	ErrAddRelationshipTypeRequired,
 	ErrAddRelationshipParticipantsRequired,
+	ErrServeParticipantEmpty,
+	ErrAddEventTypeRequired,
+	ErrAddEventParticipantsRequired,
+	ErrAddDateInvalid,
 }
 
 // writeEditError maps an edit failure to a status: 409 for archive state the
