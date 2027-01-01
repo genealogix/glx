@@ -135,7 +135,8 @@ func exportAssertionSourceRefs(assertions []*Assertion, expCtx *ExportContext, r
 // assertionSourceRefs builds the SOUR subrecords carried by a set of assertions,
 // from their direct sources first and then their citations. A source whose
 // assertion is disproven or hypothetical carries a NOTE saying so, because a
-// bare SOUR reads as support for the exported value.
+// bare SOUR reads as support for the exported value. So does a source whose
+// existential assertion has a date or notes, which a bare SOUR would lose.
 func assertionSourceRefs(assertions []*Assertion, expCtx *ExportContext) []*GEDCOMRecord {
 	var records []*GEDCOMRecord
 
@@ -163,7 +164,7 @@ func assertionSourceRefs(assertions []*Assertion, expCtx *ExportContext) []*GEDC
 			}
 		}
 
-		if note := rivalClaimNote(assertion, expCtx); note != nil {
+		if note := assertionNote(assertion, expCtx); note != nil {
 			for _, record := range records[first:] {
 				record.SubRecords = append(record.SubRecords, note)
 			}
@@ -915,10 +916,10 @@ func exportPersonSourceRefs(personID string, person *Person, expCtx *ExportConte
 // the existential assertions about the entity, using the shared citation
 // serializer. As for events, identical exported references are emitted once, so
 // a source listed both bare and through a citation, or a citation listed twice,
-// does not produce duplicate SOUR blocks, and direct evidence that a disproven
-// or hypothetical assertion also carries is written only with its NOTE.
+// does not produce duplicate SOUR blocks, and direct evidence that an assertion
+// exported with a NOTE also carries is written only with that NOTE.
 func exportEntitySourceRefs(entityType EntityType, entityID string, properties map[string]any, existential []*Assertion, expCtx *ExportContext, record *GEDCOMRecord) {
-	rival := rivalEvidenceIDs(map[string][]*Assertion{"": existential})
+	noted := notedEvidenceIDs(map[string][]*Assertion{"": existential})
 	var refs []*GEDCOMRecord
 
 	// Sources
@@ -927,7 +928,7 @@ func exportEntitySourceRefs(entityType EntityType, entityID string, properties m
 		for _, sourceID := range sourceIDs {
 			sourceXRef := expCtx.SourceXRefMap[sourceID]
 			if sourceXRef != "" {
-				if rival[evidenceKey{EntityTypeSources, sourceID}] {
+				if noted[evidenceKey{EntityTypeSources, sourceID}] {
 					continue
 				}
 				refs = append(refs, &GEDCOMRecord{
@@ -955,7 +956,7 @@ func exportEntitySourceRefs(entityType EntityType, entityID string, properties m
 
 			sourceXRef := expCtx.SourceXRefMap[citation.SourceID]
 			if sourceXRef != "" {
-				if rival[evidenceKey{EntityTypeCitations, citationID}] {
+				if noted[evidenceKey{EntityTypeCitations, citationID}] {
 					continue
 				}
 				refs = append(refs, exportCitationAsSOUR(citationID, citation, sourceXRef, expCtx))
@@ -996,7 +997,7 @@ func appendUniqueSourceRefs(record *GEDCOMRecord, refs []*GEDCOMRecord) {
 // that a disproven or hypothetical assertion also carries is written only with
 // that assertion's NOTE, since a bare copy would read as support.
 func exportEventEvidenceRefs(eventID string, event *Event, expCtx *ExportContext, record *GEDCOMRecord) {
-	refs := eventSourceRefs(event, expCtx, rivalEvidenceIDs(expCtx.EventPropertyAssertions[eventID]))
+	refs := eventSourceRefs(event, expCtx, notedEvidenceIDs(expCtx.EventPropertyAssertions[eventID]))
 	refs = append(refs, eventAssertionSourceRefs(eventID, expCtx)...)
 	record.SubRecords = append(record.SubRecords, eventParticipationNotes(eventID, expCtx)...)
 	appendUniqueSourceRefs(record, refs)

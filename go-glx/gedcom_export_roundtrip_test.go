@@ -1378,13 +1378,31 @@ func TestRoundtrip_PersonCitations(t *testing.T) {
 
 // TestExportGEDCOM_PersonSourceAlsoAsserted checks that evidence listed on a
 // person is not written again for an existential assertion that cites it, and is
-// written only with the NOTE when that assertion is disproven.
+// written only with the NOTE when that assertion is disproven, dated or has notes.
 func TestExportGEDCOM_PersonSourceAlsoAsserted(t *testing.T) {
-	for status, want := range map[string]string{
-		"proven":    "1 SOUR @S1@\n1 SOUR @S1@\n2 PAGE folio 12",
-		"disproven": "1 SOUR @S1@\n2 NOTE Disproven\n1 SOUR @S1@\n2 PAGE folio 12\n2 NOTE Disproven",
+	for name, tc := range map[string]struct {
+		status string
+		date   DateString
+		notes  NoteList
+		note   string
+	}{
+		"proven":          {status: "proven"},
+		"proven dated":    {status: "proven", date: "1900", note: "Supports existence of this person, date 1900"},
+		"proven notes":    {status: "proven", notes: NoteList{"In the index"}, note: "Supports existence of this person. In the index"},
+		"no status dated": {date: "ABT 1900", note: "Supports existence of this person, date ABT 1900"},
+		"disproven":       {status: "disproven", note: "Disproven: existence of this person"},
+		"disproven dated": {status: "disproven", date: "1900", note: "Disproven: existence of this person, date 1900"},
+		"speculative": {
+			status: "speculative", date: "1900", notes: NoteList{"Age fits"},
+			note: "Speculative: existence of this person, date 1900. Age fits",
+		},
 	} {
-		t.Run(status, func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
+			noteLine := ""
+			if tc.note != "" {
+				noteLine = "\n2 NOTE " + tc.note
+			}
+			want := "1 SOUR @S1@" + noteLine + "\n1 SOUR @S1@\n2 PAGE folio 12" + noteLine
 			archive := &GLXFile{
 				Persons: map[string]*Person{"person-jane": {Properties: map[string]any{
 					PropertySources:   []string{"source-register"},
@@ -1395,7 +1413,8 @@ func TestExportGEDCOM_PersonSourceAlsoAsserted(t *testing.T) {
 					SourceID: "source-register", Properties: map[string]any{"locator": "folio 12"},
 				}},
 				Assertions: map[string]*Assertion{"assertion-jane": {
-					Subject: EntityRef{Person: "person-jane"}, Status: status,
+					Subject: EntityRef{Person: "person-jane"}, Status: tc.status,
+					Date: tc.date, Notes: tc.notes,
 					Sources: []string{"source-register"}, Citations: []string{"citation-folio"},
 				}},
 			}

@@ -72,19 +72,33 @@ func assertionIsRivalClaim(a *Assertion) bool {
 	return AssertionIsDisproven(a) || AssertionIsHypothetical(a)
 }
 
+// assertionIsExistential reports whether an assertion attests its subject alone,
+// naming no property or participant.
+func assertionIsExistential(a *Assertion) bool {
+	return a != nil && a.Property == "" && a.Participant == nil
+}
+
+// assertionNeedsNote reports whether a bare SOUR would misstate or lose what the
+// assertion says: it is a rival claim, or an existential assertion whose date or
+// notes have no other place in the export.
+func assertionNeedsNote(a *Assertion) bool {
+	return assertionIsRivalClaim(a) ||
+		(assertionIsExistential(a) && (a.Date != "" || !a.Notes.IsEmpty()))
+}
+
 // evidenceKey identifies a source or citation; the two may share an ID.
 type evidenceKey struct {
 	entityType EntityType
 	id         string
 }
 
-// rivalEvidenceIDs returns the keys of the sources and citations carried by the
-// disproven or hypothetical assertions among an event's property assertions.
-func rivalEvidenceIDs(byProperty map[string][]*Assertion) map[evidenceKey]bool {
+// notedEvidenceIDs returns the keys of the sources and citations carried by the
+// assertions, grouped by property, that are exported with a NOTE.
+func notedEvidenceIDs(byProperty map[string][]*Assertion) map[evidenceKey]bool {
 	ids := make(map[evidenceKey]bool)
 	for _, assertions := range byProperty {
 		for _, a := range assertions {
-			if !assertionIsRivalClaim(a) {
+			if !assertionNeedsNote(a) {
 				continue
 			}
 			for _, id := range a.Sources {
@@ -121,16 +135,25 @@ func assertedValueText(a *Assertion, expCtx *ExportContext) string {
 	return text
 }
 
-// rivalClaimNote returns the NOTE for a SOUR whose assertion is disproven or
-// hypothetical, naming the value it gives, or nil when the source supports the
-// exported value.
-func rivalClaimNote(a *Assertion, expCtx *ExportContext) *GEDCOMRecord {
-	if !assertionIsRivalClaim(a) {
+// assertionNote returns the NOTE for a SOUR whose assertion is disproven or
+// hypothetical, naming the value it gives, or for an existential assertion with
+// a date or notes. It is nil when a bare SOUR says all the assertion does.
+func assertionNote(a *Assertion, expCtx *ExportContext) *GEDCOMRecord {
+	if !assertionNeedsNote(a) {
 		return nil
 	}
-	text := assertionStandingLabel(a)
-	if a.Property != "" {
-		text += ": gives " + a.Property + " " + assertedValueText(a, expCtx)
+	var claim string
+	if assertionIsExistential(a) {
+		claim = "existence of this person"
+		if a.Date != "" {
+			claim += ", date " + string(a.Date)
+		}
+	} else {
+		claim = "gives " + a.Property + " " + assertedValueText(a, expCtx)
+	}
+	text := "Supports " + claim
+	if assertionIsRivalClaim(a) {
+		text = assertionStandingLabel(a) + ": " + claim
 	}
 
 	return &GEDCOMRecord{Tag: GedcomTagNote, Value: withAssertionNotes(text, a)}
