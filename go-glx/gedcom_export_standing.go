@@ -20,6 +20,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/genealogix/glx/go-glx/glxdate"
 )
 
 // GEDCOM has no assertion status, so a source, participant or parent the
@@ -57,13 +59,19 @@ func assertionStandingLabel(a *Assertion) string {
 }
 
 // withAssertionNotes appends the assertion's own notes, which hold the
-// researcher's argument, to a NOTE's text.
+// researcher's argument, to a NOTE's text. Blank notes say nothing and add
+// nothing.
 func withAssertionNotes(text string, a *Assertion) string {
-	if a.Notes.IsEmpty() {
+	if !assertionHasNotes(a) {
 		return text
 	}
 
 	return text + assertionNotesSep + strings.Join(a.Notes, "\n")
+}
+
+// assertionHasNotes reports whether any of the assertion's notes has text.
+func assertionHasNotes(a *Assertion) bool {
+	return strings.TrimSpace(strings.Join(a.Notes, "")) != ""
 }
 
 // assertionIsRivalClaim reports whether an assertion is disproven or
@@ -83,7 +91,7 @@ func assertionIsExistential(a *Assertion) bool {
 // notes have no other place in the export.
 func assertionNeedsNote(a *Assertion) bool {
 	return assertionIsRivalClaim(a) ||
-		(assertionIsExistential(a) && (a.Date != "" || !a.Notes.IsEmpty()))
+		(assertionIsExistential(a) && (a.Date != "" || assertionHasNotes(a)))
 }
 
 // evidenceKey identifies a source or citation; the two may share an ID.
@@ -169,8 +177,8 @@ func parseExistentialNote(text string) (*Assertion, bool) {
 			a.Confidence = strings.TrimSuffix(confidence, ")")
 		}
 	}
-	claim, notes, _ := strings.Cut(rest, assertionNotesSep)
-	a.Date = DateString(strings.TrimPrefix(claim, existentialDate))
+	date, notes := splitExistentialClaim(rest)
+	a.Date = DateString(date)
 	if notes != "" {
 		a.Notes = NoteList{notes}
 	}
@@ -181,6 +189,27 @@ func parseExistentialNote(text string) (*Assertion, bool) {
 	}
 
 	return a, true
+}
+
+// splitExistentialClaim separates the date from the notes in the text that
+// follows existentialClaim. An interpreted date can hold the separator itself,
+// as in "INT 1900 (ca. 1900)", so the date ends at the first separator that
+// leaves a valid one, or at the first separator when none does.
+func splitExistentialClaim(text string) (date, notes string) {
+	claim, notes, _ := strings.Cut(text, assertionNotesSep)
+	dated, isDated := strings.CutPrefix(text, existentialDate)
+	if !isDated {
+		return claim, notes
+	}
+	parts := strings.Split(dated, assertionNotesSep)
+	for i := range parts {
+		date = strings.Join(parts[:i+1], assertionNotesSep)
+		if _, err := glxdate.Parse(date); err == nil {
+			return date, strings.Join(parts[i+1:], assertionNotesSep)
+		}
+	}
+
+	return strings.TrimPrefix(claim, existentialDate), notes
 }
 
 // assertionNote returns the NOTE for a SOUR whose assertion is disproven or

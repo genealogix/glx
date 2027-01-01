@@ -229,6 +229,7 @@ func createExistentialAssertions(personID string, indiRecord *GEDCOMRecord, conv
 		g := byNote[note]
 		if g == nil {
 			assertion.Subject = EntityRef{Person: personID}
+			keepKnownConfidence(assertion, sub, conv)
 			g = &group{assertion: assertion, record: &GEDCOMRecord{Tag: indiRecord.Tag, Line: indiRecord.Line}}
 			byNote[note] = g
 			groups = append(groups, g)
@@ -245,6 +246,26 @@ func createExistentialAssertions(personID string, indiRecord *GEDCOMRecord, conv
 		conv.GLX.Assertions[conv.newID(EntityTypeAssertions, g.assertion)] = g.assertion
 		conv.Stats.AssertionsCreated++
 	}
+}
+
+// keepKnownConfidence moves a confidence level that the imported archive does not
+// define, such as a custom level of the exporting archive, into the assertion's
+// notes, because an undefined level makes the archive invalid. When the level was
+// all that kept the assertion from counting as support, it becomes low.
+func keepKnownConfidence(a *Assertion, sour *GEDCOMRecord, conv *ConversionContext) {
+	if a.Confidence == "" || conv.GLX.ConfidenceLevels[a.Confidence] != nil {
+		return
+	}
+	level := a.Confidence
+	wasRival := assertionIsRivalClaim(a)
+	a.Confidence = ""
+	kept := "kept in the assertion's notes"
+	if wasRival && !assertionIsRivalClaim(a) {
+		a.Confidence = ConfidenceLevelLow
+		kept += " and imported as " + ConfidenceLevelLow
+	}
+	a.Notes = append(a.Notes, standingConfidence+level)
+	conv.addWarning(sour.Line, GedcomTagNote, fmt.Sprintf("Confidence level %q is not in the vocabulary; %s", level, kept))
 }
 
 // splitExistentialNote separates a SOUR from the NOTE that export wrote for its

@@ -1497,7 +1497,12 @@ func TestRoundtrip_ExistentialAssertionStanding(t *testing.T) {
 		"speculative":     {Status: "speculative", Confidence: "medium", Date: "1900"},
 		"low confidence":  {Confidence: "low", Notes: NoteList{"Age fits"}},
 		"supported dated": {Date: "1900"},
-		"long notes":      {Status: "disproven", Notes: NoteList{strings.Repeat("A long argument ", 40) + "ends\nhere"}},
+		"interpreted":     {Status: "disproven", Date: "INT 1900 (ca. 1900)"},
+		"interpreted with notes": {
+			Status: "disproven", Date: "INT 1900 (ca. 1900, acc. to Jane)", Notes: NoteList{"Wrong Jane. See the will (p. 2)"},
+		},
+		"invalid date": {Status: "disproven", Date: "unknown", Notes: NoteList{"Wrong Jane. See the will"}},
+		"long notes":   {Status: "disproven", Notes: NoteList{strings.Repeat("A long argument ", 40) + "ends\nhere"}},
 	} {
 		for _, version := range []GEDCOMVersion{GEDCOM551, GEDCOM70} {
 			t.Run(fmt.Sprint(name, " ", version), func(t *testing.T) {
@@ -1542,6 +1547,73 @@ func TestRoundtrip_ExistentialAssertionStanding(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestRoundtrip_ExistentialAssertionBlankNotes checks that notes without text
+// leave no trace in the NOTE, so rejected evidence does not return as support.
+func TestRoundtrip_ExistentialAssertionBlankNotes(t *testing.T) {
+	for _, notes := range []NoteList{{""}, {" "}, {"", "\n"}} {
+		t.Run(fmt.Sprintf("%q", notes), func(t *testing.T) {
+			exported, got, _ := roundtripExistential(t, &Assertion{Status: "disproven", Notes: notes})
+			assert.Contains(t, exported, "\n2 NOTE Disproven: existence of this person\n")
+			assert.Equal(t, Assertion{Status: "disproven"}, got)
+
+			exported, _, _ = roundtripExistential(t, &Assertion{Status: "proven", Notes: notes})
+			assert.NotContains(t, exported, "NOTE")
+		})
+	}
+}
+
+// TestRoundtrip_ExistentialAssertionCustomConfidence checks that a confidence
+// level the imported archive does not define is kept as a note, so the archive
+// stays valid and a hypothesis does not return as support.
+func TestRoundtrip_ExistentialAssertionCustomConfidence(t *testing.T) {
+	for name, tc := range map[string]struct {
+		in, want Assertion
+	}{
+		"only confidence": {
+			in:   Assertion{Confidence: "tentative"},
+			want: Assertion{Confidence: "low", Notes: NoteList{"Confidence: tentative"}},
+		},
+		"with status": {
+			in:   Assertion{Status: "disproven", Confidence: "very_high", Notes: NoteList{"Wrong Jane"}},
+			want: Assertion{Status: "disproven", Notes: NoteList{"Wrong Jane", "Confidence: very_high"}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, got, warnings := roundtripExistential(t, &tc.in)
+			assert.Equal(t, tc.want, got)
+			require.Len(t, warnings, 1)
+			assert.Contains(t, warnings[0].Message, tc.in.Confidence)
+		})
+	}
+}
+
+// roundtripExistential exports an existential assertion about a person and
+// imports it again. It returns the GEDCOM text, the imported assertion without
+// its subject and source, and the import warnings.
+func roundtripExistential(t *testing.T, in *Assertion) (string, Assertion, []ImportWarning) {
+	t.Helper()
+	a := *in
+	a.Subject = EntityRef{Person: "person-jane"}
+	a.Sources = []string{"source-letters"}
+	exported, _, err := ExportGEDCOM(&GLXFile{
+		Persons:    map[string]*Person{"person-jane": {}},
+		Sources:    map[string]*Source{"source-letters": {Title: "Family letters"}},
+		Assertions: map[string]*Assertion{"assertion-jane": &a},
+	}, GEDCOM70, nil)
+	require.NoError(t, err)
+	imported, result, err := ImportGEDCOM(strings.NewReader(string(exported)), nil)
+	require.NoError(t, err)
+	assert.Empty(t, imported.Validate().Errors)
+	require.Len(t, imported.Assertions, 1)
+	var got Assertion
+	for _, imp := range imported.Assertions {
+		got = *imp
+	}
+	got.Subject, got.Sources = EntityRef{}, nil
+
+	return string(exported), got, result.Statistics.Warnings
 }
 
 // TestParseExistentialNote_OtherText checks that only the wording export writes

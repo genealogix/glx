@@ -246,7 +246,7 @@ For `OCCU`, `RELI`, `EDUC`, `NATI`, `CAST` and `SSN`, each entry keeps its own `
 | `FAMC` | Parent-child relationship | Deferred until all individuals are processed; uses PEDI for relationship type |
 | `FAMS` | Spouse link | Used during family processing |
 | `NO` | Negative assertion | GEDCOM 7.0 only; creates assertion with `no_` prefix |
-| `SOUR` | [Existential assertion](../../specification/4-entity-types/assertion.md#existential-assertions) | A source cited by the `INDI` itself documents the person rather than one fact. A `NOTE` that `glx export` wrote for such an assertion is read back as its status, confidence, date and notes |
+| `SOUR` | [Existential assertion](../../specification/4-entity-types/assertion.md#existential-assertions) | A source cited by the `INDI` itself documents the person rather than one fact. A `NOTE` that `glx export` wrote for such an assertion is read back as its status, confidence, date and notes. A confidence level outside the standard vocabulary is kept in the notes, with a warning |
 
 ### Family Records (FAM)
 
