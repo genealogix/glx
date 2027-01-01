@@ -79,7 +79,7 @@ func migrationArchive() *glxlib.GLXFile {
 }
 
 func TestCollectMigrationEntries_OrderAndSources(t *testing.T) {
-	entries := collectMigrationEntries("person-jane-webb", migrationArchive())
+	entries := collectMigrationEntries(glxlib.NewEventEvidenceIndex(migrationArchive()), "person-jane-webb", migrationArchive())
 
 	if len(entries) != 4 {
 		t.Fatalf("len(entries) = %d, want 4: %+v", len(entries), entries)
@@ -114,7 +114,7 @@ func TestCollectMigrationEntries_ChildBirthDirectParticipationLabeled(t *testing
 		glxlib.Participant{Person: "person-jane-webb", Role: "parent"},
 	)
 
-	entries := collectMigrationEntries("person-jane-webb", archive)
+	entries := collectMigrationEntries(glxlib.NewEventEvidenceIndex(archive), "person-jane-webb", archive)
 
 	var matched []migrationEntry
 	for _, e := range entries {
@@ -132,7 +132,7 @@ func TestCollectMigrationEntries_ChildBirthDirectParticipationLabeled(t *testing
 
 func TestComputeMovements_RegionChangeOnly(t *testing.T) {
 	archive := migrationArchive()
-	entries := collectMigrationEntries("person-jane-webb", archive)
+	entries := collectMigrationEntries(glxlib.NewEventEvidenceIndex(archive), "person-jane-webb", archive)
 	movements := computeMovements(entries, archive)
 
 	if len(movements) != 1 {
@@ -255,9 +255,9 @@ func TestMatchMigrationPattern_MatchesHierarchyNames(t *testing.T) {
 
 func TestBuildMigrationReport_FamilyRelations(t *testing.T) {
 	archive := migrationArchive()
-	report := buildMigrationReport(archive, "person-jane-webb", "")
+	report := buildMigrationReport(glxlib.NewEventEvidenceIndex(archive), archive, "person-jane-webb", "")
 	for _, rel := range findRelatedPersons("person-jane-webb", archive) {
-		report.Family = append(report.Family, buildMigrationReport(archive, rel.PersonID, rel.Relation))
+		report.Family = append(report.Family, buildMigrationReport(glxlib.NewEventEvidenceIndex(archive), archive, rel.PersonID, rel.Relation))
 	}
 
 	if len(report.Family) != 1 {
@@ -271,7 +271,7 @@ func TestBuildMigrationReport_FamilyRelations(t *testing.T) {
 
 func TestPrintMigrationReportText(t *testing.T) {
 	archive := migrationArchive()
-	report := buildMigrationReport(archive, "person-jane-webb", "")
+	report := buildMigrationReport(glxlib.NewEventEvidenceIndex(archive), archive, "person-jane-webb", "")
 
 	io, out, _ := TestIOStreams()
 	printMigrationReportText(io, &report)
@@ -364,7 +364,7 @@ func TestPrintMigrationReportText_UndatedSection(t *testing.T) {
 	archive := migrationArchive()
 	archive.Persons["person-jane-webb"].Properties["residence"] = "place-wisconsin" // undated
 
-	report := buildMigrationReport(archive, "person-jane-webb", "")
+	report := buildMigrationReport(glxlib.NewEventEvidenceIndex(archive), archive, "person-jane-webb", "")
 
 	io, out, _ := TestIOStreams()
 	printMigrationReportText(io, &report)
@@ -376,7 +376,7 @@ func TestPrintMigrationReportText_UndatedSection(t *testing.T) {
 }
 
 func TestPrintMigrationReportText_NoObservations(t *testing.T) {
-	report := buildMigrationReport(migrationArchive(), "person-anna-lane", "")
+	report := buildMigrationReport(glxlib.NewEventEvidenceIndex(migrationArchive()), migrationArchive(), "person-anna-lane", "")
 	// Anna only appears in the 1860 census; strip it to make her observation-free
 	report.Entries = nil
 	report.Movements = nil
@@ -539,7 +539,7 @@ func TestMigrations_AttendanceDoesNotCreateMovements(t *testing.T) {
 					"death": {Type: "death", Date: "1803", PlaceID: "home", Participants: []glxlib.Participant{{Person: "p", Role: "principal"}}},
 				},
 			}
-			entries := collectMigrationEntries("p", archive)
+			entries := collectMigrationEntries(glxlib.NewEventEvidenceIndex(archive), "p", archive)
 			if len(entries) != 3 {
 				t.Fatalf("entries: %+v", entries)
 			}
@@ -575,7 +575,7 @@ func TestMigrations_DeclaredPresenceIsNotAVisit(t *testing.T) {
 			"visit": {Type: "marriage", Date: "1768-05-15", PlaceID: "away", Participants: []glxlib.Participant{{Person: "p", Role: "witness"}}},
 		},
 	}
-	entries := collectMigrationEntries("p", archive)
+	entries := collectMigrationEntries(glxlib.NewEventEvidenceIndex(archive), "p", archive)
 	for i := range entries {
 		if entries[i].Role == "witness" && entries[i].Excluded {
 			t.Fatalf("a role the archive declares present was discounted as a visit: %+v", entries[i])

@@ -232,11 +232,11 @@ func TestBuildAncestorTree_CycleDetection(t *testing.T) {
 func TestMakeTreeNode(t *testing.T) {
 	archive := threeGenArchive()
 
-	node := makeTreeNode(archive, "person-father")
+	node := makeTreeNode(archive, glxlib.NewEventEvidenceIndex(archive), "person-father")
 	assert.Equal(t, "Father Smith", node.Name)
 	assert.Equal(t, "(1850 – 1920)", node.Dates)
 
-	node = makeTreeNode(archive, "person-grandpa")
+	node = makeTreeNode(archive, glxlib.NewEventEvidenceIndex(archive), "person-grandpa")
 	assert.Equal(t, "Grandpa Smith", node.Name)
 	assert.Equal(t, "(b. 1820)", node.Dates)
 }
@@ -244,7 +244,7 @@ func TestMakeTreeNode(t *testing.T) {
 func TestMakeTreeNode_UnknownPerson(t *testing.T) {
 	archive := threeGenArchive()
 
-	node := makeTreeNode(archive, "person-nonexistent")
+	node := makeTreeNode(archive, glxlib.NewEventEvidenceIndex(archive), "person-nonexistent")
 	assert.Equal(t, "(unknown)", node.Name)
 	assert.Empty(t, node.Dates)
 }

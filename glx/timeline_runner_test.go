@@ -123,7 +123,7 @@ func TestCollectDirectEvents(t *testing.T) {
 		},
 	}
 
-	entries := collectDirectEvents("person-john", archive)
+	entries := collectDirectEvents(glxlib.NewEventEvidenceIndex(archive), "person-john", archive)
 
 	if len(entries) != 2 {
 		t.Fatalf("expected 2 direct events, got %d", len(entries))
@@ -176,7 +176,7 @@ func TestCollectDirectEvents_SynthesizesFromProperties(t *testing.T) {
 		},
 	}
 
-	entries := collectDirectEvents("person-robert", archive)
+	entries := collectDirectEvents(glxlib.NewEventEvidenceIndex(archive), "person-robert", archive)
 
 	// Should have 3 entries: birth + death + census
 	if len(entries) != 3 {
@@ -217,7 +217,7 @@ func TestCollectDirectEvents_NoDuplicateWhenEventExists(t *testing.T) {
 		},
 	}
 
-	entries := collectDirectEvents("person-john", archive)
+	entries := collectDirectEvents(glxlib.NewEventEvidenceIndex(archive), "person-john", archive)
 
 	// Should have exactly 1 entry (the event), not a duplicate from properties
 	if len(entries) != 1 {
@@ -262,7 +262,7 @@ func TestCollectFamilyEvents_Spouse(t *testing.T) {
 		Places: map[string]*glxlib.Place{},
 	}
 
-	entries := collectFamilyEvents("person-john", archive)
+	entries := collectFamilyEvents(glxlib.NewEventEvidenceIndex(archive), "person-john", archive)
 
 	// Should find Mary's birth and death (from events)
 	if len(entries) != 2 {
@@ -318,7 +318,7 @@ func TestCollectFamilyEvents_Children(t *testing.T) {
 		Places: map[string]*glxlib.Place{},
 	}
 
-	entries := collectFamilyEvents("person-john", archive)
+	entries := collectFamilyEvents(glxlib.NewEventEvidenceIndex(archive), "person-john", archive)
 
 	if len(entries) != 1 {
 		t.Fatalf("expected 1 family event (child birth), got %d", len(entries))
@@ -363,7 +363,7 @@ func TestCollectFamilyEvents_Parents(t *testing.T) {
 		Places: map[string]*glxlib.Place{},
 	}
 
-	entries := collectFamilyEvents("person-john", archive)
+	entries := collectFamilyEvents(glxlib.NewEventEvidenceIndex(archive), "person-john", archive)
 
 	// Should only include parent's death, not birth
 	if len(entries) != 1 {

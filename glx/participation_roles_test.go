@@ -228,7 +228,7 @@ func migrationEntryByLabel(t *testing.T, entries []migrationEntry, label string)
 
 func TestCollectMigrationEntries_RolesAndResidencePeriods(t *testing.T) {
 	archive := lewisLittleArchive()
-	entries := collectMigrationEntries("person-lewis", archive)
+	entries := collectMigrationEntries(glxlib.NewEventEvidenceIndex(archive), "person-lewis", archive)
 
 	deed := migrationEntryByLabel(t, entries, "Deed")
 	assert.True(t, deed.Excluded, "a grantor selling land from another state was not there")
@@ -275,7 +275,7 @@ func TestCollectMigrationEntries_ResidenceWinsOverEventPlace(t *testing.T) {
 		Participants: []glxlib.Participant{{Person: "person-lewis", Role: glxlib.ParticipantRoleSubject}},
 	}
 
-	entries := collectMigrationEntries("person-lewis", archive)
+	entries := collectMigrationEntries(glxlib.NewEventEvidenceIndex(archive), "person-lewis", archive)
 
 	wedding := migrationEntryByLabel(t, entries, "Wedding of a cousin")
 	assert.True(t, wedding.Excluded)
@@ -295,13 +295,13 @@ func TestCollectMigrationEntries_VocabularyImpliesPresence(t *testing.T) {
 		Type: glxlib.EventTypeGeneric, Title: "Partition suit", Date: "1830", PlaceID: "place-rowan-nc",
 		Participants: []glxlib.Participant{{Person: "person-lewis", Role: "absent_heir"}},
 	}
-	entries := collectMigrationEntries("person-lewis", archive)
+	entries := collectMigrationEntries(glxlib.NewEventEvidenceIndex(archive), "person-lewis", archive)
 	assert.True(t, migrationEntryByLabel(t, entries, "Partition suit").Excluded)
 
 	// An archive can also say its grantors were there
 	yes := true
 	archive.ParticipantRoles["grantor"] = &glxlib.VocabularyEntry{Label: "Grantor", ImpliesPresence: &yes}
-	entries = collectMigrationEntries("person-lewis", archive)
+	entries = collectMigrationEntries(glxlib.NewEventEvidenceIndex(archive), "person-lewis", archive)
 	deed := migrationEntryByLabel(t, entries, "Deed")
 	// Present now, but still inside the Dearborn residence period
 	assert.True(t, deed.Excluded)
@@ -310,7 +310,7 @@ func TestCollectMigrationEntries_VocabularyImpliesPresence(t *testing.T) {
 
 func TestPrintMigrationReportText_ExcludedNote(t *testing.T) {
 	archive := lewisLittleArchive()
-	report := buildMigrationReport(archive, "person-lewis", "")
+	report := buildMigrationReport(glxlib.NewEventEvidenceIndex(archive), archive, "person-lewis", "")
 
 	io, out, _ := TestIOStreams()
 	printMigrationReportText(io, &report)

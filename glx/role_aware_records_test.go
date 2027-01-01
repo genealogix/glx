@@ -106,7 +106,7 @@ func parishRegisterArchive() *glxlib.GLXFile {
 }
 
 func TestMigrations_ChildBurialElsewhereIsNotAMove(t *testing.T) {
-	entries := collectMigrationEntries("p-jg", parishRegisterArchive())
+	entries := collectMigrationEntries(glxlib.NewEventEvidenceIndex(parishRegisterArchive()), "p-jg", parishRegisterArchive())
 
 	burial := migrationEntryByLabel(t, entries, "Burial")
 	assert.True(t, burial.Excluded, "a child's burial places the child, not the father")
@@ -125,7 +125,7 @@ func TestMigrations_ChildBurialElsewhereIsNotAMove(t *testing.T) {
 
 func TestMigrations_MoveBetweenVillagesOfOneDistrict(t *testing.T) {
 	archive := parishRegisterArchive()
-	movements := computeMovements(collectMigrationEntries("p-jg", archive), archive)
+	movements := computeMovements(collectMigrationEntries(glxlib.NewEventEvidenceIndex(archive), "p-jg", archive), archive)
 
 	require.Len(t, movements, 1, "movements: %+v", movements)
 	assert.Equal(t, migrationMovement{
@@ -204,11 +204,11 @@ func TestMigrations_LessSpecificObservationIsNotAMove(t *testing.T) {
 	}
 	archive.Events["event-jane-birth"].PlaceID = "place-millbrook"
 
-	assert.Empty(t, computeMovements(collectMigrationEntries("person-jane-webb", archive), archive))
+	assert.Empty(t, computeMovements(collectMigrationEntries(glxlib.NewEventEvidenceIndex(archive), "person-jane-webb", archive), archive))
 }
 
 func TestTimeline_OtherPeoplesRecordsAreLabeled(t *testing.T) {
-	entries := collectDirectEvents("p-jg", parishRegisterArchive())
+	entries := collectDirectEvents(glxlib.NewEventEvidenceIndex(parishRegisterArchive()), "p-jg", parishRegisterArchive())
 
 	labels := map[string]string{}
 	for _, e := range entries {
@@ -232,7 +232,7 @@ func TestTimeline_FamilyEventsAreTheRelativesOwn(t *testing.T) {
 		glxlib.Participant{Person: "p-bride", Role: glxlib.ParticipantRoleSpouse})
 
 	var deaths []string
-	for _, e := range collectFamilyEvents("p-bride", archive) {
+	for _, e := range collectFamilyEvents(glxlib.NewEventEvidenceIndex(archive), "p-bride", archive) {
 		if strings.HasPrefix(e.Label, "Death") {
 			deaths = append(deaths, e.EventID+" "+e.Label)
 		}
@@ -256,11 +256,11 @@ func TestSummary_SpousesComeFromTheCouple(t *testing.T) {
 func TestSummary_LifeHistoryDeathIsThePersonsOwn(t *testing.T) {
 	archive := parishRegisterArchive()
 
-	date, _ := findEventDatePlace("p-jg", "death", archive)
-	assert.Equal(t, "1689-12-27", date, "not the wife's death he is named on")
+	evidence := glxlib.NewEventEvidenceIndex(archive)
+	assert.Equal(t, glxlib.DateString("1689-12-27"), evidence.Find("p-jg", "death").Date, "not the wife's death he is named on")
 	assert.Contains(t, generateLifeHistory("p-jg", archive.Persons["p-jg"], archive), "died on December 27, 1689")
 
-	date, _ = findMarriageEvent("p-jg", "p-father", archive)
+	date, _ := findMarriageEvent(evidence, "p-jg", "p-father", archive)
 	assert.Empty(t, date, "a father named on the marriage is not of the couple")
 }
 

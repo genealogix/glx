@@ -152,7 +152,7 @@ func TestTimelineFamilyEventRetainsSubtype(t *testing.T) {
 	event := archive.Events["event-birth-child"]
 	event.Title = "Birth register entry"
 	event.Properties = map[string]any{"event_subtype": "Delayed registration"}
-	entries := relatedPersonTimelineEvents(relatedPerson{PersonID: "person-child", Name: "Child Smith", Relation: relationChild}, archive)
+	entries := relatedPersonTimelineEvents(glxlib.NewEventEvidenceIndex(archive), relatedPerson{PersonID: "person-child", Name: "Child Smith", Relation: relationChild}, archive)
 	require.Len(t, entries, 1)
 	require.Equal(t, "event-birth-child", entries[0].EventID)
 	require.Equal(t, "birth", entries[0].EventType)

@@ -98,8 +98,7 @@ func findPerson(archive *glxlib.GLXFile, query string) (string, *glxlib.Person, 
 func collectVitals(personID string, person *glxlib.Person, archive *glxlib.GLXFile) []vitalRecord {
 	var vitals []vitalRecord
 
-	// Sort event keys once and reuse for all lookups
-	eventIDs := sortedKeys(archive.Events)
+	evidence := glxlib.NewEventEvidenceIndex(archive)
 
 	// Name
 	name := extractPersonName(person)
@@ -117,83 +116,32 @@ func collectVitals(personID string, person *glxlib.Person, archive *glxlib.GLXFi
 	}
 
 	// Birth — from events
-	birth := findEventByType(personID, "birth", eventIDs, archive)
+	birth := lifeEventText(evidence.Find(personID, "birth"), archive)
 	vitals = append(vitals, vitalRecord{"Birth", displayOrDash(birth)})
 
 	// Christening/Baptism — from events
-	christening := findEventByType(personID, "christening", eventIDs, archive)
+	christening := lifeEventText(evidence.Find(personID, "christening"), archive)
 	if christening == "" {
-		christening = findEventByType(personID, "baptism", eventIDs, archive)
+		christening = lifeEventText(evidence.Find(personID, "baptism"), archive)
 	}
 	vitals = append(vitals, vitalRecord{"Christening", displayOrDash(christening)})
 
 	// Death — from events
-	death := findEventByType(personID, "death", eventIDs, archive)
+	death := lifeEventText(evidence.Find(personID, "death"), archive)
 	vitals = append(vitals, vitalRecord{"Death", displayOrDash(death)})
 
 	// Burial — check person properties first, then events
 	burial := formatPropertyPlace(person.Properties, "buried_at", archive)
 	if burial == "" {
-		burial = findEventByType(personID, "burial", eventIDs, archive)
+		burial = lifeEventText(evidence.Find(personID, "burial"), archive)
 	}
 	if burial == "" {
-		burial = findEventByType(personID, "cremation", eventIDs, archive)
+		burial = lifeEventText(evidence.Find(personID, "cremation"), archive)
 	}
 	vitals = append(vitals, vitalRecord{"Burial", displayOrDash(burial)})
 	fillDerivedVitals(vitals, personID, archive)
 
 	return vitals
-}
-
-// findEventByType finds the first event of a given type where the person is a
-// principal/subject participant. Witness and other non-principal roles are excluded
-// so that, e.g., witnessing a christening doesn't appear as the person's own.
-func findEventByType(personID, eventType string, eventIDs []string, archive *glxlib.GLXFile) string {
-	for _, id := range eventIDs {
-		event := archive.Events[id]
-		if event == nil || !strings.EqualFold(event.Type, eventType) {
-			continue
-		}
-		if !isPrincipalParticipant(personID, event) {
-			continue
-		}
-
-		return formatEventDatePlace(event, archive)
-	}
-
-	return ""
-}
-
-// isPrincipalParticipant checks if a person is a principal/subject participant.
-// Only matches principal, subject, or empty roles — excludes witnesses, informants, etc.
-func isPrincipalParticipant(personID string, event *glxlib.Event) bool {
-	if event == nil {
-		return false
-	}
-	for _, p := range event.Participants {
-		if p.Person == personID && (p.Role == glxlib.ParticipantRolePrincipal || p.Role == glxlib.ParticipantRoleSubject || p.Role == "") {
-			return true
-		}
-	}
-
-	return false
-}
-
-// formatEventDatePlace formats an event's date and place for display.
-func formatEventDatePlace(event *glxlib.Event, archive *glxlib.GLXFile) string {
-	date := formatReadableDate(string(event.Date))
-	placeName := resolvePlaceName(event.PlaceID, archive)
-
-	switch {
-	case date != "" && placeName != "":
-		return date + ", " + placeName
-	case date != "":
-		return date
-	case placeName != "":
-		return placeName
-	default:
-		return ""
-	}
 }
 
 // printVitals prints the vitals in a formatted table.

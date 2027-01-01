@@ -46,6 +46,7 @@ type treeRelPerson struct {
 // tree traversal without repeated O(relationships) scans.
 type treeContext struct {
 	archive  *glxlib.GLXFile
+	evidence *glxlib.EventEvidenceIndex
 	parents  map[string][]treeRelPerson // child ID → parents
 	children map[string][]treeRelPerson // parent ID → children
 }
@@ -67,7 +68,7 @@ func newTreeContextContext(ctx context.Context, archive *glxlib.GLXFile) (*treeC
 	if err != nil {
 		return nil, err
 	}
-	tree := &treeContext{archive: archive, parents: make(map[string][]treeRelPerson), children: make(map[string][]treeRelPerson)}
+	tree := &treeContext{archive: archive, evidence: glxlib.NewEventEvidenceIndex(archive), parents: make(map[string][]treeRelPerson), children: make(map[string][]treeRelPerson)}
 	childLinks := make(map[string][]glxlib.ParentChildLink)
 	for _, link := range links {
 		if err := ctx.Err(); err != nil {
@@ -179,7 +180,7 @@ func showDescendants(archivePath, personID string, maxGen int, jsonOutput ...boo
 // and unmarked on return, allowing the same person to appear via multiple
 // legitimate paths (pedigree collapse).
 func buildAncestorTree(tc *treeContext, personID string, maxGen, depth int, visited map[string]bool) *treeNode {
-	node := makeTreeNode(tc.archive, personID)
+	node := makeTreeNode(tc.archive, tc.evidence, personID)
 
 	if visited[personID] {
 		return node
@@ -208,7 +209,7 @@ func buildAncestorTree(tc *treeContext, personID string, maxGen, depth int, visi
 // and unmarked on return, allowing the same person to appear via multiple
 // legitimate paths (pedigree collapse).
 func buildDescendantTree(tc *treeContext, personID string, maxGen, depth int, visited map[string]bool) *treeNode {
-	node := makeTreeNode(tc.archive, personID)
+	node := makeTreeNode(tc.archive, tc.evidence, personID)
 
 	if visited[personID] {
 		return node
@@ -294,8 +295,9 @@ func sortRelatedPersons(persons []treeRelPerson) {
 	})
 }
 
-// makeTreeNode creates a tree node with display info for a person.
-func makeTreeNode(archive *glxlib.GLXFile, personID string) *treeNode {
+// makeTreeNode creates a tree node with display info for a person. The dates are
+// the birth and death, or the baptism and burial that stand in for them.
+func makeTreeNode(archive *glxlib.GLXFile, evidence *glxlib.EventEvidenceIndex, personID string) *treeNode {
 	person := archive.Persons[personID]
 
 	name := "(unknown)"
@@ -303,21 +305,8 @@ func makeTreeNode(archive *glxlib.GLXFile, personID string) *treeNode {
 	if person != nil {
 		name = extractPersonName(person)
 
-		var bornOn, diedOn string
-		if _, birthEvent := glxlib.FindPersonEvent(archive, personID, glxlib.EventTypeBirth); birthEvent != nil {
-			bornOn = string(birthEvent.Date)
-		}
-		if _, deathEvent := glxlib.FindPersonEvent(archive, personID, glxlib.EventTypeDeath); deathEvent != nil {
-			diedOn = string(deathEvent.Date)
-		}
-
-		switch {
-		case bornOn != "" && diedOn != "":
-			dates = fmt.Sprintf("(%s – %s)", bornOn, diedOn)
-		case bornOn != "":
-			dates = fmt.Sprintf("(b. %s)", bornOn)
-		case diedOn != "":
-			dates = fmt.Sprintf("(d. %s)", diedOn)
+		if dates = glxlib.LifeDates(evidence.Birth(personID), evidence.Death(personID)); dates != "" {
+			dates = "(" + dates + ")"
 		}
 	}
 

@@ -73,15 +73,14 @@ func buildQueryJSONContext(ctx context.Context, archive *glxlib.GLXFile, entityT
 	localOpts.Name = strings.ToLower(localOpts.Name)
 	opts = &localOpts
 	result := &queryJSONResult{EntityType: entityType, Entities: []queryJSONEntity{}}
-	var births map[string]*glxlib.Event
+	var evidence *glxlib.EventEvidenceIndex
 	if entityType == glxlib.EntityTypePersons && (opts.BornBefore > 0 || opts.BornAfter > 0 || opts.Birthplace != "") {
-		var err error
-		births, err = queryBirthIndex(ctx, archive)
-		if err != nil {
+		evidence = glxlib.NewEventEvidenceIndex(archive)
+		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 	}
-	if err := collectQueryJSONContext(ctx, result, archive, opts, births); err != nil {
+	if err := collectQueryJSONContext(ctx, result, archive, opts, evidence); err != nil {
 		return nil, err
 	}
 	result.Count = len(result.Entities)
@@ -89,42 +88,42 @@ func buildQueryJSONContext(ctx context.Context, archive *glxlib.GLXFile, entityT
 	return result, nil
 }
 
-func collectQueryJSONContext(ctx context.Context, result *queryJSONResult, archive *glxlib.GLXFile, opts *queryOpts, births map[string]*glxlib.Event) error {
+func collectQueryJSONContext(ctx context.Context, result *queryJSONResult, archive *glxlib.GLXFile, opts *queryOpts, evidence *glxlib.EventEvidenceIndex) error {
 	switch result.EntityType {
 	case glxlib.EntityTypePersons:
-		return appendQueryJSON(ctx, result, archive.Persons, archive, opts, births)
+		return appendQueryJSON(ctx, result, archive.Persons, archive, opts, evidence)
 	case glxlib.EntityTypeEvents:
-		return appendQueryJSON(ctx, result, archive.Events, archive, opts, births)
+		return appendQueryJSON(ctx, result, archive.Events, archive, opts, evidence)
 	case glxlib.EntityTypeAssertions:
-		return appendQueryJSON(ctx, result, archive.Assertions, archive, opts, births)
+		return appendQueryJSON(ctx, result, archive.Assertions, archive, opts, evidence)
 	case glxlib.EntityTypeSources:
-		return appendQueryJSON(ctx, result, archive.Sources, archive, opts, births)
+		return appendQueryJSON(ctx, result, archive.Sources, archive, opts, evidence)
 	case glxlib.EntityTypeRelationships:
-		return appendQueryJSON(ctx, result, archive.Relationships, archive, opts, births)
+		return appendQueryJSON(ctx, result, archive.Relationships, archive, opts, evidence)
 	case glxlib.EntityTypePlaces:
-		return appendQueryJSON(ctx, result, archive.Places, archive, opts, births)
+		return appendQueryJSON(ctx, result, archive.Places, archive, opts, evidence)
 	case glxlib.EntityTypeCitations:
-		return appendQueryJSON(ctx, result, archive.Citations, archive, opts, births)
+		return appendQueryJSON(ctx, result, archive.Citations, archive, opts, evidence)
 	case glxlib.EntityTypeRepositories:
-		return appendQueryJSON(ctx, result, archive.Repositories, archive, opts, births)
+		return appendQueryJSON(ctx, result, archive.Repositories, archive, opts, evidence)
 	case glxlib.EntityTypeMedia:
-		return appendQueryJSON(ctx, result, archive.Media, archive, opts, births)
+		return appendQueryJSON(ctx, result, archive.Media, archive, opts, evidence)
 	case glxlib.EntityTypeResearchLogs:
-		return appendQueryJSON(ctx, result, archive.ResearchLogs, archive, opts, births)
+		return appendQueryJSON(ctx, result, archive.ResearchLogs, archive, opts, evidence)
 	case glxlib.EntityTypeStudies:
-		return appendQueryJSON(ctx, result, archive.Studies, archive, opts, births)
+		return appendQueryJSON(ctx, result, archive.Studies, archive, opts, evidence)
 	}
 
 	return nil
 }
 
-func appendQueryJSON[T any](ctx context.Context, result *queryJSONResult, entities map[string]*T, archive *glxlib.GLXFile, opts *queryOpts, births map[string]*glxlib.Event) error {
+func appendQueryJSON[T any](ctx context.Context, result *queryJSONResult, entities map[string]*T, archive *glxlib.GLXFile, opts *queryOpts, evidence *glxlib.EventEvidenceIndex) error {
 	for _, id := range sortedKeys(entities) {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		entity := entities[id]
-		if entity != nil && matchesIndexedQueryEntity(archive, id, entity, opts, births) {
+		if entity != nil && matchesIndexedQueryEntity(archive, id, entity, opts, evidence) {
 			result.Entities = append(result.Entities, queryJSONEntity{ID: id, Entity: entity})
 		}
 	}
@@ -132,64 +131,14 @@ func appendQueryJSON[T any](ctx context.Context, result *queryJSONResult, entiti
 	return ctx.Err()
 }
 
-// queryBirthIndex preserves FindPersonEvent's lowest-ID birth and principal
-// role rules while avoiding an archive-wide event sort/scan for every person.
-func queryBirthIndex(ctx context.Context, archive *glxlib.GLXFile) (map[string]*glxlib.Event, error) {
-	births := make(map[string]*glxlib.Event)
-	for _, id := range sortedKeys(archive.Events) {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		event := archive.Events[id]
-		if event == nil || event.Type != glxlib.EventTypeBirth {
-			continue
-		}
-		for _, participant := range event.Participants {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			switch participant.Role {
-			case "", glxlib.ParticipantRolePrincipal, glxlib.ParticipantRoleSubject, glxlib.ParticipantRoleChild:
-				if births[participant.Person] == nil {
-					births[participant.Person] = event
-				}
-			}
-		}
+// matchesIndexedQueryEntity is matchesQueryEntity with the event index a birth
+// filter needs, built once for the whole query.
+func matchesIndexedQueryEntity(archive *glxlib.GLXFile, id string, entity any, opts *queryOpts, evidence *glxlib.EventEvidenceIndex) bool {
+	if person, ok := entity.(*glxlib.Person); ok {
+		return personMatchesQuery(archive, evidence, id, person, opts)
 	}
 
-	return births, ctx.Err()
-}
-
-func matchesIndexedQueryEntity(archive *glxlib.GLXFile, id string, entity any, opts *queryOpts, births map[string]*glxlib.Event) bool {
-	person, ok := entity.(*glxlib.Person)
-	if !ok || births == nil {
-		return matchesQueryEntity(archive, id, entity, opts)
-	}
-	local := *opts
-	local.BornBefore, local.BornAfter, local.Birthplace = 0, 0, ""
-	if !personMatchesQuery(archive, id, person, &local) {
-		return false
-	}
-	event := births[id]
-	if opts.Birthplace != "" {
-		if event == nil || event.PlaceID == "" {
-			return false
-		}
-		needle := strings.ToLower(opts.Birthplace)
-		matched := containsFold(event.PlaceID, needle)
-		if place := archive.Places[event.PlaceID]; place != nil {
-			matched = matched || containsFold(place.Name, needle)
-		}
-		if !matched {
-			return false
-		}
-	}
-	year := 0
-	if event != nil {
-		year = extractDateYear(string(event.Date))
-	}
-
-	return matchesQueryYear(year, opts.BornBefore, opts.BornAfter)
+	return matchesQueryEntity(archive, id, entity, opts)
 }
 
 func explorationJSONEnabled(flags []bool) bool { return len(flags) > 0 && flags[0] }
@@ -197,7 +146,7 @@ func explorationJSONEnabled(flags []bool) bool { return len(flags) > 0 && flags[
 func matchesQueryEntity(archive *glxlib.GLXFile, id string, entity any, opts *queryOpts) bool {
 	switch item := entity.(type) {
 	case *glxlib.Person:
-		return personMatchesQuery(archive, id, item, opts)
+		return personMatchesQuery(archive, nil, id, item, opts)
 	case *glxlib.Event:
 		year := extractDateYear(string(item.Date))
 
@@ -231,7 +180,10 @@ func matchesQueryYear(year, before, after int) bool {
 	return (before <= 0 || (year != 0 && year < before)) && (after <= 0 || (year != 0 && year > after))
 }
 
-func personMatchesQuery(archive *glxlib.GLXFile, id string, person *glxlib.Person, opts *queryOpts) bool {
+// personMatchesQuery reports whether a person passes the query's filters. A
+// baptism or christening dates a birth the archive does not hold (#1458). Pass
+// the event index when matching many people; nil builds one if it is needed.
+func personMatchesQuery(archive *glxlib.GLXFile, evidence *glxlib.EventEvidenceIndex, id string, person *glxlib.Person, opts *queryOpts) bool {
 	if opts.Status != "" && !strings.EqualFold(glxlib.PersonStatus(person), opts.Status) {
 		return false
 	}
@@ -256,18 +208,15 @@ func personMatchesQuery(archive *glxlib.GLXFile, id string, person *glxlib.Perso
 			return false
 		}
 	}
-	if opts.Birthplace != "" && !personMatchesBirthplace(id, opts.Birthplace, archive) {
+	byYear := opts.BornBefore > 0 || opts.BornAfter > 0
+	if evidence == nil && (byYear || opts.Birthplace != "") {
+		evidence = glxlib.NewEventEvidenceIndex(archive)
+	}
+	if opts.Birthplace != "" && !personMatchesBirthplace(evidence.Find(id, glxlib.EventTypeBirth), opts.Birthplace, archive) {
 		return false
 	}
-	if opts.BornBefore <= 0 && opts.BornAfter <= 0 {
-		return true
-	}
-	year := 0
-	if _, event := glxlib.FindPersonEvent(archive, id, glxlib.EventTypeBirth); event != nil {
-		year = extractDateYear(string(event.Date))
-	}
 
-	return matchesQueryYear(year, opts.BornBefore, opts.BornAfter)
+	return !byYear || matchesQueryYear(lifeEventYear(evidence.Birth(id)), opts.BornBefore, opts.BornAfter)
 }
 
 type vitalsJSONResult struct {
@@ -293,9 +242,10 @@ func buildVitalsJSON(archive *glxlib.GLXFile, personQuery string) (*vitalsJSONRe
 		return nil, err
 	}
 	result := &vitalsJSONResult{PersonID: id, Vitals: collectVitals(id, person, archive), Events: []queryJSONEntity{}}
-	for _, eventID := range sortedKeys(archive.Events) {
+	evidence := glxlib.NewEventEvidenceIndex(archive)
+	for _, eventID := range evidence.PersonEvents(id) {
 		event := archive.Events[eventID]
-		if event != nil && isPrincipalParticipant(id, event) && slices.Contains([]string{glxlib.EventTypeBirth, glxlib.EventTypeChristening, glxlib.EventTypeBaptism, glxlib.EventTypeDeath, glxlib.EventTypeBurial, glxlib.EventTypeCremation}, event.Type) {
+		if participation, _, _ := evidence.Participation(eventID, id); participation.OwnRecord && slices.Contains([]string{glxlib.EventTypeBirth, glxlib.EventTypeChristening, glxlib.EventTypeBaptism, glxlib.EventTypeDeath, glxlib.EventTypeBurial, glxlib.EventTypeCremation}, event.Type) {
 			result.Events = append(result.Events, queryJSONEntity{ID: eventID, Entity: event})
 		}
 	}
