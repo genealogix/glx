@@ -25,18 +25,23 @@ Do not redo these by hand:
 | Check | Covers |
 |---|---|
 | `TestExamplesValidation` (`glx/examples_test.go`) | Every example validates with no errors and no warnings: schema, vocabulary terms, entity references, date formats, unknown properties |
-| `TestExampleVocabulariesMatchStandard` (`glx/example_vocabularies_test.go`) | Copies of the standard vocabularies in the examples are identical to the originals |
+| `TestExampleVocabulariesMatchStandard` (`glx/example_vocabularies_test.go`) | Files in the examples' `vocabularies/` directories are identical to the standard ones. It does not read vocabularies written inside an archive file |
 | `TestExampleArchivesRoundTrip` (`go-glx/example_archives_roundtrip_test.go`) | No field is lost when an example is read and written back |
 | `make check-docs-snippets` | YAML blocks in the READMEs pass `glx validate`. Structure only: not that they match the archive |
 | `make check-links`, `lychee.yml` | Internal links on pull requests, external links weekly |
 
-One gap to cover by reading: an assertion's `value` is not checked as a reference, so an assertion can name a place that does not exist.
+Gaps to cover by reading:
+
+- An assertion's `value` is not checked as a reference, so an assertion can name a place that does not exist.
+- A media `uri` that points to a missing file is only a warning in `glx validate`, and no test fails on it. Glob for each local `uri`, relative to the archive root.
+- Vocabularies written inside an archive file, as in `single-file/archive.glx`, are not compared with the standard ones. Step 3 does that.
+- Nothing compares the counts in `westeros/README.md` with its archive, which is in another repository.
 
 ## Step 1 — Scope
 
 Run `git rev-parse HEAD` for the `commit` field.
 
-Glob `docs/examples/**`. Review `docs/examples/README.md` and every directory beside it. Skip the `vocabularies/` directories. A directory with only a README, such as `westeros/`, points to an archive in another repository: review the README alone.
+Glob `docs/examples/**`. Review `docs/examples/README.md` and every directory beside it. Skip the `vocabularies/` directories. A directory with only a README, such as `westeros/`, points to an archive in another repository: review the README alone, and report its counts as unchecked in one `info` finding, category `external_unchecked`. Counts that contradict each other within the README are still `readme_accuracy`.
 
 `checked_files` lists every README and archive directory in scope plus every source-of-truth file you open.
 
@@ -66,6 +71,8 @@ Read the README and every `.glx` file of the example together.
 - Each assertion's `value` against the event or property it is about and against the text of its citations. Different values are correct only when the assertion's `status` or `notes` say the evidence conflicts.
 - Research log `conclusions` and `leads` against the searches and citations they rest on.
 
+**Inline vocabularies.** When an archive file defines vocabularies itself, compare each term with the same term in `specification/5-standard-vocabularies/`. Report every field that is missing or has a different value, such as `rank`, `temporal`, `applies_to`, `category` or `gedcom`, in one finding per file. Leaving out whole terms is fine, and so is different wording in a `label` or `description`.
+
 **Sources.** Repositories and record collections must be real, and the record must be one a researcher could open. For example, US census schedules are closed for 72 years. A fictional person's entry in a real collection is expected.
 
 **Purpose.** The archive must show what its name and README say it teaches, in full. Do not report a feature that an example never claims to show.
@@ -90,7 +97,9 @@ If an open issue already covers a finding, leave it out of `findings` and count 
 | `cli_example` | major | A command does not exist, does not work as shown, or behaves differently |
 | `fact_conflict` | minor | Facts in the archive contradict each other or are impossible |
 | `source_realism` | minor | The repository or collection does not exist, or the record is not open to researchers |
+| `vocabulary_drift` | minor | A term in an inline vocabulary lacks a field of the standard term or gives it a different value |
 | `readme_accuracy` | minor | Any other claim that does not match the archive |
+| `external_unchecked` | info | A claim depends on an archive in another repository, so it was not checked |
 | `validator_unavailable` | info | A deterministic check could not run |
 
 ## Output
