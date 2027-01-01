@@ -157,6 +157,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ### Fixed
 
+- **The specification's account of assertion checks matches `glx validate`** — It still said an unknown assertion `property` is accepted silently, which #1224 changed to a warning, and left `type`, `latitude` and `longitude` out of the structural fields an assertion can name. It now says what is still unchecked: an assertion's `value` (#1717). Eight YAML examples that were not valid as written are corrected.
 - **GEDCOM import keeps citations attached to a person** — A `SOUR` directly under an `INDI`, as opposed to one under a name, event or attribute, was dropped without a warning. It is now an existential assertion about the person, and GEDCOM export writes the sources of a person's existential assertions back as `INDI.SOUR`, which it also did not do. A `NOTE` carries the assertion's date and notes, and says so when it is disproven or uncertain; import reads that `NOTE` back into the assertion, so rejected evidence does not return as support. (#1728)
 - **CodeQL runs on pull requests from forks** — `main` requires CodeQL results before a merge, but GitHub's default setup produced none for fork PRs, so each one needed a maintainer to bypass the rule. CodeQL now runs from `.github/workflows/codeql.yml`, with the same languages and query suite. (PR #1740)
 - GEDCOM import keeps the date of each occupation, religion, education, nationality, caste and national ID entry, even when the same value appears more than once. (#1711)

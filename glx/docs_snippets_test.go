@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -36,10 +37,13 @@ var docsNotChecked = map[string]bool{
 	"rfcs":        true,
 }
 
+// snippetException identifies a YAML block by its file and one of its lines.
+type snippetException struct{ file, line string }
+
 // notArchiveSnippets lists the YAML blocks that are deliberately not complete
 // GLX, each identified by its file and a line that valid blocks there lack. Every
 // other block must validate, so a new excerpt fails until it is listed here.
-var notArchiveSnippets = []struct{ file, line string }{
+var notArchiveSnippets = []snippetException{
 	{"examples/assertion-workflow/README.md", "source-nyc-birth-records: # the birth certificate"},
 	{"examples/westeros/README.md", "# From person-eddard-stark.glx"},
 	{"examples/westeros/README.md", "# From event-red-wedding.glx"},
@@ -47,6 +51,20 @@ var notArchiveSnippets = []struct{ file, line string }{
 	{"guides/git-workflow.md", "<<<<<<< HEAD"},                                      // unresolved merge conflict
 	{"guides/hands-on-cli-guide.md", "census:"},                                     // glx census add templates
 	{"guides/migration-from-gedcom.md", `value: "Dr. John \"Jack\" von Smith Jr."`}, // one person's name
+}
+
+// notEntitySnippets lists the YAML blocks in specification/ that are neither
+// valid GLX nor part of one entity: blocks that repeat a key
+// to show alternatives, and a fragment of another entity.
+var notEntitySnippets = []snippetException{
+	{"2-core-concepts.md", "# Precise dates on an event"},
+	{"2-core-concepts.md", "# Gregorian dates (default — no prefix)"},
+	{"4-entity-types/assertion.md", "# Asserting about a person"},
+	{"4-entity-types/assertion.md", "# Person's temporal property"},
+	{"4-entity-types/assertion.md", "# High confidence but not yet verified"},
+	{"4-entity-types/media.md", "# ✅ Good: Relative path from archive root"},
+	{"4-entity-types/media.md", "# Cloud storage"},
+	{"4-entity-types/source.md", "# Personal author"},
 }
 
 var (
@@ -78,10 +96,9 @@ func yamlSnippets(markdown string) []docSnippet {
 	return snippets
 }
 
-// notArchiveIndex returns the index of the notArchiveSnippets entry that covers
-// a block, or -1.
-func notArchiveIndex(file, body string) int {
-	for i, entry := range notArchiveSnippets {
+// exceptionIndex returns the index of the entry that covers a block, or -1.
+func exceptionIndex(exceptions []snippetException, file, body string) int {
+	for i, entry := range exceptions {
 		if entry.file != file {
 			continue
 		}
@@ -99,21 +116,38 @@ func notArchiveIndex(file, body string) int {
 // hand-written pages under docs/, so an example cannot drift from the schema
 // (#300). Like validating any single file, it does not check cross-references.
 func TestDocsYAMLSnippets(t *testing.T) {
-	docs := filepath.Join("..", "docs")
-	used := make([]bool, len(notArchiveSnippets))
+	checkYAMLSnippets(t, "docs", docsNotChecked, notArchiveSnippets, validateArchiveSnippet)
+}
+
+// TestSpecYAMLSnippets does the same for specification/, where a block may also
+// show part of one entity.
+func TestSpecYAMLSnippets(t *testing.T) {
+	notChecked := map[string]bool{"node_modules": true}
+	checkYAMLSnippets(t, "specification", notChecked, notEntitySnippets, validateSpecSnippet)
+}
+
+// checkYAMLSnippets validates every YAML block in the markdown files under a
+// top-level directory of the repository, except the listed ones.
+func checkYAMLSnippets(
+	t *testing.T, dir string, notChecked map[string]bool, exceptions []snippetException,
+	validate func(t *testing.T, file, body string) error,
+) {
+	t.Helper()
+	root := filepath.Join("..", dir)
+	used := make([]bool, len(exceptions))
 	checked := 0
 
-	err := filepath.WalkDir(docs, func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(docs, path)
+		rel, err := filepath.Rel(root, path)
 		if err != nil {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
-			if docsNotChecked[rel] {
+			if notChecked[rel] {
 				return filepath.SkipDir
 			}
 
@@ -128,18 +162,15 @@ func TestDocsYAMLSnippets(t *testing.T) {
 		}
 
 		for _, snippet := range yamlSnippets(string(data)) {
-			if i := notArchiveIndex(rel, snippet.body); i >= 0 {
+			if i := exceptionIndex(exceptions, rel, snippet.body); i >= 0 {
 				used[i] = true
 
 				continue
 			}
 			checked++
 			t.Run(fmt.Sprintf("%s:%d", rel, snippet.line), func(t *testing.T) {
-				file := filepath.Join(t.TempDir(), "snippet.glx")
-				require.NoError(t, os.WriteFile(file, []byte(snippet.body), 0o600))
-				streams, out, errOut := TestIOStreams()
-				if err := validatePaths(streams, []string{file}); err != nil {
-					t.Errorf("docs/%s:%d does not validate: %v\n%s%s", rel, snippet.line, err, out, errOut)
+				if err := validate(t, rel, snippet.body); err != nil {
+					t.Errorf("%s/%s:%d does not validate: %v", dir, rel, snippet.line, err)
 				}
 			})
 		}
@@ -147,9 +178,71 @@ func TestDocsYAMLSnippets(t *testing.T) {
 		return nil
 	})
 	require.NoError(t, err)
-	require.NotZero(t, checked, "no YAML blocks found under docs/")
-	for i, entry := range notArchiveSnippets {
-		require.True(t, used[i], "notArchiveSnippets entry matches no block, remove it: %+v", entry)
+	require.NotZero(t, checked, "no YAML blocks found under %s/", dir)
+	for i, entry := range exceptions {
+		require.True(t, used[i], "exception matches no block, remove it: %+v", entry)
+	}
+}
+
+// validateArchiveSnippet runs `glx validate` on a block saved as a file.
+func validateArchiveSnippet(t *testing.T, _, body string) error {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "snippet.glx")
+	require.NoError(t, os.WriteFile(file, []byte(body), 0o600))
+	streams, out, errOut := TestIOStreams()
+	if err := validatePaths(streams, []string{file}); err != nil {
+		return fmt.Errorf("%w\n%s%s", err, out, errOut)
+	}
+
+	return nil
+}
+
+// missingFromExcerpt matches the errors for required fields that an excerpt of
+// an entity leaves out. Required fields of nested objects are still checked.
+var missingFromExcerpt = regexp.MustCompile(`^/\w+/stdin: (?:missing propert|'(?:allOf|anyOf)' failed)`)
+
+// validateSpecSnippet accepts a block that is valid GLX, or one that is part of
+// the entity its page describes. Pages that describe no single entity show
+// excerpts of a person.
+func validateSpecSnippet(t *testing.T, file, body string) error {
+	t.Helper()
+	archiveErr := validateArchiveSnippet(t, file, body)
+	if archiveErr == nil {
+		return nil
+	}
+	entityType := strings.TrimSuffix(filepath.Base(file), ".md")
+	if _, ok := collectionForEntityType(entityType); !ok {
+		entityType = "person"
+	}
+	issues, err := validateEntitySnippet(entityType, []byte(body))
+	if err != nil {
+		return err
+	}
+	issues = slices.DeleteFunc(issues, missingFromExcerpt.MatchString)
+	if len(issues) > 0 {
+		return fmt.Errorf("%w\nor as part of a %s:\n%s", archiveErr, entityType, strings.Join(issues, "\n"))
+	}
+
+	return nil
+}
+
+func TestValidateSpecSnippet(t *testing.T) {
+	tests := []struct {
+		name, file, body string
+		valid            bool
+	}{
+		{"archive", "2-core-concepts.md", "persons:\n  person-a: {}\n", true},
+		{"excerpt without required fields", "4-entity-types/event.md", "date: \"1850\"\n", true},
+		{"excerpt with unknown field", "4-entity-types/event.md", "dates: \"1850\"\n", false},
+		{"excerpt with wrong type", "4-entity-types/event.md", "participants: person-a\n", false},
+		{"nested object without required field", "4-entity-types/event.md", "participants:\n  - role: witness\n", false},
+		{"archive with incomplete entity", "4-entity-types/event.md", "events:\n  event-a:\n    type: birth\n", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validateSpecSnippet(t, tt.file, tt.body)
+			require.Equal(t, tt.valid, err == nil, "%v", err)
+		})
 	}
 }
 

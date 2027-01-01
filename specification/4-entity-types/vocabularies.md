@@ -1653,9 +1653,9 @@ The validator:
 5. Validates the value according to the property's `value_type` or `reference_type`
 6. **Emits errors for broken references** when a property is defined with `reference_type` but the referenced entity doesn't exist
 
-Structural entity fields are valid `property` targets without a vocabulary entry: `date`, `place`, and `title` on event subjects; `name`, `type`, and `parent` on place subjects; `type`, `start_event`, and `end_event` on relationship subjects. `property: date` on an event is the most common assertion in the specification's examples.
+Structural entity fields are valid `property` targets without a vocabulary entry: `date`, `place`, `title`, and `type` on event subjects; `name`, `type`, `parent`, `latitude`, and `longitude` on place subjects; `type`, `start_event`, and `end_event` on relationship subjects. `property: date` on an event is the most common assertion in the specification's examples.
 
-> **Implementation status:** steps 2–5 above describe the intended behavior. The current `glx validate` does not yet look an assertion's `property` up in the property vocabulary, so an unknown property name is accepted silently; participant `properties` on assertions are checked. Tracked in [#1224](https://github.com/genealogix/glx/issues/1224).
+> **Implementation status:** steps 5 and 6 describe the intended behavior. `glx validate` does not yet check an assertion's `value`, so a value of the wrong type, or one naming an entity that does not exist, is accepted silently. The missing reference check is tracked in [#1717](https://github.com/genealogix/glx/issues/1717).
 
 ---
 
@@ -1674,6 +1674,8 @@ The following issues cause validation to fail:
    events:
      event-test:
        type: bogus_event_type  # ERROR
+       participants:
+         - person: person-john
    ```
 
 2. **Broken entity references**: All entity references must point to existing entities
@@ -1716,6 +1718,7 @@ The following issues generate warnings but don't fail validation:
          person: person-john
        property: custom_property  # WARNING: unknown property
        value: "some value"
+       sources: [source-family-bible]
    ```
 
 3. **Out-of-vocabulary values**: Property values not found in the vocabulary referenced by `vocabulary_type`. This is a warning (not an error) because archives may use a value before adding it to their vocabulary file
@@ -1738,6 +1741,7 @@ The following issues generate warnings but don't fail validation:
        participants:
          - person: person-a
            role: subject  # WARNING: role not meant for relationships
+         - person: person-b
    ```
 
 Warnings allow flexibility for emerging properties and rapid data entry while still notifying researchers of potential issues.
