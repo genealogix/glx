@@ -35,6 +35,16 @@ func extractEventYear(archive *glxlib.GLXFile, personID, eventType string) int {
 	return glxlib.ExtractFirstYear(string(event.Date))
 }
 
+// lifeEventYear returns the first year of the event's date, or 0 when there is
+// no event or no date.
+func lifeEventYear(e *glxlib.LifeEvent) int {
+	if e == nil {
+		return 0
+	}
+
+	return glxlib.ExtractFirstYear(string(e.Date))
+}
+
 // analyzeConsistency checks for cross-record consistency issues — chronological
 // (birth-after-death, parent-younger-than-child, event-after-death, implausible
 // lifespan, marriage-before-birth), naming (duplicate sibling given names), and
@@ -347,6 +357,7 @@ func checkDuplicateSiblingNames(archive *glxlib.GLXFile) []AnalysisIssue {
 	}
 
 	var issues []AnalysisIssue
+	evidence := glxlib.NewEventEvidenceIndex(archive)
 
 	for _, parentID := range sortedPersonIDs(archive.Persons) {
 		childIDs := parentChildren[parentID]
@@ -384,7 +395,7 @@ func checkDuplicateSiblingNames(archive *glxlib.GLXFile) []AnalysisIssue {
 				continue
 			}
 
-			if allReplacementPattern(siblings, archive) {
+			if allReplacementPattern(siblings, evidence) {
 				continue
 			}
 
@@ -431,21 +442,16 @@ func extractGivenName(person *glxlib.Person) string {
 
 // allReplacementPattern returns true if all duplicate-named siblings follow the
 // "replacement" pattern: each earlier child died before or in the same year the
-// next was born.
-func allReplacementPattern(siblings []siblingInfo, archive *glxlib.GLXFile) bool {
+// next was born. A baptism dates the birth and a burial the death when that is
+// what the archive holds (#1503).
+func allReplacementPattern(siblings []siblingInfo, evidence *glxlib.EventEvidenceIndex) bool {
 	type yearPair struct {
 		birth int
 		death int
 	}
 	var pairs []yearPair
 	for _, c := range siblings {
-		_, ok := archive.Persons[c.id]
-		if !ok {
-			return false
-		}
-		birth := extractEventYear(archive, c.id, glxlib.EventTypeBirth)
-		death := extractEventYear(archive, c.id, glxlib.EventTypeDeath)
-		pairs = append(pairs, yearPair{birth: birth, death: death})
+		pairs = append(pairs, yearPair{birth: lifeEventYear(evidence.Birth(c.id)), death: lifeEventYear(evidence.Death(c.id))})
 	}
 
 	sort.Slice(pairs, func(i, j int) bool { return pairs[i].birth < pairs[j].birth })

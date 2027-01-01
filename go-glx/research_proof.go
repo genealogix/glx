@@ -630,7 +630,7 @@ func (pa *proofAssertion) subjectIsPerson() bool {
 // collectPersonProofAssertions gathers every assertion whose subject is the
 // person, or an event/relationship the person participates in.
 func collectPersonProofAssertions(archive *GLXFile, personID string) []proofAssertion {
-	return newPersonFactIndex(archive, []string{personID}).collect(archive, personID)
+	return newPersonFactIndex(archive, []string{personID}, false).collect(archive, personID)
 }
 
 // Property-name sets for matching legacy direct-on-person assertions to a topic.

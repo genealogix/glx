@@ -343,18 +343,21 @@ func TestCensusNeighborLinks_ExcludesNonresidentRoles(t *testing.T) {
 			event := archive.Events["event-census-1820"]
 			event.Participants = append([]glxlib.Participant{{Person: "person-robert", Role: role}}, event.Participants...)
 
-			links := map[string][]associateLink{}
-			collectCensusNeighborLinks("person-robert", archive, links, "", 0, 0)
+			search := newClusterSearch("person-robert", archive, "", 0, 0)
+			search.collectCensusNeighborLinks()
+			links := search.links
 			assert.Empty(t, links, "working on or being mentioned in a census gives no neighbor score")
 
-			links = map[string][]associateLink{}
-			collectCensusNeighborLinks("person-henry", archive, links, "", 0, 0)
+			search = newClusterSearch("person-henry", archive, "", 0, 0)
+			search.collectCensusNeighborLinks()
+			links = search.links
 			require.Len(t, links, 1)
 			assert.Contains(t, links, "person-james", "the reverse link selects the resident head")
 
 			event.Participants = event.Participants[:1]
-			links = map[string][]associateLink{}
-			collectCensusNeighborLinks("person-henry", archive, links, "", 0, 0)
+			search = newClusterSearch("person-henry", archive, "", 0, 0)
+			search.collectCensusNeighborLinks()
+			links = search.links
 			assert.Empty(t, links, "no reverse neighbor score without a resident head")
 		})
 	}

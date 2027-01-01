@@ -478,6 +478,11 @@ func finalizeAdd(io *IOStreams, opts *addCommonOptions, ctx *addContext, entityT
 	// plural YAML key / directory name ("persons"), which reads as a list when
 	// run straight into the ID. See issue #1276.
 	io.Printf("Adding %s: %s\n", entityType.Singular(), entityID)
+	if opts.Force {
+		if dropped := droppedParticipants(ctx.archive, partial, entityType, entityID); len(dropped) > 0 {
+			io.Printf("  replaces %s; drops participant %s\n", entityID, strings.Join(dropped, ", "))
+		}
+	}
 	if opts.DryRun {
 		io.Println("(dry run — no files written)")
 		fmt.Fprintln(io.MachineOut, entityID)
@@ -503,6 +508,37 @@ func finalizeAdd(io *IOStreams, opts *addCommonOptions, ctx *addContext, entityT
 	fmt.Fprintln(io.MachineOut, entityID)
 
 	return nil
+}
+
+// droppedParticipants lists, as person:role, the participants of the event or
+// relationship that a replacement leaves out. add --force replaces the whole
+// entity, so a participant not repeated on the command line is lost (#1468).
+func droppedParticipants(archive, partial *glxlib.GLXFile, entityType glxlib.EntityType, entityID string) []string {
+	var before, after []glxlib.Participant
+	switch entityType {
+	case glxlib.EntityTypeEvents:
+		if held, added := archive.Events[entityID], partial.Events[entityID]; held != nil && added != nil {
+			before, after = held.Participants, added.Participants
+		}
+	case glxlib.EntityTypeRelationships:
+		if held, added := archive.Relationships[entityID], partial.Relationships[entityID]; held != nil && added != nil {
+			before, after = held.Participants, added.Participants
+		}
+	default:
+	}
+	var dropped []string
+	for _, p := range before {
+		if slices.ContainsFunc(after, func(kept glxlib.Participant) bool { return kept.Person == p.Person && kept.Role == p.Role }) {
+			continue
+		}
+		name := p.Person
+		if p.Role != "" {
+			name += ":" + p.Role
+		}
+		dropped = append(dropped, name)
+	}
+
+	return dropped
 }
 
 // replaceEntityInPlace writes the entity as ctx.archive now holds it to the

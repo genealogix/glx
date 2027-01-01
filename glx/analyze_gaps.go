@@ -17,6 +17,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	glxlib "github.com/genealogix/glx/go-glx"
@@ -35,7 +36,7 @@ func analyzeGapsContext(ctx context.Context, archive *glxlib.GLXFile) ([]Analysi
 	}
 	var issues []AnalysisIssue
 
-	personEvents := buildPersonEventIndex(archive)
+	evidence := glxlib.NewEventEvidenceIndex(archive)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -66,8 +67,8 @@ func analyzeGapsContext(ctx context.Context, archive *glxlib.GLXFile) ([]Analysi
 
 		name := personName(archive, id)
 
-		issues = append(issues, checkMissingBirth(archive, id, name)...)
-		issues = append(issues, checkMissingDeath(archive, id, name)...)
+		issues = append(issues, checkMissingBirth(evidence, id, name)...)
+		issues = append(issues, checkMissingDeath(evidence, id, name)...)
 		if !childHasParents[id] {
 			message := name + " — no parents (no parent_child relationship as child)"
 			if childHasPlaceholderParents[id] {
@@ -80,7 +81,7 @@ func analyzeGapsContext(ctx context.Context, archive *glxlib.GLXFile) ([]Analysi
 				Message:  message,
 			})
 		}
-		issues = append(issues, checkNoEvents(id, name, personEvents)...)
+		issues = append(issues, checkNoEvents(evidence, id, name)...)
 
 		// Check each spouse relationship for a corresponding marriage event
 		for _, sp := range spouseRels[id] {
@@ -308,12 +309,9 @@ func marriagePairKey(a, b string) string {
 // checkMissingBirth reports persons with no birth event (no date or place). A
 // dated or placed baptism or christening of the person satisfies it: before
 // civil registration that entry is the birth evidence (#1365).
-func checkMissingBirth(archive *glxlib.GLXFile, id, name string) []AnalysisIssue {
-	for _, eventType := range []string{glxlib.EventTypeBirth, glxlib.EventTypeBaptism, glxlib.EventTypeChristening} {
-		_, event := glxlib.FindPersonEvent(archive, id, eventType)
-		if event != nil && (event.Date != "" || event.PlaceID != "") {
-			return nil
-		}
+func checkMissingBirth(evidence *glxlib.EventEvidenceIndex, id, name string) []AnalysisIssue {
+	if hasDatedOrPlacedEvent(evidence, id, glxlib.EventTypeBirth, glxlib.EventTypeBaptism, glxlib.EventTypeChristening) {
+		return nil
 	}
 
 	return []AnalysisIssue{{
@@ -325,20 +323,31 @@ func checkMissingBirth(archive *glxlib.GLXFile, id, name string) []AnalysisIssue
 	}}
 }
 
+// hasDatedOrPlacedEvent reports whether the person has an event of their own of
+// one of the given types that says when or where it happened.
+func hasDatedOrPlacedEvent(evidence *glxlib.EventEvidenceIndex, id string, eventTypes ...string) bool {
+	return slices.ContainsFunc(eventTypes, func(eventType string) bool {
+		found := evidence.Find(id, eventType)
+
+		return found != nil && (found.Date != "" || found.Event.PlaceID != "")
+	})
+}
+
 // checkMissingDeath reports persons with a birth but no death info who are
-// unlikely to still be alive (born more than 110 years ago).
-func checkMissingDeath(archive *glxlib.GLXFile, id, name string) []AnalysisIssue {
-	_, deathEvent := glxlib.FindPersonEvent(archive, id, glxlib.EventTypeDeath)
-	if deathEvent != nil && (deathEvent.Date != "" || deathEvent.PlaceID != "") {
+// unlikely to still be alive (born more than 110 years ago). A burial or
+// cremation satisfies it, and a baptism dates the birth, whichever other events
+// the person has (#1505).
+func checkMissingDeath(evidence *glxlib.EventEvidenceIndex, id, name string) []AnalysisIssue {
+	if hasDatedOrPlacedEvent(evidence, id, glxlib.EventTypeDeath, glxlib.EventTypeBurial, glxlib.EventTypeCremation) {
 		return nil
 	}
 
-	_, birthEvent := glxlib.FindPersonEvent(archive, id, glxlib.EventTypeBirth)
-	if birthEvent == nil || birthEvent.Date == "" {
+	birth := evidence.Birth(id)
+	if birth == nil || birth.Date == "" {
 		return nil
 	}
 
-	birthYear := glxlib.ExtractFirstYear(string(birthEvent.Date))
+	birthYear := glxlib.ExtractFirstYear(string(birth.Date))
 	cutoff := time.Now().Year() - 110
 	if birthYear == 0 || birthYear > cutoff {
 		// Unknown birth year or could still be alive — skip.
@@ -354,9 +363,10 @@ func checkMissingDeath(archive *glxlib.GLXFile, id, name string) []AnalysisIssue
 	}}
 }
 
-// checkNoEvents reports persons who participate in zero events.
-func checkNoEvents(id, name string, personEvents map[string]int) []AnalysisIssue {
-	if personEvents[id] > 0 {
+// checkNoEvents reports persons who participate in zero events. A possible
+// participant, named only by an assertion, has the event (#1500).
+func checkNoEvents(evidence *glxlib.EventEvidenceIndex, id, name string) []AnalysisIssue {
+	if len(evidence.PersonEvents(id)) > 0 {
 		return nil
 	}
 
@@ -366,19 +376,4 @@ func checkNoEvents(id, name string, personEvents map[string]int) []AnalysisIssue
 		Person:   id,
 		Message:  name + " — no events (person participates in zero events)",
 	}}
-}
-
-// buildPersonEventIndex counts how many events each person participates in.
-func buildPersonEventIndex(archive *glxlib.GLXFile) map[string]int {
-	counts := make(map[string]int)
-	for _, event := range archive.Events {
-		if event == nil {
-			continue
-		}
-		for _, p := range event.Participants {
-			counts[p.Person]++
-		}
-	}
-
-	return counts
 }

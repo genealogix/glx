@@ -18,6 +18,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -49,6 +51,86 @@ type associateLink struct {
 	Label   string `json:"label"`
 	Role    string `json:"role,omitempty"`
 	Year    int    `json:"year,omitempty"`
+	// Certainty is set when the link rests on a doubtful place in an event, the
+	// person's own or the associate's: "probable", "speculative", "possible", …
+	Certainty string `json:"certainty,omitempty"`
+}
+
+// clusterSearch is one search for a person's associates: what is looked for,
+// and the links found so far by associate.
+type clusterSearch struct {
+	personID    string
+	archive     *glxlib.GLXFile
+	evidence    *glxlib.EventEvidenceIndex
+	filterPlace string
+	beforeYear  int
+	afterYear   int
+	links       map[string][]associateLink
+}
+
+func newClusterSearch(personID string, archive *glxlib.GLXFile, filterPlace string, beforeYear, afterYear int) *clusterSearch {
+	return &clusterSearch{
+		personID:    personID,
+		archive:     archive,
+		evidence:    glxlib.NewEventEvidenceIndex(archive),
+		filterPlace: filterPlace,
+		beforeYear:  beforeYear,
+		afterYear:   afterYear,
+		links:       make(map[string][]associateLink),
+	}
+}
+
+// year returns the year of an event, from its own date or an asserted one.
+func (c *clusterSearch) year(eventID string) int {
+	date, _ := c.evidence.Date(eventID)
+
+	return extractDateYear(string(date))
+}
+
+// covers reports whether the event is inside the requested years and place.
+func (c *clusterSearch) covers(event *glxlib.Event, year int) bool {
+	return yearInRange(year, c.beforeYear, c.afterYear) && eventInPlace(event, c.filterPlace, c.archive)
+}
+
+// linkCoparticipants links the person to everyone else who took part in the
+// event, if the person did. Ruled-out places are left out, and a doubtful one
+// on either side marks the link (#1457, #1500).
+func (c *clusterSearch) linkCoparticipants(eventID, linkType, label string, year int) {
+	_, own, ok := c.evidence.Participation(eventID, c.personID)
+	if !ok {
+		return
+	}
+	for _, p := range c.evidence.Participants(eventID) {
+		if p.Person == "" || p.Person == c.personID || p.Excluded() || rivalCandidates(own, p) {
+			continue
+		}
+		c.links[p.Person] = append(c.links[p.Person], associateLink{
+			Type:      linkType,
+			EventID:   eventID,
+			PlaceID:   c.archive.Events[eventID].PlaceID,
+			Label:     label,
+			Role:      p.Role,
+			Year:      year,
+			Certainty: weakerCertainty(own.Certainty(), p.Certainty()),
+		})
+	}
+}
+
+// rivalCandidates reports whether two people are candidates for one place in an
+// event: both doubtful in the same role, and at least one of them named only by
+// an assertion. Only one of them was there, so they did not meet.
+func rivalCandidates(a, b glxlib.EventParticipant) bool {
+	return a.Uncertain() && b.Uncertain() && strings.EqualFold(a.Role, b.Role) && (!a.Listed || !b.Listed)
+}
+
+// weakerCertainty returns the more doubtful of two certainties, "" being none
+// at all and "probable" the mildest doubt.
+func weakerCertainty(a, b string) string {
+	if a == "" || a == glxlib.ProofStatusProbable && b != "" {
+		return b
+	}
+
+	return a
 }
 
 // clusterResult holds the full output.
@@ -135,17 +217,16 @@ func buildClusterContext(ctx context.Context, personID string, archive *glxlib.G
 		personName = extractPersonName(person)
 	}
 
-	// Build a map of associate person ID → links
-	linkMap := make(map[string][]associateLink)
+	search := newClusterSearch(personID, archive, filterPlace, beforeYear, afterYear)
 
 	var associates []associate
 	if err := runContextPhases(
 		ctx,
-		func() { collectCensusLinks(personID, archive, linkMap, filterPlace, beforeYear, afterYear) },
-		func() { collectCensusNeighborLinks(personID, archive, linkMap, filterPlace, beforeYear, afterYear) },
-		func() { collectEventLinks(personID, archive, linkMap, filterPlace, beforeYear, afterYear) },
-		func() { collectPlaceLinks(personID, archive, linkMap, filterPlace, beforeYear, afterYear) },
-		func() { associates = buildAssociateList(linkMap, archive) },
+		search.collectCensusLinks,
+		search.collectCensusNeighborLinks,
+		search.collectEventLinks,
+		search.collectPlaceLinks,
+		func() { associates = buildAssociateList(search.links, archive) },
 	); err != nil {
 		return nil, err
 	}
@@ -158,48 +239,14 @@ func buildClusterContext(ctx context.Context, personID string, archive *glxlib.G
 }
 
 // collectCensusLinks finds people in the same census events.
-func collectCensusLinks(personID string, archive *glxlib.GLXFile, linkMap map[string][]associateLink, filterPlace string, beforeYear, afterYear int) {
-	eventIDs := sortedKeys(archive.Events)
-	for _, eventID := range eventIDs {
-		event := archive.Events[eventID]
-		if event == nil || event.Type != glxlib.EventTypeCensus {
+func (c *clusterSearch) collectCensusLinks() {
+	for _, eventID := range c.evidence.PersonEvents(c.personID) {
+		event := c.archive.Events[eventID]
+		year := c.year(eventID)
+		if event.Type != glxlib.EventTypeCensus || !c.covers(event, year) {
 			continue
 		}
-
-		if !clusterEventHasParticipant(personID, event) {
-			continue
-		}
-
-		year := extractDateYear(string(event.Date))
-		if !yearInRange(year, beforeYear, afterYear) {
-			continue
-		}
-
-		if !eventInPlace(event, filterPlace, archive) {
-			continue
-		}
-
-		label := event.Title
-		if label == "" {
-			label = fmt.Sprintf("%d Census", year)
-			if year == 0 {
-				label = "Census"
-			}
-		}
-
-		for _, p := range event.Participants {
-			if p.Person == "" || p.Person == personID {
-				continue
-			}
-			linkMap[p.Person] = append(linkMap[p.Person], associateLink{
-				Type:    linkCensusHousehold,
-				EventID: eventID,
-				PlaceID: event.PlaceID,
-				Label:   label,
-				Role:    p.Role,
-				Year:    year,
-			})
-		}
+		c.linkCoparticipants(eventID, linkCensusHousehold, censusEventLabel(event, year), year)
 	}
 }
 
@@ -208,50 +255,50 @@ func collectCensusLinks(personID string, archive *glxlib.GLXFile, linkMap map[st
 // census event the target is enumerated in, and the head of any census event
 // that lists the target as its neighbor. Only neighbors linked to a Person
 // entity can be scored; name-only neighbors are shown by glx households.
-func collectCensusNeighborLinks(personID string, archive *glxlib.GLXFile, linkMap map[string][]associateLink, filterPlace string, beforeYear, afterYear int) {
-	for _, eventID := range sortedKeys(archive.Events) {
-		event := archive.Events[eventID]
+func (c *clusterSearch) collectCensusNeighborLinks() {
+	for _, eventID := range sortedKeys(c.archive.Events) {
+		event := c.archive.Events[eventID]
 		if event == nil || event.Type != glxlib.EventTypeCensus || len(event.Neighbors) == 0 {
 			continue
 		}
-		year := extractDateYear(string(event.Date))
-		if !yearInRange(year, beforeYear, afterYear) {
-			continue
-		}
-		if !eventInPlace(event, filterPlace, archive) {
+		year := c.year(eventID)
+		if !c.covers(event, year) {
 			continue
 		}
 
 		label := censusEventLabel(event, year)
-		link := func(otherID, position string) {
-			if otherID == "" || otherID == personID {
+		link := func(otherID, position, certainty string) {
+			if otherID == "" || otherID == c.personID {
 				return
 			}
-			linkMap[otherID] = append(linkMap[otherID], associateLink{
-				Type:    linkCensusNeighbor,
-				EventID: eventID,
-				PlaceID: event.PlaceID,
-				Label:   label,
-				Role:    position,
-				Year:    year,
+			c.links[otherID] = append(c.links[otherID], associateLink{
+				Type:      linkCensusNeighbor,
+				EventID:   eventID,
+				PlaceID:   event.PlaceID,
+				Label:     label,
+				Role:      position,
+				Year:      year,
+				Certainty: certainty,
 			})
 		}
 
-		if censusHasHouseholdMember(personID, event) {
+		if participation, own, _ := c.evidence.Participation(eventID, c.personID); participation.OwnRecord {
 			for _, n := range event.Neighbors {
-				link(n.Person, neighborPositionLabel(n.Position))
+				link(n.Person, neighborPositionLabel(n.Position), own.Certainty())
 			}
 
 			continue
 		}
 		for _, n := range event.Neighbors {
-			if n.Person != personID {
+			if n.Person != c.personID {
 				continue
 			}
 			// The position is recorded relative to the event's household;
 			// seen from the target's side it runs the other way.
 			if head := censusHeadIndex(event); head >= 0 {
-				link(event.Participants[head].Person, neighborPositionLabel(invertNeighborPosition(n.Position)))
+				if _, place, ok := c.evidence.Participation(eventID, event.Participants[head].Person); ok {
+					link(event.Participants[head].Person, neighborPositionLabel(invertNeighborPosition(n.Position)), place.Certainty())
+				}
 			}
 
 			break
@@ -297,24 +344,11 @@ func neighborPositionLabel(position string) string {
 }
 
 // collectEventLinks finds people co-participating in non-census events.
-func collectEventLinks(personID string, archive *glxlib.GLXFile, linkMap map[string][]associateLink, filterPlace string, beforeYear, afterYear int) {
-	eventIDs := sortedKeys(archive.Events)
-	for _, eventID := range eventIDs {
-		event := archive.Events[eventID]
-		if event == nil || event.Type == glxlib.EventTypeCensus {
-			continue
-		}
-
-		if !clusterEventHasParticipant(personID, event) {
-			continue
-		}
-
-		year := extractDateYear(string(event.Date))
-		if !yearInRange(year, beforeYear, afterYear) {
-			continue
-		}
-
-		if !eventInPlace(event, filterPlace, archive) {
+func (c *clusterSearch) collectEventLinks() {
+	for _, eventID := range c.evidence.PersonEvents(c.personID) {
+		event := c.archive.Events[eventID]
+		year := c.year(eventID)
+		if event.Type == glxlib.EventTypeCensus || !c.covers(event, year) {
 			continue
 		}
 
@@ -330,108 +364,81 @@ func collectEventLinks(personID string, archive *glxlib.GLXFile, linkMap map[str
 				label = eventLabel
 			}
 		}
-
-		for _, p := range event.Participants {
-			if p.Person == "" || p.Person == personID {
-				continue
-			}
-			linkMap[p.Person] = append(linkMap[p.Person], associateLink{
-				Type:    linkEventCoparticipant,
-				EventID: eventID,
-				PlaceID: event.PlaceID,
-				Label:   label,
-				Role:    p.Role,
-				Year:    year,
-			})
-		}
+		c.linkCoparticipants(eventID, linkEventCoparticipant, label, year)
 	}
 }
 
-// collectPlaceLinks finds people associated with the same places in overlapping time periods.
-func collectPlaceLinks(personID string, archive *glxlib.GLXFile, linkMap map[string][]associateLink, filterPlace string, beforeYear, afterYear int) {
-	// Build: which places does the target person appear at (with years)?
-	targetPlaces := personPlaceYears(personID, archive, filterPlace)
-	if len(targetPlaces) == 0 {
-		return
-	}
-
-	// Filter target years to the requested range so overlaps outside the
-	// window are not considered.
-	filteredTargetPlaces := filterPlaceYears(targetPlaces, beforeYear, afterYear)
-	if len(filteredTargetPlaces) == 0 {
-		return
-	}
-
-	// Precompute place-year index for all persons to avoid O(P×E) rescanning.
-	placeIndex := buildPlaceYearIndex(personID, archive, filterPlace)
+// collectPlaceLinks finds people associated with the same places in overlapping
+// time periods. An overlap that needs a doubtful appearance, the person's or
+// the other's, is marked.
+func (c *clusterSearch) collectPlaceLinks() {
+	index := c.placeYears()
+	// Years outside the requested window are not considered.
+	target := filterPlaceYears(index.all[c.personID], c.beforeYear, c.afterYear)
+	sureTarget := index.sure[c.personID]
 
 	// Iterate in sorted order for deterministic output
-	sortedOtherIDs := make([]string, 0, len(placeIndex))
-	for id := range placeIndex {
-		sortedOtherIDs = append(sortedOtherIDs, id)
-	}
-	sort.Strings(sortedOtherIDs)
-	sortedPlaceIDs := make([]string, 0, len(filteredTargetPlaces))
-	for pid := range filteredTargetPlaces {
-		sortedPlaceIDs = append(sortedPlaceIDs, pid)
-	}
-	sort.Strings(sortedPlaceIDs)
-
-	for _, otherID := range sortedOtherIDs {
-		otherPlaces := placeIndex[otherID]
-		for _, placeID := range sortedPlaceIDs {
-			targetYears := filteredTargetPlaces[placeID]
-
-			otherYears, ok := otherPlaces[placeID]
-			if !ok {
+	for _, otherID := range slices.Sorted(maps.Keys(index.all)) {
+		if otherID == c.personID {
+			continue
+		}
+		for _, placeID := range slices.Sorted(maps.Keys(target)) {
+			otherYears := filterYears(index.all[otherID][placeID], c.beforeYear, c.afterYear)
+			// Skip if already linked via a census or event at this specific place
+			if !yearsOverlap(target[placeID], otherYears) || hasEventLinkAtPlace(otherID, placeID, c.links) {
 				continue
 			}
-
-			// Filter other years to the requested range as well
-			filteredOtherYears := filterYears(otherYears, beforeYear, afterYear)
-			if len(filteredOtherYears) == 0 {
-				continue
+			link := associateLink{
+				Type:    linkPlaceOverlap,
+				PlaceID: placeID,
+				Label:   fmt.Sprintf("Same place: %s (%s)", clusterResolvePlaceName(placeID, c.archive), formatYearRange(otherYears)),
 			}
-
-			// Check for temporal overlap (within 10-year window)
-			if yearsOverlap(targetYears, filteredOtherYears) {
-				// Skip if already linked via a census or event at this specific place
-				if hasEventLinkAtPlace(otherID, placeID, linkMap) {
-					continue
-				}
-
-				placeName := clusterResolvePlaceName(placeID, archive)
-				yearRange := formatYearRange(filteredOtherYears)
-
-				linkMap[otherID] = append(linkMap[otherID], associateLink{
-					Type:    linkPlaceOverlap,
-					PlaceID: placeID,
-					Label:   fmt.Sprintf("Same place: %s (%s)", placeName, yearRange),
-				})
+			sureYears := filterYears(index.sure[otherID][placeID], c.beforeYear, c.afterYear)
+			if !yearsOverlap(filterYears(sureTarget[placeID], c.beforeYear, c.afterYear), sureYears) {
+				link.Certainty = certaintyPossible
 			}
+			c.links[otherID] = append(c.links[otherID], link)
 		}
 	}
 }
 
-// buildPlaceYearIndex precomputes place-year sets for all persons except the target.
-func buildPlaceYearIndex(excludeID string, archive *glxlib.GLXFile, filterPlace string) map[string]placeYearSet {
-	index := make(map[string]placeYearSet)
-	for _, event := range archive.Events {
-		if event == nil || event.PlaceID == "" || !eventInPlace(event, filterPlace, archive) {
+// certaintyPossible is the certainty of a place overlap that needs a doubtful
+// appearance; several assertions can be behind it, so it names no status.
+const certaintyPossible = "possible"
+
+// placeYearIndex holds everyone's places with the years they appear there, in
+// all appearances and in the ones nobody doubts.
+type placeYearIndex struct {
+	all  map[string]placeYearSet
+	sure map[string]placeYearSet
+}
+
+// placeYears indexes every dated and placed event in one pass, so that
+// collectPlaceLinks does not rescan the events for each person.
+func (c *clusterSearch) placeYears() placeYearIndex {
+	index := placeYearIndex{all: make(map[string]placeYearSet), sure: make(map[string]placeYearSet)}
+	record := func(byPerson map[string]placeYearSet, personID, placeID string, year int) {
+		if byPerson[personID] == nil {
+			byPerson[personID] = make(placeYearSet)
+		}
+		byPerson[personID][placeID] = append(byPerson[personID][placeID], year)
+	}
+	for eventID, event := range c.archive.Events {
+		if event == nil || event.PlaceID == "" || !eventInPlace(event, c.filterPlace, c.archive) {
 			continue
 		}
-		year := extractDateYear(string(event.Date))
+		year := c.year(eventID)
 		if year <= 0 {
 			continue
 		}
-		for _, p := range event.Participants {
-			if p.Person == "" || p.Person == excludeID {
+		for _, p := range c.evidence.Participants(eventID) {
+			if p.Person == "" || p.Excluded() {
 				continue
 			}
-			if index[p.Person] == nil {
-				index[p.Person] = make(placeYearSet)
+			record(index.all, p.Person, event.PlaceID, year)
+			if !p.Uncertain() {
+				record(index.sure, p.Person, event.PlaceID, year)
 			}
-			index[p.Person][event.PlaceID] = append(index[p.Person][event.PlaceID], year)
 		}
 	}
 
@@ -472,27 +479,6 @@ func filterYears(years []int, beforeYear, afterYear int) []int {
 
 // placeYearSet maps place IDs to the years a person was associated with them.
 type placeYearSet map[string][]int
-
-// personPlaceYears collects all places and years a person is associated with via events.
-func personPlaceYears(personID string, archive *glxlib.GLXFile, filterPlace string) placeYearSet {
-	result := make(placeYearSet)
-
-	for _, event := range archive.Events {
-		if event == nil || event.PlaceID == "" || !eventInPlace(event, filterPlace, archive) {
-			continue
-		}
-		if !clusterEventHasParticipant(personID, event) {
-			continue
-		}
-
-		year := extractDateYear(string(event.Date))
-		if year > 0 {
-			result[event.PlaceID] = append(result[event.PlaceID], year)
-		}
-	}
-
-	return result
-}
 
 // yearsOverlap checks if two year sets have any values within 10 years of each other.
 func yearsOverlap(a, b []int) bool {
@@ -555,35 +541,24 @@ func buildAssociateList(linkMap map[string][]associateLink, archive *glxlib.GLXF
 }
 
 // computeScore calculates connection strength. Census and event links are
-// weighted higher than place-only overlaps. Multiple connections compound.
+// weighted higher than place-only overlaps. Multiple connections compound. A
+// doubtful link counts for one.
 func computeScore(links []associateLink) int {
 	score := 0
-	for _, link := range links {
-		switch link.Type {
-		case linkCensusHousehold:
+	for i := range links {
+		switch link := &links[i]; {
+		case link.Certainty != "":
+			score++
+		case link.Type == linkCensusHousehold:
 			score += 3
-		case linkCensusNeighbor, linkEventCoparticipant:
+		case link.Type == linkCensusNeighbor, link.Type == linkEventCoparticipant:
 			score += 2
-		case linkPlaceOverlap:
-			score += 1
+		case link.Type == linkPlaceOverlap:
+			score++
 		}
 	}
 
 	return score
-}
-
-// clusterEventHasParticipant checks if a person participates in an event.
-func clusterEventHasParticipant(personID string, event *glxlib.Event) bool {
-	if event == nil {
-		return false
-	}
-	for _, p := range event.Participants {
-		if p.Person == personID {
-			return true
-		}
-	}
-
-	return false
 }
 
 // eventInPlace filters observations before they are reduced to years. A
@@ -661,6 +636,9 @@ func printClusterText(result *clusterResult) {
 					line := fmt.Sprintf("    %s (%s)", assoc.PersonName, assoc.PersonID)
 					if link.Role != "" {
 						line += " — " + link.Role
+					}
+					if link.Certainty != "" {
+						line += " " + glxlib.UncertainMarker
 					}
 					line += fmt.Sprintf("  [%s]", link.Label)
 					if assoc.Score > 0 {

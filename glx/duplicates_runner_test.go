@@ -36,7 +36,7 @@ func TestFindDuplicates_Integration_TextOutput(t *testing.T) {
 	writeTestPersonFull(t, dir, "person-robert-webb", "Robert Webb", "1815", "place-va")
 
 	output := captureStdout(t, func() {
-		err := findDuplicates(dir, 0.4, "", false)
+		err := findDuplicates(dir, 0.4, "", false, false)
 		require.NoError(t, err)
 	})
 
@@ -53,7 +53,7 @@ func TestFindDuplicates_Integration_JSONOutput(t *testing.T) {
 	writeTestPersonFull(t, dir, "person-robert-webb", "Robert Webb", "1815", "place-va")
 
 	output := captureStdout(t, func() {
-		err := findDuplicates(dir, 0.4, "", true)
+		err := findDuplicates(dir, 0.4, "", true, false)
 		require.NoError(t, err)
 	})
 
@@ -70,7 +70,7 @@ func TestFindDuplicates_Integration_PersonFilter(t *testing.T) {
 	writeTestPersonFull(t, dir, "person-robert-webb", "Robert Webb", "1815", "place-va")
 	writeTestPerson(t, dir, "person-john-smith", "John Smith", "1830")
 
-	err := findDuplicates(dir, 0.4, "person-r-webb", false)
+	err := findDuplicates(dir, 0.4, "person-r-webb", false, false)
 	assert.NoError(t, err)
 }
 
@@ -78,7 +78,7 @@ func TestFindDuplicates_Integration_EmptyArchive(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "persons"), 0o755))
 
-	err := findDuplicates(dir, 0.6, "", false)
+	err := findDuplicates(dir, 0.6, "", false, false)
 	assert.NoError(t, err)
 }
 
@@ -89,21 +89,21 @@ func TestFindDuplicates_Integration_NoDuplicates(t *testing.T) {
 	writeTestPerson(t, dir, "person-john", "John Smith", "1850")
 	writeTestPerson(t, dir, "person-mary", "Mary Johnson", "1832")
 
-	err := findDuplicates(dir, 0.9, "", false)
+	err := findDuplicates(dir, 0.9, "", false, false)
 	assert.NoError(t, err)
 }
 
 func TestFindDuplicates_Integration_InvalidPath(t *testing.T) {
-	err := findDuplicates("/nonexistent/path", 0.6, "", false)
+	err := findDuplicates("/nonexistent/path", 0.6, "", false, false)
 	assert.Error(t, err)
 }
 
 func TestFindDuplicates_Integration_InvalidThreshold(t *testing.T) {
-	err := findDuplicates(".", 1.5, "", false)
+	err := findDuplicates(".", 1.5, "", false, false)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "--threshold must be between 0.0 and 1.0")
 
-	err = findDuplicates(".", -0.1, "", false)
+	err = findDuplicates(".", -0.1, "", false, false)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "--threshold must be between 0.0 and 1.0")
 }
@@ -136,7 +136,7 @@ func TestFindDuplicates_Integration_AgeImplausibleSuppressed(t *testing.T) {
 		[]byte("relationships:\n  rel-father-child:\n    type: parent_child\n    participants:\n      - person: person-hans-father\n        role: parent\n      - person: person-anna-child\n        role: child\n"), 0o644))
 
 	output := captureStdout(t, func() {
-		err := findDuplicates(dir, 0.0, "", true)
+		err := findDuplicates(dir, 0.0, "", true, false)
 		require.NoError(t, err)
 	})
 

@@ -169,7 +169,7 @@ func AnalyzeConflicts(archive *GLXFile, opts ConflictAnalysisOptions) ([]Conflic
 		}
 		ids = []string{opts.PersonID}
 	}
-	index := newPersonFactIndex(prepared, ids)
+	index := newPersonFactIndex(prepared, ids, true)
 	var findings []ConflictFinding
 	for _, id := range ids {
 		if prepared.Persons[id] == nil {

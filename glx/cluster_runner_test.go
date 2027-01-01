@@ -561,20 +561,6 @@ func TestBuildCluster_PlaceDescendantFilter(t *testing.T) {
 	assert.Equal(t, "person-mary", result.Associates[0].PersonID)
 }
 
-func TestClusterEventHasParticipant(t *testing.T) {
-	event := &glxlib.Event{
-		Participants: []glxlib.Participant{
-			{Person: "person-john", Role: "head"},
-			{Person: "person-mary", Role: "wife"},
-		},
-	}
-
-	assert.True(t, clusterEventHasParticipant("person-john", event))
-	assert.True(t, clusterEventHasParticipant("person-mary", event))
-	assert.False(t, clusterEventHasParticipant("person-bob", event))
-	assert.False(t, clusterEventHasParticipant("person-john", nil))
-}
-
 func TestBuildCluster_NilEventSkipped(t *testing.T) {
 	archive := &glxlib.GLXFile{
 		Persons: map[string]*glxlib.Person{

@@ -31,7 +31,11 @@ type researchScope struct {
 	participants []Participant
 }
 
-func newPersonFactIndex(archive *GLXFile, personIDs []string) *personFactIndex {
+// newPersonFactIndex files every assertion under the people it says something
+// about. With ownPlaceOnly, an assertion about who took part in an event goes
+// only to the person it names: a doubtful godparent is no dispute about the
+// child or the father (#1486).
+func newPersonFactIndex(archive *GLXFile, personIDs []string, ownPlaceOnly bool) *personFactIndex {
 	wanted := make(map[string]bool, len(personIDs))
 	for _, id := range personIDs {
 		wanted[id] = true
@@ -65,7 +69,7 @@ func newPersonFactIndex(archive *GLXFile, personIDs []string) *personFactIndex {
 		}
 		event := events[a.Subject.Event]
 		for _, p := range event.participants {
-			if seen[p.Person] {
+			if seen[p.Person] || ownPlaceOnly && a.Participant != nil && a.Participant.Person != p.Person {
 				continue
 			}
 			index.assertions[p.Person] = append(index.assertions[p.Person], proofAssertion{id: id, a: a, subjectID: a.Subject.Event, eventType: event.kind, personRole: p.Role})
