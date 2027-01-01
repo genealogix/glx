@@ -1257,15 +1257,17 @@ func TestRoundtrip_ChildLinkNotesStayWithTheirFamily(t *testing.T) {
 		"both parents shared": {[]string{wife, husband}, husband + wife},
 	} {
 		t.Run(name, func(t *testing.T) {
-			child, families := "1 FAMC @F9@\n", "0 @F9@ FAM\n"+tc.couple+"1 CHIL @I4@\n"
+			var child, families strings.Builder
+			child.WriteString("1 FAMC @F9@\n")
+			families.WriteString("0 @F9@ FAM\n" + tc.couple + "1 CHIL @I4@\n")
 			for i, parent := range tc.disproven {
-				child += fmt.Sprintf("1 FAMC @F%d@\n2 STAT DISPROVEN\n", i)
-				families += fmt.Sprintf("0 @F%d@ FAM\n%s1 CHIL @I4@\n", i, parent)
+				fmt.Fprintf(&child, "1 FAMC @F%d@\n2 STAT DISPROVEN\n", i)
+				fmt.Fprintf(&families, "0 @F%d@ FAM\n%s1 CHIL @I4@\n", i, parent)
 			}
 			archive, _, err := ImportGEDCOM(strings.NewReader("0 HEAD\n1 GEDC\n2 VERS 7.0\n"+
 				"0 @I1@ INDI\n1 NAME Abel /Example/\n1 SEX M\n0 @I2@ INDI\n1 NAME Beth /Sample/\n1 SEX F\n"+
 				"0 @I3@ INDI\n1 NAME Carl /Specimen/\n1 SEX M\n0 @I4@ INDI\n1 NAME Dora /Example/\n"+
-				child+families+"0 TRLR\n"), nil)
+				child.String()+families.String()+"0 TRLR\n"), nil)
 			require.NoError(t, err)
 
 			exported, result, err := ExportGEDCOM(archive, GEDCOM70, nil)

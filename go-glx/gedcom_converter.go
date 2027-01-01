@@ -151,7 +151,8 @@ func (conv *ConversionContext) Convert(records []*GEDCOMRecord) error {
 				if len(link.Notes) > 0 {
 					conv.addWarning(link.Line, GedcomTagFamc, fmt.Sprintf(
 						"Status and notes of %s (%s) as a child of family %s dropped: family not found or has no parents",
-						PersonDisplayName(conv.GLX.Persons[link.PersonID]), link.PersonID, link.FamilyRef))
+						PersonDisplayName(conv.GLX.Persons[link.PersonID]), link.PersonID, link.FamilyRef,
+					))
 				}
 
 				continue
@@ -160,7 +161,8 @@ func (conv *ConversionContext) Convert(records []*GEDCOMRecord) error {
 			if strings.EqualFold(link.Status, "disproven") {
 				conv.addWarning(link.Line, GedcomTagStat, fmt.Sprintf(
 					"%s (%s) is marked DISPROVEN as a child of family %s but is imported as one; the status is kept in the relationship's notes",
-					PersonDisplayName(conv.GLX.Persons[link.PersonID]), link.PersonID, link.FamilyRef))
+					PersonDisplayName(conv.GLX.Persons[link.PersonID]), link.PersonID, link.FamilyRef,
+				))
 			}
 
 			// Determine relationship type based on PEDI
