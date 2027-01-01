@@ -45,12 +45,18 @@ func displayDate(date string) string {
 // formatReadableDate converts ISO dates to readable text:
 //   - "1863-06-18" → "June 18, 1863"
 //   - "1850-03"    → "March 1850"
+//   - "JULIAN 1689-12-27" → "December 27, 1689 (Julian)"
 //
-// A BCE suffix is kept after the readable body ("March 15, 0044 BCE").
+// A calendar prefix is moved behind the readable body as a calendar label
+// (calendarLabel), so a Julian date reads like a Gregorian one and still says
+// which calendar it is in. A BCE suffix is kept after the readable body ("March 15, 0044 BCE").
 // Returns the input unchanged for other formats, and for an ISO date the
 // grammar rejects.
 func formatReadableDate(s string) string {
 	s = strings.TrimSpace(s)
+	if prefix, body := glxdate.SplitCalendarPrefix(s); prefix != "" {
+		return formatReadableDate(body) + calendarLabel(prefix)
+	}
 	if body, isBCE := strings.CutSuffix(s, " BCE"); isBCE {
 		return formatReadableDate(body) + " BCE"
 	}
@@ -80,6 +86,25 @@ func formatReadableDate(s string) string {
 	}
 
 	return s
+}
+
+// calendarLabel returns the label that follows a readable date written in a
+// calendar other than the Gregorian: " (Julian)", " (Hebrew)",
+// " (French Republican)", or " (<name> calendar)" for an extension calendar
+// such as "_SHAKA". The Gregorian calendar (an empty prefix) has no label.
+func calendarLabel(prefix string) string {
+	switch prefix {
+	case "":
+		return ""
+	case glxdate.PrefixJulian:
+		return " (Julian)"
+	case glxdate.PrefixHebrew:
+		return " (Hebrew)"
+	case glxdate.PrefixFrenchRepublican:
+		return " (French Republican)"
+	}
+
+	return " (" + strings.ToLower(strings.TrimPrefix(prefix, "_")) + " calendar)"
 }
 
 // isFullDate checks if a date string is a full YYYY-MM-DD date.

@@ -121,7 +121,8 @@ func collectPersonStates(archive *GLXFile, events []personSourceInfo) []string {
 // buildStateCensusRecords generates expected state census records based on
 // the person's associated states and birth/death years. The archive parameter
 // is used for place-based matching of events; pass nil if not available.
-func buildStateCensusRecords(birthYear, deathYear int, states []string, sources, events []personSourceInfo, archive *GLXFile) []CoverageRecord {
+func buildStateCensusRecords(birth censusBirth, deathYear int, states []string, sources, events []personSourceInfo, archive *GLXFile) []CoverageRecord {
+	birthYear := birth.year
 	if birthYear == 0 {
 		return nil
 	}
@@ -143,7 +144,7 @@ func buildStateCensusRecords(birthYear, deathYear int, states []string, sources,
 				continue
 			}
 			age := year - birthYear
-			label := fmt.Sprintf("%d %s State Census (age ~%d)", year, state, age)
+			label := fmt.Sprintf("%d %s State Census (%s)", year, state, censusAgeText(age, birth.bound))
 
 			rec := CoverageRecord{
 				Category: coverageCategoryCensus,

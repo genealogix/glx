@@ -51,6 +51,10 @@ const (
 	standingStatusDisputed     = "disputed"
 )
 
+// relationshipPropertyType is the property a relationship-subject assertion
+// uses to assert the relationship's own type.
+const relationshipPropertyType = "type"
+
 // hypotheticalAssertionConfidence holds the confidence values that mark an
 // assertion as a hypothesis. "low" is the standard vocabulary's weakest level;
 // "tentative" and "disputed" are legacy confidence tokens that carried the same
@@ -136,8 +140,9 @@ func StandingFromAssertions(assertions []*Assertion) RelationshipStanding {
 //
 // Only assertions about the relationship's existence count: an assertion whose
 // subject is the relationship and that has no `property` (an existential
-// assertion), or that names a `participant` (it asserts that person's place in
-// the relationship). An assertion about one of the relationship's properties
+// assertion), one asserting the relationship's own `type` or `exists: true`
+// (see relationshipExistenceAssertion), or one that names a
+// `participant` (it asserts that person's place in the relationship). An assertion about one of the relationship's properties
 // (say a disproven start date) says nothing about whether the people were
 // related, so it is ignored.
 type RelationshipStandingIndex struct {
@@ -188,7 +193,7 @@ func buildRelationshipStandingIndex(archive *GLXFile, canceled func() error) (*R
 			return nil, err
 		}
 		a := archive.Assertions[id]
-		if a == nil || a.Subject.Relationship == "" || a.Property != "" {
+		if a == nil || a.Subject.Relationship == "" || (a.Property != "" && !relationshipExistenceAssertion(a, archive)) {
 			continue
 		}
 		relID := a.Subject.Relationship
@@ -211,6 +216,29 @@ func buildRelationshipStandingIndex(archive *GLXFile, canceled func() error) (*R
 
 	return idx, nil
 }
+
+// relationshipExistenceAssertion reports whether a relationship-subject
+// assertion with a property still claims the relationship exists as recorded,
+// so it weighs on the relationship's standing like an existential assertion:
+// one asserting the relationship's own type (`property: type`, value the
+// recorded type), or `property: exists` with value `true`, which is how
+// `glx add assertion` records an existential claim (#1593).
+func relationshipExistenceAssertion(a *Assertion, archive *GLXFile) bool {
+	value := strings.TrimSpace(a.Value)
+	if strings.EqualFold(a.Property, relationshipPropertyExists) {
+		return strings.EqualFold(value, "true") || strings.EqualFold(value, "yes")
+	}
+	if a.Property != relationshipPropertyType || value == "" {
+		return false
+	}
+	rel := archive.Relationships[a.Subject.Relationship]
+
+	return rel != nil && strings.EqualFold(value, rel.Type)
+}
+
+// relationshipPropertyExists is the property `glx add assertion` users write
+// to claim that a relationship exists (`--property exists --value true`).
+const relationshipPropertyExists = "exists"
 
 // Relationship returns the standing of a relationship as a whole: its
 // existential assertions plus every participant assertion.
