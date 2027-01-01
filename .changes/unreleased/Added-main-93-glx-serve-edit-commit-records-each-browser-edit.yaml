@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  **`glx serve --edit --commit`: record each browser edit in Git** — Every person added or edited and every relationship added in the browser becomes one commit on the current branch, with a message such as `Add person: Jane Webb`. The commit holds only the file that change wrote, so other modified or staged files are left alone. Nothing is pushed and no `git` binary is needed. If a commit cannot be made (an unfinished merge, say), the change stays saved and the page says why.
+time: '2027-01-01T00:00:02Z'
+custom:
+  Issue: '#93'

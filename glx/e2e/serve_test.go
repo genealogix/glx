@@ -265,3 +265,33 @@ func TestServe_EditRefusesSingleFileArchive(t *testing.T) {
 
 	assertExitWithStderr(t, runGLX(t, archive, "serve", "--edit", "archive.glx"), "needs a multi-file (directory) archive")
 }
+
+func TestServe_CommitRecordsEditsInGit(t *testing.T) {
+	archive := copyExample(t, "basic-family")
+	gitIn := func(args ...string) string {
+		out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", archive}, args...)...).CombinedOutput()
+		require.NoError(t, err, "git %v: %s", args, out)
+
+		return strings.TrimSpace(string(out))
+	}
+	gitIn("init")
+	gitIn("config", "user.name", "Test Researcher")
+	gitIn("config", "user.email", "researcher@example.com")
+	gitIn("config", "commit.gpgsign", "false")
+	gitIn("config", "core.autocrlf", "false")
+	gitIn("add", ".")
+	gitIn("commit", "-m", "Initial archive")
+
+	assertExitWithStderr(t, runGLX(t, archive, "serve", "--commit"), "needs --edit")
+
+	v := startServe(t, archive, "--edit", "--commit")
+	assert.Contains(t, v.stdout.String(), "as Test Researcher <researcher@example.com>")
+
+	status, body := v.sendJSON(t, http.MethodPost, "/api/persons", map[string]any{
+		"name": map[string]any{"given": "Eliza", "surname": "Thompson"},
+	})
+	require.Equal(t, http.StatusCreated, status, body)
+	assert.NotContains(t, body, "historyError")
+	assert.Equal(t, "Add person: Eliza Thompson", gitIn("log", "-1", "--format=%s"))
+	assert.Empty(t, gitIn("status", "--porcelain"))
+}

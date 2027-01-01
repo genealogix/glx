@@ -105,6 +105,13 @@ var (
 	ErrAddPropertyFormat                   = errors.New("--property must be in the form key=value")
 	ErrAddPropertyUnknown                  = errors.New("property not defined in the vocabulary")
 	ErrAddPropertyRepeated                 = errors.New("property given more than once but is not multi-value")
+	ErrSetIDRequired                       = errors.New("an entity ID is required")
+	ErrSetNothingToChange                  = errors.New("nothing to change: give at least one field flag")
+	ErrSetPropertyNotSet                   = errors.New("--unset-property names a property the entity does not have")
+	ErrSetPropertySetAndUnset              = errors.New("property both set and unset")
+	ErrSetFieldNotSet                      = errors.New("flag removes a field the entity does not have")
+	ErrSetEntityAmbiguous                  = errors.New("entity is defined in more than one file")
+	ErrSetNoteBlank                        = errors.New("--note needs some text")
 
 	// `glx evidence` errors
 	ErrEvidenceUnknownFormat = errors.New("unknown output format (must be 'text' or 'json')")
@@ -142,6 +149,17 @@ var (
 	ErrServeRelationshipSelfLink = errors.New("a person cannot be related to themselves")
 	ErrServePropertyNotSimple    = errors.New("property is not a single value; edit it in a text editor")
 	ErrServeSerializePerson      = errors.New("serializing person")
+	ErrServeCommitNeedsEdit      = errors.New("--commit records changes made in the browser, so it needs --edit")
+	ErrServeCommitNoRepo         = errors.New("--commit needs an archive inside a Git repository; run 'git init' and commit the archive first")
+	ErrServeCommitNoCommits      = errors.New("the Git repository has no commits yet; commit the archive first (git add . && git commit -m \"Initial archive\")")
+	ErrServeCommitDetached       = errors.New("no Git branch is checked out (detached HEAD); switch to a branch first")
+	ErrServeCommitNoIdentity     = errors.New("git does not know who you are; set user.name and user.email with 'git config'")
+	ErrServeCommitSigning        = errors.New("commit.gpgSign is on and --commit cannot sign commits; serve without --commit and commit with git")
+	ErrServeCommitUnfinished     = errors.New("a Git merge, rebase, cherry-pick or revert is unfinished; finish it first")
+	ErrServeCommitConflicts      = errors.New("the Git index has unresolved conflicts; resolve them first")
+	ErrServeCommitNotDirectory   = errors.New("directory is a symlink or submodule in Git, which --commit does not write through")
+	ErrServeCommitLocked         = errors.New("another Git process is using the repository (index.lock exists)")
+	ErrServeCommitIgnored        = errors.New("file is excluded by .gitignore")
 
 	// `glx cache` errors
 	ErrCacheNotDirectory = errors.New("binary cache is only supported for multi-file (directory) archives")

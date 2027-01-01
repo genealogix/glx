@@ -292,6 +292,7 @@ func init() {
 	rootCmd.AddCommand(migrateCmd)
 	rootCmd.AddCommand(linkCmd)
 	rootCmd.AddCommand(addCmd)
+	rootCmd.AddCommand(setCmd)
 	rootCmd.AddCommand(publishCmd)
 	rootCmd.AddCommand(serveCmd)
 	rootCmd.AddCommand(cacheCmd)
@@ -461,7 +462,9 @@ persons' data on export. A person is treated as living when their ` + "`living: 
 property is set, or — under the fallback heuristic — when no recorded death,
 burial, or cremation event exists and their most recent known birth year is
 less than 100 years ago. When birth records conflict, the most recent year is
-used so the filter errs toward redaction.
+used so the filter errs toward redaction. A person imported with a GEDCOM RESN
+of CONFIDENTIAL or PRIVACY is also treated as living, whatever their birth year,
+unless a death, burial, or cremation is recorded or ` + "`living: false`" + ` is set.
 
 Redaction replaces the person's name with "Living", strips all other
 properties (occupation, residence, religion, etc.), and clears notes.
@@ -511,7 +514,7 @@ func init() {
 	exportCmd.Flags().StringVarP(&exportOutput, "output", "o", "", "Output file path (required)")
 	exportCmd.Flags().StringVarP(&exportFormat, "format", "f", ExportFormat551, "Export format: 551, 70, or jsonld")
 	exportCmd.Flags().BoolVarP(&exportVerbose, "verbose", "v", false, "Verbose output")
-	exportCmd.Flags().BoolVar(&exportPrivatizeLiving, "privatize-living", false, "Redact living persons (explicit living: true, or no death/burial/cremation event and born <100 years ago)")
+	exportCmd.Flags().BoolVar(&exportPrivatizeLiving, "privatize-living", false, "Redact living persons (explicit living: true, or no death/burial/cremation event and either born <100 years ago or marked RESN CONFIDENTIAL/PRIVACY)")
 
 	_ = exportCmd.MarkFlagRequired("output")
 }
@@ -1215,8 +1218,10 @@ rules as export --privatize-living: a person is treated as living when their
 living: true property is set, or — under the fallback heuristic — when no
 recorded death, burial, or cremation event exists (regardless of whether the
 event has a date) and their most recent known birth year is less than 100
-years ago. Use --embed-media to inline images as base64 for a fully
-self-contained set of pages.`,
+years ago. A person imported with a GEDCOM RESN of CONFIDENTIAL or PRIVACY is
+also treated as living, whatever their birth year, unless a death, burial, or
+cremation is recorded or living: false is set. Use --embed-media to inline
+images as base64 for a fully self-contained set of pages.`,
 	Example: `  # Generate a site in ./site
   glx publish --archive . --output ./site
 
@@ -1234,7 +1239,7 @@ func init() {
 	publishCmd.Flags().StringVarP(&publishOutput, "output", "o", "./site", "Output directory for the generated site")
 	publishCmd.Flags().StringVar(&publishTitle, "title", "", "Site title (default \"GLX Family Archive\")")
 	publishCmd.Flags().BoolVar(&publishEmbedMedia, "embed-media", false, "Embed images as base64 for fully self-contained pages")
-	publishCmd.Flags().BoolVar(&publishLiving, "living", false, "Redact living persons (explicit living: true, or no death/burial/cremation event and born <100 years ago)")
+	publishCmd.Flags().BoolVar(&publishLiving, "living", false, "Redact living persons (explicit living: true, or no death/burial/cremation event and either born <100 years ago or marked RESN CONFIDENTIAL/PRIVACY)")
 }
 
 func runPublish(_ *cobra.Command, _ []string) error {
@@ -2538,9 +2543,10 @@ func runLink(_ *cobra.Command, args []string) error {
 // ============================================================================
 
 var (
-	serveHost string
-	servePort int
-	serveEdit bool
+	serveHost   string
+	servePort   int
+	serveEdit   bool
+	serveCommit bool
 )
 
 var serveCmd = &cobra.Command{
@@ -2566,6 +2572,13 @@ the same checks as 'glx add person' and 'glx add relationship' and write the
 same files; an edit rewrites only that person's file, and is refused if the
 file changed since the page loaded. Editing needs a multi-file directory.
 
+With --edit --commit, each of those changes is also recorded as one Git commit
+on the current branch, with a message such as "Add person: Jane Webb". The
+commit holds only the file that change wrote; anything else you have changed or
+staged is left alone. Nothing is pushed, and Git hooks are not run. The archive
+must already be committed to a Git repository, with user.name and user.email
+set. If a commit cannot be made, the change stays saved and the page says why.
+
 Accepts either a multi-file directory or a single .glx file.
 If no path is given, the current directory is used.`,
 	Example: `  # Serve the current directory on the default port
@@ -2581,7 +2594,10 @@ If no path is given, the current directory is used.`,
   glx serve --port 0
 
   # Allow adding and editing people in the browser
-  glx serve my-family-archive --edit`,
+  glx serve my-family-archive --edit
+
+  # Also record each change as a Git commit
+  glx serve my-family-archive --edit --commit`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: runServe,
 }
@@ -2590,6 +2606,7 @@ func init() {
 	serveCmd.Flags().StringVar(&serveHost, "host", serveDefaultHost, "Host/interface to bind (use 127.0.0.1 to keep the viewer local)")
 	serveCmd.Flags().IntVarP(&servePort, "port", "p", serveDefaultPort, "Port to listen on (0 picks any free port)")
 	serveCmd.Flags().BoolVar(&serveEdit, "edit", false, "Allow adding and editing people and relationships (directory archives only)")
+	serveCmd.Flags().BoolVar(&serveCommit, "commit", false, "Record each change made with --edit as a Git commit")
 }
 
 func runServe(_ *cobra.Command, args []string) error {
@@ -2603,6 +2620,7 @@ func runServe(_ *cobra.Command, args []string) error {
 		Host:        serveHost,
 		Port:        servePort,
 		Edit:        serveEdit,
+		Commit:      serveCommit,
 	})
 }
 

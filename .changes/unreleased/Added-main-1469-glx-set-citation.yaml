@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  **`glx set citation`** — Change an existing citation's `text_from_source`, `locator`, `url`, `accessed` or `source_date`, its source or repository, or append notes, keeping every field not named. `glx add citation --force` was the only route before, and it dropped any property not re-sent. The flags match `glx add citation` and run the same date, reference and whole-archive checks; an empty value removes a property or the repository. Only the citation's file is rewritten, at the YAML level: a value equal to the current one leaves the file byte-identical, and a changed one keeps its quoting and any comment on its line. `glx set` refuses a blank `--note`.
+time: '2027-01-01T00:00:00Z'
+custom:
+  Issue: '#1469'
