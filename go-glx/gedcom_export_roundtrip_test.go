@@ -1680,6 +1680,252 @@ func TestRoundtrip_MultiplePersonNotes(t *testing.T) {
 	assert.Equal(t, "Third note about Jane", person2.Notes[2])
 }
 
+// TestRoundtrip_PersonCitations checks that a SOUR on the INDI itself, which
+// documents the person rather than one fact, survives import and export.
+func TestRoundtrip_PersonCitations(t *testing.T) {
+	gedcom := `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @I1@ INDI
+1 NAME Jane /Doe/
+1 SOUR @S1@
+2 PAGE folio 12
+1 SOUR @S2@
+0 @S1@ SOUR
+1 TITL Parish register
+0 @S2@ SOUR
+1 TITL Family letters
+0 TRLR
+`
+	archive, _, err := ImportGEDCOM(strings.NewReader(gedcom), nil)
+	require.NoError(t, err)
+	require.Len(t, archive.Assertions, 1)
+	for _, a := range archive.Assertions {
+		assert.NotEmpty(t, a.Subject.Person)
+		assert.Empty(t, a.Property, "the citation attests the person, not a property")
+		assert.Len(t, a.Citations, 1)
+		assert.Len(t, a.Sources, 1)
+	}
+
+	exported, _, err := ExportGEDCOM(archive, GEDCOM70, nil)
+	require.NoError(t, err)
+	_, indi, _ := strings.Cut(string(exported), " INDI\n")
+	indi, _, _ = strings.Cut(indi, "\n0 ")
+	assert.Equal(t, 2, strings.Count(indi, "\n1 SOUR @"), indi)
+	assert.Contains(t, indi, "\n2 PAGE folio 12")
+}
+
+// TestExportGEDCOM_PersonSourceAlsoAsserted checks that evidence listed on a
+// person is not written again for an existential assertion that cites it, and is
+// written only with the NOTE when that assertion is disproven, dated or has notes.
+func TestExportGEDCOM_PersonSourceAlsoAsserted(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status string
+		date   DateString
+		notes  NoteList
+		note   string
+	}{
+		"proven":          {status: "proven"},
+		"proven dated":    {status: "proven", date: "1900", note: "Supports existence of this person, date 1900"},
+		"proven notes":    {status: "proven", notes: NoteList{"In the index"}, note: "Supports existence of this person. In the index"},
+		"no status dated": {date: "ABT 1900", note: "Supports existence of this person, date ABT 1900"},
+		"disproven":       {status: "disproven", note: "Disproven: existence of this person"},
+		"disproven dated": {status: "disproven", date: "1900", note: "Disproven: existence of this person, date 1900"},
+		"disproven abbreviated date": {
+			status: "disproven", date: "c. 1900", notes: NoteList{"Wrong Jane"},
+			note: `Disproven: existence of this person, date "c. 1900". Wrong Jane`,
+		},
+		"speculative": {
+			status: "speculative", date: "1900", notes: NoteList{"Age fits"},
+			note: "Speculative: existence of this person, date 1900. Age fits",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			noteLine := ""
+			if tc.note != "" {
+				noteLine = "\n2 NOTE " + tc.note
+			}
+			want := "1 SOUR @S1@" + noteLine + "\n1 SOUR @S1@\n2 PAGE folio 12" + noteLine
+			archive := &GLXFile{
+				Persons: map[string]*Person{"person-jane": {Properties: map[string]any{
+					PropertySources:   []string{"source-register"},
+					PropertyCitations: []string{"citation-folio"},
+				}}},
+				Sources: map[string]*Source{"source-register": {Title: "Parish register"}},
+				Citations: map[string]*Citation{"citation-folio": {
+					SourceID: "source-register", Properties: map[string]any{"locator": "folio 12"},
+				}},
+				Assertions: map[string]*Assertion{"assertion-jane": {
+					Subject: EntityRef{Person: "person-jane"}, Status: tc.status,
+					Date: tc.date, Notes: tc.notes,
+					Sources: []string{"source-register"}, Citations: []string{"citation-folio"},
+				}},
+			}
+			exported, _, err := ExportGEDCOM(archive, GEDCOM70, nil)
+			require.NoError(t, err)
+			_, indi, _ := strings.Cut(string(exported), " INDI\n")
+			indi, _, _ = strings.Cut(indi, "\n0 ")
+			assert.Equal(t, want, indi)
+		})
+	}
+}
+
+// TestRoundtrip_ExistentialAssertionStanding checks that the standing export
+// writes as a NOTE is read back, so rejected evidence does not return as support.
+func TestRoundtrip_ExistentialAssertionStanding(t *testing.T) {
+	for name, want := range map[string]Assertion{
+		"disproven":       {Status: "disproven"},
+		"disproven dated": {Status: "disproven", Date: "ABT 1900", Notes: NoteList{"Wrong Jane. See the will"}},
+		"speculative":     {Status: "speculative", Confidence: "medium", Date: "1900"},
+		"low confidence":  {Confidence: "low", Notes: NoteList{"Age fits"}},
+		"supported dated": {Date: "1900"},
+		"interpreted":     {Status: "disproven", Date: "INT 1900 (ca. 1900)"},
+		"interpreted with notes": {
+			Status: "disproven", Date: "INT 1900 (ca. 1900, acc. to Jane)", Notes: NoteList{"Wrong Jane. See the will (p. 2)"},
+		},
+		"invalid date":                {Status: "disproven", Date: "unknown", Notes: NoteList{"Wrong Jane. See the will"}},
+		"abbreviated date":            {Status: "disproven", Date: "c. 1900"},
+		"abbreviated date with notes": {Status: "disproven", Date: "Abt. 1900", Notes: NoteList{"Wrong Jane. See the will"}},
+		"date ending in a period":     {Status: "disproven", Date: "1900 ca.", Notes: NoteList{"Wrong Jane"}},
+		"quoted date": {
+			Status: "disproven", Date: `"c. 1900" \ or "later"`, Notes: NoteList{`Wrong "Jane". See the will`},
+		},
+		"long notes": {Status: "disproven", Notes: NoteList{strings.Repeat("A long argument ", 40) + "ends\nhere"}},
+	} {
+		for _, version := range []GEDCOMVersion{GEDCOM551, GEDCOM70} {
+			t.Run(fmt.Sprint(name, " ", version), func(t *testing.T) {
+				rival := want
+				rival.Subject = EntityRef{Person: "person-jane"}
+				rival.Sources = []string{"source-letters"}
+				rival.Citations = []string{"citation-folio"}
+				archive := &GLXFile{
+					Persons: map[string]*Person{"person-jane": {}},
+					Sources: map[string]*Source{
+						"source-letters":  {Title: "Family letters"},
+						"source-register": {Title: "Parish register"},
+					},
+					Citations: map[string]*Citation{"citation-folio": {
+						SourceID: "source-letters", Properties: map[string]any{"locator": "folio 12"},
+						Notes: NoteList{"Torn page"},
+					}},
+					Assertions: map[string]*Assertion{
+						"assertion-rival": &rival,
+						"assertion-plain": {Subject: EntityRef{Person: "person-jane"}, Sources: []string{"source-register"}},
+					},
+				}
+				exported, _, err := ExportGEDCOM(archive, version, nil)
+				require.NoError(t, err)
+				imported, _, err := ImportGEDCOM(strings.NewReader(string(exported)), nil)
+				require.NoError(t, err)
+
+				require.Len(t, imported.Assertions, 2)
+				for _, a := range imported.Assertions {
+					require.Len(t, a.Sources, 1, "the source stays bare, without a citation for the NOTE")
+					if imported.Sources[a.Sources[0]].Title == "Parish register" {
+						assert.Equal(t, Assertion{Subject: a.Subject, Sources: a.Sources}, *a)
+
+						continue
+					}
+					require.Len(t, a.Citations, 1)
+					assert.Equal(t, NoteList{"Torn page"}, imported.Citations[a.Citations[0]].Notes)
+					got := *a
+					got.Subject, got.Sources, got.Citations = EntityRef{}, nil, nil
+					assert.Equal(t, want, got)
+				}
+			})
+		}
+	}
+}
+
+// TestRoundtrip_ExistentialAssertionBlankNotes checks that notes without text
+// leave no trace in the NOTE, so rejected evidence does not return as support.
+func TestRoundtrip_ExistentialAssertionBlankNotes(t *testing.T) {
+	for _, notes := range []NoteList{{""}, {" "}, {"", "\n"}} {
+		t.Run(fmt.Sprintf("%q", notes), func(t *testing.T) {
+			exported, got, _ := roundtripExistential(t, &Assertion{Status: "disproven", Notes: notes})
+			assert.Contains(t, exported, "\n2 NOTE Disproven: existence of this person\n")
+			assert.Equal(t, Assertion{Status: "disproven"}, got)
+
+			exported, _, _ = roundtripExistential(t, &Assertion{Status: "proven", Notes: notes})
+			assert.NotContains(t, exported, "NOTE")
+		})
+	}
+}
+
+// TestRoundtrip_ExistentialAssertionCustomConfidence checks that a confidence
+// level the imported archive does not define is kept as a note, so the archive
+// stays valid and a hypothesis does not return as support.
+func TestRoundtrip_ExistentialAssertionCustomConfidence(t *testing.T) {
+	for name, tc := range map[string]struct {
+		in, want Assertion
+	}{
+		"only confidence": {
+			in:   Assertion{Confidence: "tentative"},
+			want: Assertion{Confidence: "low", Notes: NoteList{"Confidence: tentative"}},
+		},
+		"with status": {
+			in:   Assertion{Status: "disproven", Confidence: "very_high", Notes: NoteList{"Wrong Jane"}},
+			want: Assertion{Status: "disproven", Notes: NoteList{"Wrong Jane", "Confidence: very_high"}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, got, warnings := roundtripExistential(t, &tc.in)
+			assert.Equal(t, tc.want, got)
+			require.Len(t, warnings, 1)
+			assert.Contains(t, warnings[0].Message, tc.in.Confidence)
+		})
+	}
+}
+
+// roundtripExistential exports an existential assertion about a person and
+// imports it again. It returns the GEDCOM text, the imported assertion without
+// its subject and source, and the import warnings.
+func roundtripExistential(t *testing.T, in *Assertion) (string, Assertion, []ImportWarning) {
+	t.Helper()
+	a := *in
+	a.Subject = EntityRef{Person: "person-jane"}
+	a.Sources = []string{"source-letters"}
+	exported, _, err := ExportGEDCOM(&GLXFile{
+		Persons:    map[string]*Person{"person-jane": {}},
+		Sources:    map[string]*Source{"source-letters": {Title: "Family letters"}},
+		Assertions: map[string]*Assertion{"assertion-jane": &a},
+	}, GEDCOM70, nil)
+	require.NoError(t, err)
+	imported, result, err := ImportGEDCOM(strings.NewReader(string(exported)), nil)
+	require.NoError(t, err)
+	assert.Empty(t, imported.Validate().Errors)
+	require.Len(t, imported.Assertions, 1)
+	var got Assertion
+	for _, imp := range imported.Assertions {
+		got = *imp
+	}
+	got.Subject, got.Sources = EntityRef{}, nil
+
+	return string(exported), got, result.Statistics.Warnings
+}
+
+// TestParseExistentialNote_OtherText checks that only the wording export writes
+// is taken for an assertion's standing.
+func TestParseExistentialNote_OtherText(t *testing.T) {
+	for _, text := range []string{
+		"",
+		"Proves the existence of this person",
+		"existence of this person",
+		"Supports existence of this person",
+		"Note: existence of this person",
+		"Proven: existence of this person",
+		"Disproven: existence of this person, perhaps",
+		"Disproven: existence of this personage",
+		"Disproven: existence of this person, date \"1900\"",
+		"Disproven: existence of this person, date \"c. 1900",
+		"Disproven: existence of this person, date \"c. 1900\" or later",
+		"Disproven: gives name Jane",
+	} {
+		_, ok := parseExistentialNote(text)
+		assert.False(t, ok, text)
+	}
+}
+
 // TestRoundtrip_ExtensionTags asserts that GEDCOM 7.0 vendor extension tags
 // inside INDI and FAM records survive an import → export → re-import cycle.
 // Closes #289.
@@ -1935,7 +2181,7 @@ func TestCitationQUAYAmbiguousMappings(t *testing.T) {
 }
 
 // Person-attached citations use the same serializer as event/assertion citations.
-// Direct INDI.SOUR import is not currently supported; build this attachment explicitly.
+// Import keeps INDI.SOUR as an existential assertion; build this attachment explicitly.
 func TestCitationQUAYPersonLevel(t *testing.T) {
 	for _, version := range []GEDCOMVersion{GEDCOM551, GEDCOM70} {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {

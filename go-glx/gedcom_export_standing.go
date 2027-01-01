@@ -17,6 +17,7 @@ package glx
 import (
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -45,25 +46,31 @@ func assertionIsUnsettled(a *Assertion) bool {
 func assertionStandingLabel(a *Assertion) string {
 	status, confidence := strings.TrimSpace(a.Status), strings.TrimSpace(a.Confidence)
 	if status == "" {
-		return "Confidence: " + confidence
+		return standingConfidence + confidence
 	}
 	first, size := utf8.DecodeRuneInString(status)
 	label := string(unicode.ToUpper(first)) + status[size:]
 	if confidence != "" {
-		label += " (confidence: " + confidence + ")"
+		label += standingConfidenceIn + confidence + ")"
 	}
 
 	return label
 }
 
 // withAssertionNotes appends the assertion's own notes, which hold the
-// researcher's argument, to a NOTE's text.
+// researcher's argument, to a NOTE's text. Blank notes say nothing and add
+// nothing.
 func withAssertionNotes(text string, a *Assertion) string {
-	if a.Notes.IsEmpty() {
+	if !assertionHasNotes(a) {
 		return text
 	}
 
-	return text + ". " + strings.Join(a.Notes, "\n")
+	return text + assertionNotesSep + strings.Join(a.Notes, "\n")
+}
+
+// assertionHasNotes reports whether any of the assertion's notes has text.
+func assertionHasNotes(a *Assertion) bool {
+	return strings.TrimSpace(strings.Join(a.Notes, "")) != ""
 }
 
 // assertionIsRivalClaim reports whether an assertion is disproven or
@@ -72,19 +79,33 @@ func assertionIsRivalClaim(a *Assertion) bool {
 	return AssertionIsDisproven(a) || AssertionIsHypothetical(a)
 }
 
+// assertionIsExistential reports whether an assertion attests its subject alone,
+// naming no property or participant.
+func assertionIsExistential(a *Assertion) bool {
+	return a != nil && a.Property == "" && a.Participant == nil
+}
+
+// assertionNeedsNote reports whether a bare SOUR would misstate or lose what the
+// assertion says: it is a rival claim, or an existential assertion whose date or
+// notes have no other place in the export.
+func assertionNeedsNote(a *Assertion) bool {
+	return assertionIsRivalClaim(a) ||
+		(assertionIsExistential(a) && (a.Date != "" || assertionHasNotes(a)))
+}
+
 // evidenceKey identifies a source or citation; the two may share an ID.
 type evidenceKey struct {
 	entityType EntityType
 	id         string
 }
 
-// rivalEvidenceIDs returns the keys of the sources and citations carried by the
-// disproven or hypothetical assertions among an event's property assertions.
-func rivalEvidenceIDs(byProperty map[string][]*Assertion) map[evidenceKey]bool {
+// notedEvidenceIDs returns the keys of the sources and citations carried by the
+// assertions, grouped by property, that are exported with a NOTE.
+func notedEvidenceIDs(byProperty map[string][]*Assertion) map[evidenceKey]bool {
 	ids := make(map[evidenceKey]bool)
 	for _, assertions := range byProperty {
 		for _, a := range assertions {
-			if !assertionIsRivalClaim(a) {
+			if !assertionNeedsNote(a) {
 				continue
 			}
 			for _, id := range a.Sources {
@@ -121,16 +142,105 @@ func assertedValueText(a *Assertion, expCtx *ExportContext) string {
 	return text
 }
 
-// rivalClaimNote returns the NOTE for a SOUR whose assertion is disproven or
-// hypothetical, naming the value it gives, or nil when the source supports the
-// exported value.
-func rivalClaimNote(a *Assertion, expCtx *ExportContext) *GEDCOMRecord {
-	if !assertionIsRivalClaim(a) {
+// The fixed wording of an existential assertion's NOTE. Export writes it and
+// parseExistentialNote reads it back, so the two cannot drift apart.
+const (
+	existentialClaim     = "existence of this person"
+	existentialSupports  = "Supports "
+	existentialDate      = ", date "
+	standingConfidence   = "Confidence: "
+	standingConfidenceIn = " (confidence: "
+	assertionNotesSep    = ". "
+)
+
+// parseExistentialNote reads a NOTE that assertionNote wrote for an existential
+// assertion and returns an assertion with its status, confidence, date and
+// notes. It reports false for any other text. A supported assertion's status is
+// not in the NOTE, so it comes back with none.
+func parseExistentialNote(text string) (*Assertion, bool) {
+	label, rest, found := strings.Cut(text, existentialClaim)
+	if !found {
+		return nil, false
+	}
+	a := &Assertion{}
+	if label != existentialSupports {
+		standing, isStanding := strings.CutSuffix(label, ": ")
+		if !isStanding {
+			return nil, false
+		}
+		if confidence, only := strings.CutPrefix(standing, standingConfidence); only {
+			a.Confidence = confidence
+		} else {
+			status, confidence, _ := strings.Cut(standing, standingConfidenceIn)
+			a.Status = strings.ToLower(status)
+			a.Confidence = strings.TrimSuffix(confidence, ")")
+		}
+	}
+	date, notes := splitExistentialClaim(rest)
+	a.Date = DateString(date)
+	if notes != "" {
+		a.Notes = NoteList{notes}
+	}
+	// Only text that export would write for this assertion is its NOTE; anything
+	// else, such as a researcher's own sentence, stays a note on the citation.
+	if note := assertionNote(a, nil); note == nil || note.Value != text {
+		return nil, false
+	}
+
+	return a, true
+}
+
+// existentialDateText returns an assertion's date as its NOTE gives it. A date
+// that holds the separator itself, as in "c. 1900" or "INT 1900 (ca. 1900)", is
+// quoted so that splitExistentialClaim can tell where it ends.
+func existentialDateText(date DateString) string {
+	text := string(date)
+	if strings.Contains(text, assertionNotesSep) || strings.HasPrefix(text, `"`) {
+		return strconv.Quote(text)
+	}
+
+	return text
+}
+
+// splitExistentialClaim separates the date from the notes in the text that
+// follows existentialClaim. The date ends at its closing quote when
+// existentialDateText quoted it, and at the first separator otherwise.
+func splitExistentialClaim(text string) (date, notes string) {
+	dated, isDated := strings.CutPrefix(text, existentialDate)
+	if !isDated {
+		claim, notes, _ := strings.Cut(text, assertionNotesSep)
+
+		return claim, notes
+	}
+	if quoted, err := strconv.QuotedPrefix(dated); err == nil {
+		if date, err = strconv.Unquote(quoted); err == nil {
+			return date, strings.TrimPrefix(dated[len(quoted):], assertionNotesSep)
+		}
+	}
+	date, notes, _ = strings.Cut(dated, assertionNotesSep)
+
+	return date, notes
+}
+
+// assertionNote returns the NOTE for a SOUR whose assertion is disproven or
+// hypothetical, naming the value it gives, or for an existential assertion with
+// a date or notes. It is nil when a bare SOUR says all the assertion does.
+func assertionNote(a *Assertion, expCtx *ExportContext) *GEDCOMRecord {
+	if !assertionNeedsNote(a) {
 		return nil
 	}
-	text := assertionStandingLabel(a)
-	if a.Property != "" {
-		text += ": gives " + a.Property + " " + assertedValueText(a, expCtx)
+	var claim string
+	if assertionIsExistential(a) {
+		claim = existentialClaim
+		if a.Date != "" {
+			claim += existentialDate + existentialDateText(a.Date)
+		}
+	} else {
+		claim = "gives " + a.Property + " " + assertedValueText(a, expCtx)
+	}
+	text := existentialSupports + claim
+	if assertionIsRivalClaim(a) {
+		text = assertionStandingLabel(a) + ": " + claim
 	}
 
 	return &GEDCOMRecord{Tag: GedcomTagNote, Value: withAssertionNotes(text, a)}
