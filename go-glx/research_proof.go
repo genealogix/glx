@@ -698,7 +698,8 @@ func occupationAssertionRelevant(pa *proofAssertion, personID string) bool {
 func childrenAssertionRelevant(pa *proofAssertion) bool {
 	if IsParentChildRelationshipType(pa.relType) {
 		return !strings.EqualFold(pa.relType, RelationshipTypeStepParent) && IsParentSideRole(pa.personRole) && !IsStepRole(pa.personRole) &&
-			(pa.a.Property == "" || pa.a.Property == relationshipPropertyType)
+			(pa.a.Property == "" || pa.a.Property == relationshipPropertyType || strings.EqualFold(pa.a.Property, relationshipPropertyExists) ||
+				IsParentSideRole(pa.a.Property) || IsChildSideRole(pa.a.Property))
 	}
 
 	return isBirthEventType(pa.eventType) && IsParentSideRole(pa.personRole) && !IsStepRole(pa.personRole)

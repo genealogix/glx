@@ -125,17 +125,22 @@ func confidenceProofStatus(confidence string) string {
 //   - a proven and a disproven one together: conflicting;
 //   - otherwise the strongest surviving non-disputed status, or disputed when
 //     every survivor is disputed.
+//
+// An assertion that a relationship did not exist (`exists: false`) counts as
+// the claim it makes about the candidate: proven, it disproves the candidate;
+// disproven, it proves it; undecided, it disputes it.
 func ResolveProofStatus(assertions []*Assertion) string {
 	best := ""
-	surviving, disproven, proven := 0, false, false
+	surviving, disproven, proven, denied := 0, false, false, false
 	for _, a := range assertions {
 		if a == nil {
 			continue
 		}
-		status := AssertionProofStatus(a)
+		status := candidateClaimStatus(a)
 		switch status {
 		case ProofStatusDisproven:
 			disproven = true
+			denied = denied || assertionDeniesExistence(a)
 
 			continue
 		case ProofStatusDisputed:
@@ -151,7 +156,7 @@ func ResolveProofStatus(assertions []*Assertion) string {
 		}
 	}
 	switch {
-	case surviving == 0 && disproven:
+	case surviving == 0 && disproven, denied && !proven:
 		return ProofStatusDisproven
 	case surviving == 0:
 		return ProofStatusUnsupported
@@ -161,6 +166,23 @@ func ResolveProofStatus(assertions []*Assertion) string {
 		return ProofStatusDisputed
 	default:
 		return best
+	}
+}
+
+// candidateClaimStatus reads what one assertion says about the candidate it is
+// about: its own status, turned round when it denies that the relationship
+// existed (see existenceConclusion).
+func candidateClaimStatus(a *Assertion) string {
+	if !assertionDeniesExistence(a) {
+		return AssertionProofStatus(a)
+	}
+	switch existenceConclusion(a) {
+	case standingStatusProven:
+		return ProofStatusProven
+	case standingStatusDisproven:
+		return ProofStatusDisproven
+	default:
+		return ProofStatusDisputed
 	}
 }
 
@@ -577,7 +599,7 @@ func parentageAnswerCandidates(personID string, archive *GLXFile, relevant []pro
 	}
 	for i := range relevant {
 		pa := &relevant[i]
-		p := pa.a.Participant
+		p := claimedParticipant(pa.a, archive)
 		if !pa.synthetic && claimedChildOf(pa, personID, archive) {
 			// The person is claimed as the child of a relationship that lists
 			// only the parents: its recorded parents are candidates.
@@ -601,7 +623,7 @@ func parentageAnswerCandidates(personID string, archive *GLXFile, relevant []pro
 				continue
 			}
 			newParent("claim:"+p.Person, p.Person, "").add(pa.a)
-		case pa.a.Subject.Relationship != "" && IsParentChildRelationshipType(pa.relType) && parentageClaimOnly(pa, personID, links):
+		case pa.a.Subject.Relationship != "" && IsParentChildRelationshipType(pa.relType) && parentageClaimOnly(pa, personID, links, archive):
 			relID := pa.a.Subject.Relationship
 			newParent("rel:"+relID+":"+p.Person, p.Person, relID).add(standings.LinkAssertions(relID, p.Person)...)
 		}
@@ -1021,24 +1043,25 @@ func childClaims(childID, eventType string, assertions []*Assertion) []*Assertio
 func addChildRelationshipClaims(set *candidateSet, personID string, archive *GLXFile, standings *RelationshipStandingIndex) {
 	for _, id := range sortedKeys(archive.Assertions) {
 		a := archive.Assertions[id]
-		if a == nil || a.Participant == nil || a.Participant.Person == "" || IsStepRole(a.Participant.Role) {
+		claimed := claimedParticipant(a, archive)
+		if claimed == nil || claimed.Person == "" || IsStepRole(claimed.Role) {
 			continue
 		}
 		relID := a.Subject.Relationship
 		rel := archive.Relationships[relID]
-		if rel == nil || !IsParentChildRelationshipType(rel.Type) || strings.EqualFold(rel.Type, RelationshipTypeStepParent) || hasParticipant(a.Participant.Person, rel.Participants) {
+		if rel == nil || !IsParentChildRelationshipType(rel.Type) || strings.EqualFold(rel.Type, RelationshipTypeStepParent) || hasParticipant(claimed.Person, rel.Participants) {
 			continue
 		}
 		var children []string
 		switch {
-		case a.Participant.Person == personID && IsParentSideRole(a.Participant.Role):
+		case claimed.Person == personID && IsParentSideRole(claimed.Role):
 			for _, p := range rel.Participants {
 				if p.Person != "" && IsChildSideRole(p.Role) && !IsStepRole(p.Role) && !slices.Contains(children, p.Person) {
 					children = append(children, p.Person)
 				}
 			}
-		case IsChildSideRole(a.Participant.Role) && isRecordedParent(rel.Participants, personID):
-			children = []string{a.Participant.Person}
+		case IsChildSideRole(claimed.Role) && isRecordedParent(rel.Participants, personID):
+			children = []string{claimed.Person}
 		}
 		for _, child := range children {
 			c := set.get("rel:"+relID+":"+child, child)
@@ -1401,27 +1424,9 @@ func DistinguishPersonNames(archive *GLXFile, personIDs []string) map[string]str
 // personLifeDates renders "b. X", "d. Y" or "X – Y" from the person's birth
 // (or baptism) and death (or burial) events.
 func personLifeDates(archive *GLXFile, personID string) string {
-	first := func(types ...string) string {
-		for _, t := range types {
-			if _, event := FindPersonEvent(archive, personID, t); event != nil && event.Date != "" {
-				return string(event.Date)
-			}
-		}
+	index := NewEventEvidenceIndex(archive)
 
-		return ""
-	}
-	born := first(EventTypeBirth, EventTypeBaptism, EventTypeChristening)
-	died := first(EventTypeDeath, EventTypeBurial)
-	switch {
-	case born != "" && died != "":
-		return born + " – " + died
-	case born != "":
-		return "b. " + born
-	case died != "":
-		return "d. " + died
-	default:
-		return ""
-	}
+	return LifeDates(index.Birth(personID), index.Death(personID))
 }
 
 // candidatePersonIDs lists the person IDs a question's candidates name, with

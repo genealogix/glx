@@ -76,7 +76,7 @@ func parentageCandidates(personID string, archive *GLXFile, links []ParentChildL
 func parentageLinkFacts(link *ParentChildLink, standings *RelationshipStandingIndex, ids map[*Assertion]string) []ResearchFact {
 	var facts []ResearchFact
 	for _, a := range standings.LinkAssertions(link.RelationshipID, link.ParentID, link.ChildID) {
-		if AssertionIsDisproven(a) {
+		if existenceConclusion(a) == standingStatusDisproven {
 			continue
 		}
 		fact := researchFact(&proofAssertion{id: ids[a], a: a, subjectID: link.RelationshipID, relType: link.RelationshipType, personRole: ParticipantRoleChild})
@@ -150,14 +150,15 @@ func parentageLinkRelevant(pa *proofAssertion, personID string, links []ParentCh
 	}
 	// An assertion of the relationship's own type claims the relationship
 	// exists as recorded (#1548); any other property is context.
-	if pa.a.Property != "" && !relationshipExistenceAssertion(pa.a, archive) {
+	claimed := claimedParticipant(pa.a, archive)
+	if pa.a.Property != "" && claimed == nil && !relationshipExistenceAssertion(pa.a, archive) {
 		return false
 	}
 	for _, link := range links {
 		if link.ChildID != personID || link.Step || link.RelationshipID != pa.subjectID {
 			continue
 		}
-		if pa.a.Participant == nil || pa.a.Participant.Person == link.ParentID || pa.a.Participant.Person == link.ChildID {
+		if claimed == nil || claimed.Person == link.ParentID || claimed.Person == link.ChildID {
 			return true
 		}
 	}
@@ -165,13 +166,13 @@ func parentageLinkRelevant(pa *proofAssertion, personID string, links []ParentCh
 	// denormalized into the relationship's participant list, and a claim that
 	// the person is the child of a relationship listing only the parents.
 
-	return parentageClaimOnly(pa, personID, links) || claimedChildOf(pa, personID, archive)
+	return parentageClaimOnly(pa, personID, links, archive) || claimedChildOf(pa, personID, archive)
 }
 
 // claimedChildOf reports whether the assertion claims the person as the
 // (non-step) child of a parent_child relationship that does not list them.
 func claimedChildOf(pa *proofAssertion, personID string, archive *GLXFile) bool {
-	p := pa.a.Participant
+	p := claimedParticipant(pa.a, archive)
 	if p == nil || p.Person != personID || !IsChildSideRole(p.Role) || IsStepRole(p.Role) {
 		return false
 	}
@@ -180,8 +181,8 @@ func claimedChildOf(pa *proofAssertion, personID string, archive *GLXFile) bool 
 	return rel != nil && IsParentChildRelationshipType(rel.Type) && !strings.EqualFold(rel.Type, RelationshipTypeStepParent) && !hasParticipant(personID, rel.Participants)
 }
 
-func parentageClaimOnly(pa *proofAssertion, personID string, links []ParentChildLink) bool {
-	participant := pa.a.Participant
+func parentageClaimOnly(pa *proofAssertion, personID string, links []ParentChildLink, archive *GLXFile) bool {
+	participant := claimedParticipant(pa.a, archive)
 	if participant == nil || !IsParentSideRole(participant.Role) || IsStepRole(participant.Role) || participant.Person == personID || participant.Person == "" || IsStepRole(pa.personRole) || strings.EqualFold(pa.relType, RelationshipTypeStepParent) {
 		return false
 	}
@@ -210,7 +211,7 @@ func parentageSupport(relevant []proofAssertion, personID string, links []Parent
 	for i := range relevant {
 		pa := &relevant[i]
 		if pa.a.Subject.Relationship == "" || supported[pa.a] || claimedChildOf(pa, personID, archive) ||
-			(parentageClaimOnly(pa, personID, links) && standings.Link(pa.subjectID, personID, pa.a.Participant.Person) != RelationshipStandingDisproven) {
+			(parentageClaimOnly(pa, personID, links, archive) && standings.Link(pa.subjectID, personID, claimedParticipant(pa.a, archive).Person) != RelationshipStandingDisproven) {
 			result = append(result, *pa)
 		}
 	}

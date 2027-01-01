@@ -250,10 +250,6 @@ func validateMergeRelationshipCollapses(archive *GLXFile, keepID, dropID string)
 	return nil
 }
 
-// assertionPropertyExists is the property name archives use to assert that a
-// relationship exists, equivalent to an assertion with no property.
-const assertionPropertyExists = "exists"
-
 // validateMergeIdentityNotDisproven refuses a merge the archive itself rules
 // out: a disproven possibly_same_person relationship between the two records,
 // with no proven one, concludes that they are different people, and the merge
@@ -283,28 +279,26 @@ func validateMergeIdentityNotDisproven(archive *GLXFile, keepID, dropID string) 
 }
 
 // identityConclusion returns proven or disproven when the assertion settles
-// whether its relationship exists, and "" when it does not. Denying existence
-// (`exists: false`) reverses the status: proving the denial disproves the link.
-// A proven participant assertion settles one person's place in the relationship,
+// whether the two records of a possibly_same_person relationship are one
+// person, and "" when it does not. It reads existenceConclusion, except that a
+// proven participant assertion settles one person's place in the relationship,
 // not that the two records are the same person, so it is no proof of identity.
 func identityConclusion(a *Assertion) string {
-	denied := false
+	if a == nil {
+		return ""
+	}
 	if a.Property != "" {
-		value := strings.TrimSpace(a.Value)
-		denied = strings.EqualFold(value, "false")
-		if a.Property != assertionPropertyExists || (!denied && value != "" && !strings.EqualFold(value, "true")) {
+		_, known := existenceValue(a.Value)
+		if !strings.EqualFold(a.Property, relationshipPropertyExists) || !known {
 			return ""
 		}
 	}
-	proven, disproven := equalStatus(strings.TrimSpace(a.Status), standingStatusProven), AssertionIsDisproven(a)
-	switch {
-	case !proven && !disproven, proven && a.Participant != nil:
+	conclusion := existenceConclusion(a)
+	if conclusion == standingStatusProven && a.Participant != nil {
 		return ""
-	case proven != denied:
-		return standingStatusProven
-	default:
-		return standingStatusDisproven
 	}
+
+	return conclusion
 }
 
 // resolvedPersonRelationships finds only binary identity candidates for this

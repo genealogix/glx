@@ -114,7 +114,8 @@ func TestRelationshipExistenceAssertion(t *testing.T) {
 	}
 	assert.True(t, is("exists", "true"))
 	assert.True(t, is("Exists", "YES"))
-	assert.False(t, is("exists", "false"))
+	assert.True(t, is("exists", "false"), "a denial weighs on the relationship too (#1617)")
+	assert.False(t, is("exists", "perhaps"))
 	assert.True(t, is("type", "marriage"))
 	assert.False(t, is("type", "partner"))
 	assert.False(t, is("date", "1800"))
