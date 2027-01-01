@@ -2,7 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 //
 // Single-page viewer for `glx serve` (issue #93): read-only by default, with
-// person and relationship editing when the server runs with --edit (Phase 2).
+// person, relationship and event forms when the server runs with --edit
+// (Phase 2).
 // Vanilla JS, no build step, no external dependencies. Hash-based routing so
 // the Go file server only ever serves the static shell; data comes from /api.
 
@@ -305,7 +306,8 @@ async function viewPerson(id) {
     badges,
     h("div", { class: "toolbar" },
       h("a", { class: "btn", href: `#/tree/${encodeURIComponent(id)}` }, "🌳 View family tree"),
-      editable ? h("a", { class: "btn", href: `#/edit/${encodeURIComponent(id)}` }, "✎ Edit") : null),
+      editable ? h("a", { class: "btn", href: `#/edit/${encodeURIComponent(id)}` }, "✎ Edit") : null,
+      editable ? h("a", { class: "btn", href: `#/new-event/${encodeURIComponent(id)}` }, "+ Add event") : null),
   ];
 
   if (p.vitals && p.vitals.length) {
@@ -512,6 +514,136 @@ async function viewEditPerson(id) {
     })));
 }
 
+let pickerCount = 0;
+
+// picker is a text box that suggests matches as the user types, for lists too
+// long for a <select>. items are {id, name, label}. The box holds text, so
+// value() maps it back to an ID with pickedID.
+function picker(what, items, required) {
+  const listId = `picker-${++pickerCount}`;
+  const input = h("input", {
+    type: "text", list: listId, autocomplete: "off", required: required ? "required" : null,
+    placeholder: `Type to search ${items.length}…`,
+  });
+  const list = h("datalist", { id: listId }, items.map((item) => h("option", { value: suggestion(item) })));
+  return {
+    input,
+    list,
+    value: () => pickedID(what, items, input.value),
+  };
+}
+
+function suggestion(item) {
+  return `${item.label} · ${item.id}`;
+}
+
+// pickedID returns the ID the text in a picker stands for: a suggestion, or a
+// name typed in full when only one item has it. Anything else throws, because
+// a half-typed or shared name must not be saved as "not set" or as a guess.
+function pickedID(what, items, value) {
+  const text = value.trim();
+  if (!text) return "";
+  const chosen = items.find((item) => suggestion(item) === text);
+  if (chosen) return chosen.id;
+
+  const typed = text.toLowerCase();
+  const named = items.filter((item) => [item.name, item.label].some((s) => s && s.toLowerCase() === typed));
+  if (named.length === 1) return named[0].id;
+  throw new Error(named.length
+    ? `“${text}” matches more than one ${what}. Choose one from the suggestions.`
+    : `“${text}” does not match any ${what} you can choose here. Choose one from the suggestions.`);
+}
+
+function personItems(persons) {
+  return persons.map((p) => {
+    const years = lifespan(p);
+    return { id: p.id, name: p.name, label: years ? `${p.name} (${years})` : p.name };
+  });
+}
+
+// viewNewEvent is the "add event" form for a person: what happened, when,
+// where, and who else took part.
+async function viewNewEvent(id) {
+  setActiveNav("persons");
+  const [options, people, places] = await Promise.all([
+    editOptions(), api("/api/persons"), api("/api/edit/places"),
+  ]);
+  const persons = people.persons || [];
+  const person = persons.find((p) => p.id === id);
+  if (!person) throw new Error(`person not found: ${id}`);
+  const others = personItems(persons.filter((p) => p.id !== id));
+  const back = `#/person/${encodeURIComponent(id)}`;
+
+  const choice = (opts, selected) => h("select", { required: "required" },
+    h("option", { value: "" }, "(choose)"),
+    opts.map((o) => h("option", { value: o.key, selected: o.key === selected ? "selected" : null }, o.label)));
+
+  const type = choice(options.eventTypes);
+  const date = h("input", { type: "text", placeholder: "1850-03-15 or ABT 1850" });
+  const place = picker("place", places.places || [], false);
+  const ownRole = choice(options.eventRoles, "principal");
+  const notes = h("textarea", { rows: "3" });
+
+  // Other participants get no default role: "principal" would be wrong for a
+  // witness or a parent, and nothing here can tell which they were.
+  const rows = [];
+  const rowsBox = h("div");
+  function addRow() {
+    const row = { who: picker("person", others, true), role: choice(options.eventRoles) };
+    const el = h("div", { class: "field-grid" },
+      field("Also taking part", row.who.input), row.who.list,
+      field("Role", row.role),
+      h("div", { class: "field-action" },
+        h("button", {
+          class: "btn", type: "button",
+          onclick: () => { rows.splice(rows.indexOf(row), 1); el.remove(); },
+        }, "Remove")));
+    rows.push(row);
+    rowsBox.append(el);
+    row.who.input.focus();
+  }
+
+  const submit = h("button", { class: "btn primary", type: "submit" }, "Add event");
+  const form = h("form", { class: "panel edit-form" },
+    h("div", { class: "field-grid" },
+      field("Event type", type),
+      field("Date", date),
+      field("Place", place.input), place.list,
+      field(`Role of ${person.name}`, ownRole)),
+    rowsBox,
+    field("Notes", notes),
+    h("div", { class: "toolbar" },
+      submit,
+      others.length ? h("button", { class: "btn", type: "button", onclick: addRow }, "+ Another person") : null,
+      h("a", { class: "btn", href: back }, "Cancel")));
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    submit.disabled = true;
+    try {
+      await apiSend("POST", "/api/events", {
+        type: type.value,
+        date: date.value,
+        placeId: place.value(),
+        participants: [
+          { personId: id, role: ownRole.value },
+          ...rows.map((row) => ({ personId: row.who.value(), role: row.role.value })),
+        ],
+        notes: notes.value,
+      });
+      navigate(back);
+    } catch (err) {
+      formError(form).textContent = err.message || String(err);
+      submit.disabled = false;
+    }
+  });
+
+  render(h("div", null,
+    h("div", { class: "crumbs" }, h("a", { href: back }, person.name), " / New event"),
+    h("h1", null, "Add event"),
+    form));
+}
+
 // addRelativeSection is the person page's "add parent / child / spouse" form,
 // linking the person to someone already in the archive.
 async function addRelativeSection(id) {
@@ -530,14 +662,12 @@ async function addRelativeSection(id) {
   }
   fillTypes();
 
-  const relativeSelect = h("select", { name: "relative" },
-    others.map((p) => h("option", { value: p.id },
-      [p.name, lifespan(p) && `(${lifespan(p)})`, `· ${p.id}`].filter(Boolean).join(" "))));
+  const relative = picker("person", personItems(others), true);
 
   const form = h("form", { class: "panel edit-form" },
     h("div", { class: "field-grid" },
       field("Add a", relationSelect),
-      field("Who", relativeSelect),
+      field("Who", relative.input), relative.list,
       field("Relationship type", typeSelect)),
     h("div", { class: "toolbar" },
       h("button", { class: "btn primary", type: "submit", disabled: others.length ? null : "disabled" }, "Add relationship"),
@@ -549,7 +679,7 @@ async function addRelativeSection(id) {
       await apiSend("POST", "/api/relationships", {
         type: typeSelect.value,
         personId: id,
-        relativeId: relativeSelect.value,
+        relativeId: relative.value(),
         relation: relationSelect.value,
       });
       route();
@@ -791,6 +921,7 @@ function route() {
     case "persons": view = viewPersons(); break;
     case "person": view = viewPerson(id); break;
     case "new-person": view = viewNewPerson(); break;
+    case "new-event": view = viewNewEvent(id); break;
     case "edit": view = viewEditPerson(id); break;
     case "tree": view = viewTree(id); break;
     case "sources": view = viewSources(); break;
@@ -802,4 +933,7 @@ function route() {
 }
 
 window.addEventListener("hashchange", route);
-window.addEventListener("DOMContentLoaded", route);
+window.addEventListener("DOMContentLoaded", () => {
+  isEditable(); // sets the footer, whichever page is opened first
+  route();
+});
