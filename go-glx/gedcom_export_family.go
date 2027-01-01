@@ -16,6 +16,7 @@ package glx
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"sort"
@@ -137,6 +138,7 @@ func reconstructFamilies(expCtx *ExportContext) {
 			parentRelsByChild[childID] = append(parentRelsByChild[childID], relID)
 		}
 	}
+	familiesByChild := make(map[string][]*ExportFamily) // parallel to PersonChildFamilies
 	for i, family := range expCtx.Families {
 		order.Sort(family.ChildIDs)
 		xref := fmt.Sprintf("@F%d@", i+1)
@@ -163,7 +165,11 @@ func reconstructFamilies(expCtx *ExportContext) {
 					Standing:   parentageStandingRecords(childID, family, parentRelsByChild[childID], expCtx),
 				},
 			)
+			familiesByChild[childID] = append(familiesByChild[childID], family)
 		}
+	}
+	for _, childID := range slices.Sorted(maps.Keys(parentRelsByChild)) {
+		addParentageNotes(childID, familiesByChild[childID], parentRelsByChild[childID], expCtx)
 	}
 }
 
