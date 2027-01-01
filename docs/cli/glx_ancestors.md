@@ -18,6 +18,9 @@ ancestor tree.
 Non-default parent/child relationship types (biological, adoptive, foster, step)
 are annotated in the output when the relationship type is not parent_child.
 
+Dates are the birth and death, or the baptism and burial that stand in for them,
+labeled "bapt." and "bur.". A "(?)" marks a date or a link that is doubtful.
+
 ```
 glx ancestors <person-id> [flags]
 ```

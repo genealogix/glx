@@ -16,7 +16,8 @@ Where "glx analyze" emits a one-line conflict warning and "glx proof" summarizes
 a resolved question, "glx evidence" is for questions still in active research:
 it lays out the conflicting answers so you can weigh them. For each value it
 shows the supporting reports (citation and source), counts them, and reports the
-best confidence. Time-varying properties show dated history, with undated claims
+best confidence. Values are ranked by the status of their claims, then by
+confidence, and only then by how many reports give them. Time-varying properties show dated history, with undated claims
 in their own section. Best evidence is chosen only among claims whose periods
 could overlap. Other properties highlight the best-supported value, or note when
 the leading values tie.

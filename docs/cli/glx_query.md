@@ -26,6 +26,9 @@ Filters vary by entity type:
   research_logs: --status, --subject (the log's subject or a lead's
                  candidate person, by ID or name substring)
 
+A person with no dated birth is matched by --born-before and --born-after on a
+baptism or christening, and listed with it ("bapt. 1656 – bur. 1702").
+
 All entity types support --archive to specify the archive path.
 
 ```

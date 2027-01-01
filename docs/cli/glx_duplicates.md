@@ -18,6 +18,9 @@ Compares all persons using a weighted scoring model based on:
   - Birth/death place match
   - Shared relationships and events in matching roles
 
+A baptism or christening stands in for a birth the archive does not hold, and
+a burial or cremation for a death.
+
 Soundex folds Latin accents and sharp-s. Large archives compare exact and
 phonetic surname groups. Recorded sex differences and incompatible lifetimes
 suppress matches; surname-only or sparse social evidence is insufficient.
@@ -25,10 +28,14 @@ Unknown or unrecorded sex stays neutral.
 
 Persons already linked by a direct relationship (parent-child, spouse, etc.)
 are automatically skipped since they are known to be distinct individuals.
-Pairs linked only as possibly_same_person are still listed.
-Pairs whose dated parent-role evidence makes them generationally impossible
-to be the same person (e.g., a documented adult parent vs. a newborn at the
-same time) are also suppressed automatically.
+Pairs whose dated adult roles make them generationally impossible to be the
+same person (e.g., a parent, godparent, witness, bride or groom vs. a newborn at
+the same time) are also suppressed automatically.
+
+A pair linked as possibly_same_person is listed with what that relationship has
+concluded: still under review, or proven to be one person and ready to merge.
+Once its assertions say that the two are different people, the pair is only
+counted; --include-resolved lists it.
 
 Use --threshold to adjust sensitivity (0.0-1.0, default 0.60).
 Higher values = fewer, higher-confidence matches.
@@ -59,10 +66,11 @@ glx duplicates [person] [flags]
 ### Options
 
 ```
-  -a, --archive string      Archive path (directory or single file) (default ".")
-  -h, --help[=true|false]   help for duplicates
-      --json[=true|false]   JSON output
-      --threshold float     Minimum similarity score (0.0-1.0) (default 0.6)
+  -a, --archive string                  Archive path (directory or single file) (default ".")
+  -h, --help[=true|false]               help for duplicates
+      --include-resolved[=true|false]   Also list pairs already concluded to be different people (JSON always has them)
+      --json[=true|false]               JSON output
+      --threshold float                 Minimum similarity score (0.0-1.0) (default 0.6)
 ```
 
 ### Options inherited from parent commands

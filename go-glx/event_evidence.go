@@ -65,19 +65,19 @@ type EventParticipant struct {
 // Uncertain reports whether the place should be shown as doubtful: a possible
 // participant, or one whose surviving assertions are all hypotheses or no
 // better than `probable`. Nobody doubts a ruled-out place: see Excluded.
-func (p EventParticipant) Uncertain() bool {
+func (p *EventParticipant) Uncertain() bool {
 	return !p.Excluded() && (!p.Listed || p.probable || p.Standing == RelationshipStandingHypothetical)
 }
 
 // Excluded reports whether every assertion about the place is disproven.
-func (p EventParticipant) Excluded() bool {
+func (p *EventParticipant) Excluded() bool {
 	return p.Standing == RelationshipStandingDisproven
 }
 
 // Certainty describes an uncertain place in a word: its resolved status, or
 // "possible" when the status alone (a proven claim the event does not list)
 // would read as settled. It is "" for a place that is not uncertain.
-func (p EventParticipant) Certainty() string {
+func (p *EventParticipant) Certainty() string {
 	switch {
 	case !p.Uncertain():
 		return ""

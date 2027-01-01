@@ -380,6 +380,56 @@ assertions:
     confidence: high
 ```
 
+### Possible Participants
+
+An assertion may name a person whom the event's or relationship's own
+`participants` list does not. That person is a **possible participant**: the
+evidence puts them there, and the archive has not concluded it. This is how one
+place with two candidates is recorded, such as a godfather whose name two men of
+the parish share:
+
+```yaml
+events:
+  event-baptism-1652:
+    type: baptism
+    date: "1652-02-15"
+    participants:
+      - person: person-anna
+        role: principal
+
+assertions:
+  assertion-godfather-elder:
+    subject:
+      event: event-baptism-1652
+    participant:
+      person: person-hans-elder
+      role: godparent
+    citations:
+      - citation-baptism-entry
+    confidence: low
+    status: speculative
+
+  assertion-godfather-younger:
+    subject:
+      event: event-baptism-1652
+    participant:
+      person: person-hans-younger
+      role: godparent
+    citations:
+      - citation-baptism-entry
+    confidence: low
+    status: speculative
+```
+
+Once the question is settled, add the person to `participants`. Validation warns
+about a possible participant, because a participant dropped from the
+list by mistake looks the same. An assertion with status `disproven` names
+someone who was not there, and gets no warning.
+
+The assertions about a place also say how far to trust it when the list does name
+the person. A place whose assertions are all hypotheses is doubtful, and one
+whose assertions are all `disproven` is ruled out, whatever the list says.
+
 ### Conflicting Participant Evidence
 
 Roles are scoped by the vocabulary's `applies_to`: `parent` is a relationship role, so conflicting paternity evidence is asserted against the parent-child relationship rather than the birth event.

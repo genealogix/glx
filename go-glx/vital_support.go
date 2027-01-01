@@ -64,7 +64,7 @@ func withoutExcludedVitalEvents(claims []proofAssertion, archive *GLXFile, perso
 			continue
 		}
 		if _, known := excluded[pa.subjectID]; !known {
-			excluded[pa.subjectID] = vitalEventPlace(archive, pa.subjectID, personID).Excluded()
+			excluded[pa.subjectID] = excludedVitalPlace(archive, pa.subjectID, personID)
 		}
 	}
 	drop := func(pa proofAssertion) bool { return pa.eventType != "" && excluded[pa.subjectID] }
@@ -78,7 +78,7 @@ func withoutExcludedVitalEvents(claims []proofAssertion, archive *GLXFile, perso
 // placeSupport scores how far the person's place in an event can support an
 // answer drawn from it. A place no assertion is about is the archive's own
 // statement and limits nothing.
-func placeSupport(place EventParticipant) int {
+func placeSupport(place *EventParticipant) int {
 	switch {
 	case place.Excluded():
 		return supportNone
@@ -114,7 +114,7 @@ func vitalSupport(topic, personID string, archive *GLXFile, relevant []proofAsse
 				place = vitalEventPlace(archive, pa.subjectID, personID)
 				places[pa.subjectID] = place
 			}
-			capped = min(score, placeSupport(place))
+			capped = min(score, placeSupport(&place))
 		}
 		claims = append(claims, vitalClaim{proofAssertion: pa, score: score, capped: capped})
 	}
@@ -248,4 +248,12 @@ func doubtfulPlaceNotes(archive *GLXFile, personID string, claims []vitalClaim, 
 	}
 
 	return notes
+}
+
+// excludedVitalPlace reports whether the archive has ruled out that the event
+// is the person's.
+func excludedVitalPlace(archive *GLXFile, eventID, personID string) bool {
+	place := vitalEventPlace(archive, eventID, personID)
+
+	return place.Excluded()
 }

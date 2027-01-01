@@ -740,7 +740,7 @@ func findEventOnlySpouses(evidence *glxlib.EventEvidenceIndex, personID string, 
 			if p.Person == personID || p.Person == "" || seen[p.Person] || !isCoupleRole(p.Role) {
 				continue
 			}
-			if p.Excluded() || rivalCandidates(own, p) {
+			if p.Excluded() || rivalCandidates(&own, &p) {
 				continue
 			}
 			if !glxlib.ClassifyParticipation(ev.Type, p.Role, archive.ParticipantRoles).OwnRecord {

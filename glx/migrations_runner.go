@@ -223,49 +223,9 @@ func collectMigrationEntries(evidence *glxlib.EventEvidenceIndex, personID strin
 	// a `parent` role) — a bare event-type label would read as the person's
 	// own birth.
 	for _, id := range slices.Compact(eventIDs) {
-		event := archive.Events[id]
-		if event.PlaceID == "" {
-			continue
+		if entry, ok := eventMigrationEntry(evidence, id, personID, children, archive); ok {
+			entries = append(entries, entry)
 		}
-		child, isChildBirth := childBirthOf(evidence, event, id, personID, children)
-
-		participation, place, ok := evidence.Participation(id, personID)
-		if !ok && !isChildBirth {
-			continue
-		}
-		role := place.Role
-		label := migrationEventLabel(event)
-		if isChildBirth {
-			label = fmt.Sprintf("Birth of child (%s)", child.Name)
-		}
-		if ok && place.Uncertain() || isChildBirth && child.Hypothetical {
-			label += " " + glxlib.UncertainMarker
-		}
-		date, _ := evidence.Date(id)
-		entry := newMigrationEntry(string(date), event.PlaceID, label, archive)
-		entry.Role = role
-		switch {
-		case ok && hypotheticalPlace(place):
-			entry.Excluded = true
-			entry.Note = fmt.Sprintf("this person's place in the event is only %s", place.Certainty())
-		case !ok && child.Hypothetical:
-			entry.Excluded = true
-			entry.Note = "the child is only a hypothesis"
-		case ok && !participation.Present:
-			entry.Excluded = true
-			entry.Note = fmt.Sprintf("role %q does not imply presence", role)
-		case ok && !participation.OwnRecord && isParentAtDeathRecord(event, personID):
-			// A child's death or burial places the child, not the parent's
-			// household: an infant buried in a war refuge or the mother's home
-			// parish says nothing of where the father lived (#1370).
-			entry.Excluded = true
-			entry.Note = fmt.Sprintf("role %q on a %s places the deceased, not this person", role, strings.ToLower(formatEventTypeLabel(event.Type)))
-		case ok && !participation.OwnRecord && !participation.DeclaredPresent && !migrationParentAtBirth(event, personID):
-			// Excluded after residence periods are applied, so a dated
-			// residence that already explains the appearance keeps its note.
-			entry.visit = true
-		}
-		entries = append(entries, entry)
 	}
 
 	// Residence property values (plain string, structured map, or temporal list)
@@ -288,9 +248,61 @@ func collectMigrationEntries(evidence *glxlib.EventEvidenceIndex, personID strin
 	return entries
 }
 
+// eventMigrationEntry returns the place observation an event makes for a
+// person, or ok=false when the event has no place, or is neither one they took
+// part in nor the birth of a child of theirs.
+func eventMigrationEntry(evidence *glxlib.EventEvidenceIndex, id, personID string, children map[string]relatedPerson, archive *glxlib.GLXFile) (migrationEntry, bool) {
+	event := archive.Events[id]
+	child, isChildBirth := childBirthOf(evidence, event, id, personID, children)
+	participation, place, ok := evidence.Participation(id, personID)
+	if event.PlaceID == "" || !ok && !isChildBirth {
+		return migrationEntry{}, false
+	}
+
+	label := migrationEventLabel(event)
+	if isChildBirth {
+		label = "Birth of child (" + child.Name + ")"
+	}
+	if ok && place.Uncertain() || child.Hypothetical {
+		label += " " + glxlib.UncertainMarker
+	}
+	date, _ := evidence.Date(id)
+	entry := newMigrationEntry(string(date), event.PlaceID, label, archive)
+	entry.Role = place.Role
+	if !ok {
+		if child.Hypothetical {
+			entry.Excluded = true
+			entry.Note = "the child is only a hypothesis"
+		}
+
+		return entry, true
+	}
+
+	switch {
+	case hypotheticalPlace(&place):
+		entry.Excluded = true
+		entry.Note = "this person's place in the event is only " + place.Certainty()
+	case !participation.Present:
+		entry.Excluded = true
+		entry.Note = fmt.Sprintf("role %q does not imply presence", place.Role)
+	case !participation.OwnRecord && isParentAtDeathRecord(event, personID):
+		// A child's death or burial places the child, not the parent's
+		// household: an infant buried in a war refuge or the mother's home
+		// parish says nothing of where the father lived (#1370).
+		entry.Excluded = true
+		entry.Note = fmt.Sprintf("role %q on a %s places the deceased, not this person", place.Role, strings.ToLower(formatEventTypeLabel(event.Type)))
+	case !participation.OwnRecord && !participation.DeclaredPresent && !migrationParentAtBirth(event, personID):
+		// Excluded after residence periods are applied, so a dated
+		// residence that already explains the appearance keeps its note.
+		entry.visit = true
+	}
+
+	return entry, true
+}
+
 // hypotheticalPlace reports whether a person's place in an event is too doubtful
 // to say where they were. A probable place still counts.
-func hypotheticalPlace(p glxlib.EventParticipant) bool {
+func hypotheticalPlace(p *glxlib.EventParticipant) bool {
 	return p.Uncertain() && p.Certainty() != glxlib.ProofStatusProbable
 }
 
@@ -308,7 +320,7 @@ func childBirthOf(evidence *glxlib.EventEvidenceIndex, event *glxlib.Event, even
 			continue
 		}
 		if glxlib.ClassifyParticipation(glxlib.EventTypeBirth, p.Role, nil).OwnRecord {
-			child.Hypothetical = child.Hypothetical || hypotheticalPlace(p)
+			child.Hypothetical = child.Hypothetical || hypotheticalPlace(&p)
 
 			return child, true
 		}

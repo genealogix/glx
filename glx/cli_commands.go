@@ -889,6 +889,9 @@ Filters vary by entity type:
   research_logs: --status, --subject (the log's subject or a lead's
                  candidate person, by ID or name substring)
 
+A person with no dated birth is matched by --born-before and --born-after on a
+baptism or christening, and listed with it ("bapt. 1656 – bur. 1702").
+
 All entity types support --archive to specify the archive path.`,
 	Example: `  # Find persons born before 1850
   glx query persons --born-before 1850
@@ -1073,7 +1076,10 @@ foster, and step-parent variants, to build and display the full
 ancestor tree.
 
 Non-default parent/child relationship types (biological, adoptive, foster, step)
-are annotated in the output when the relationship type is not parent_child.`,
+are annotated in the output when the relationship type is not parent_child.
+
+Dates are the birth and death, or the baptism and burial that stand in for them,
+labeled "bapt." and "bur.". A "(?)" marks a date or a link that is doubtful.`,
 	Example: `  # Show ancestors
   glx ancestors person-abc123
 
@@ -1114,7 +1120,10 @@ foster, and step-parent variants, to build and display the full
 descendant tree.
 
 Non-default parent/child relationship types (biological, adoptive, foster, step)
-are annotated in the output when the relationship type is not parent_child.`,
+are annotated in the output when the relationship type is not parent_child.
+
+Dates are the birth and death, or the baptism and burial that stand in for them,
+labeled "bapt." and "bur.". A "(?)" marks a date or a link that is doubtful.`,
 	Example: `  # Show descendants
   glx descendants person-abc123
 
@@ -1268,7 +1277,13 @@ var timelineCmd = &cobra.Command{
 
 Shows direct events (where the person is a participant) and family events
 (spouse births/deaths, children's births/deaths, parent deaths) discovered
-through relationship traversal.
+through relationship traversal. A relative with no dated birth or death is shown
+by the baptism or burial instead.
+
+A "(?)" marks a doubtful entry: the person's place in the event, or the
+relationship it is reached through, is only probable or a hypothesis. A person
+whom only an assertion names is listed, and a place the archive has disproven is
+not. A date taken from an assertion, because the event has none, says so.
 
 The person argument can be an exact entity ID (e.g., person-john-smith)
 or a name to search for (e.g., "John Smith"). If the name matches
@@ -1320,6 +1335,9 @@ var migrationsCmd = &cobra.Command{
 place observation: events they participated in (birth, census, marriage, ...),
 their children's birth events (a child's birthplace is evidence of the
 parent's residence), and residence property values.
+
+An event the person is only doubtfully part of, and the birth of a child who is
+only a hypothesis, are shown with "(?)" but not counted as a move.
 
 Observations are sorted chronologically and each change of place is reported
 as a movement, named at the highest level of the place hierarchy where the
@@ -1414,7 +1432,8 @@ var vitalsCmd = &cobra.Command{
 	Short: "Show vital records for a person",
 	Long: `Display vital records for a person in the archive.
 
-Shows: Name, Sex, Birth, Christening, Death, Burial.
+Shows: Name, Sex, Birth, Christening, Death, Burial. An event whose date is only
+asserted shows that date and says so; a doubtful event is marked "(?)".
 Use "glx summary" for a complete view including all life events.
 
 The person argument can be an exact entity ID (e.g., person-robert-webb) or
@@ -1459,7 +1478,8 @@ Where "glx analyze" emits a one-line conflict warning and "glx proof" summarizes
 a resolved question, "glx evidence" is for questions still in active research:
 it lays out the conflicting answers so you can weigh them. For each value it
 shows the supporting reports (citation and source), counts them, and reports the
-best confidence. Time-varying properties show dated history, with undated claims
+best confidence. Values are ranked by the status of their claims, then by
+confidence, and only then by how many reports give them. Time-varying properties show dated history, with undated claims
 in their own section. Best evidence is chosen only among claims whose periods
 could overlap. Other properties highlight the best-supported value, or note when
 the leading values tie.
@@ -1721,6 +1741,11 @@ Associates are ranked by connection strength: census household links (3 points),
 census neighbor and shared event links (2 points), and place overlap links
 (1 point). Multiple connections compound for higher scores.
 
+A link that rests on a doubtful place in an event, the person's or the
+associate's, is marked "(?)" and counts 1 point. Places the archive has disproven
+make no link, and two candidates for one place in an event are not linked to each
+other through it.
+
 The person argument can be an exact entity ID (e.g., person-d-lane) or a
 name to search for (e.g., "Mary Green"). If the name matches multiple
 persons, all matches are listed for disambiguation.`,
@@ -1930,7 +1955,12 @@ Only the person's own records count: an event in which they are the principal
 or subject (or bride, groom, decedent, ...), or a census on which they are a
 member of the household. Events in which they appear in another role -- a
 witness, godparent, legatee, grantor -- are someone else's record; they are
-listed separately under "Appears in" and do not satisfy a category.
+listed separately under "Appears in" and do not satisfy a category. Nor does an
+event in which the person's own place is only probable or a hypothesis: it is
+named, with the reason, beside the record it would have satisfied.
+
+A baptism or christening counts as the birth record, and a burial or cremation
+as the death record.
 
 Missing high-priority records are flagged to guide research efforts.
 

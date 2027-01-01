@@ -13,7 +13,13 @@ Display a chronological timeline of all events in a person's life.
 
 Shows direct events (where the person is a participant) and family events
 (spouse births/deaths, children's births/deaths, parent deaths) discovered
-through relationship traversal.
+through relationship traversal. A relative with no dated birth or death is shown
+by the baptism or burial instead.
+
+A "(?)" marks a doubtful entry: the person's place in the event, or the
+relationship it is reached through, is only probable or a hypothesis. A person
+whom only an assertion names is listed, and a place the archive has disproven is
+not. A date taken from an assertion, because the event has none, says so.
 
 The person argument can be an exact entity ID (e.g., person-john-smith)
 or a name to search for (e.g., "John Smith"). If the name matches

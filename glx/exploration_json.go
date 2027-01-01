@@ -187,26 +187,8 @@ func personMatchesQuery(archive *glxlib.GLXFile, evidence *glxlib.EventEvidenceI
 	if opts.Status != "" && !strings.EqualFold(glxlib.PersonStatus(person), opts.Status) {
 		return false
 	}
-	if opts.Name != "" {
-		matched := false
-		for _, name := range extractAllNames(person) {
-			if !opts.Phonetic {
-				matched = matched || containsFold(name, opts.Name)
-
-				continue
-			}
-			for queryWord := range strings.FieldsSeq(opts.Name) {
-				code := glxlib.Soundex(queryWord)
-				for nameWord := range strings.FieldsSeq(name) {
-					if code != "" && glxlib.Soundex(nameWord) == code {
-						matched = true
-					}
-				}
-			}
-		}
-		if !matched {
-			return false
-		}
+	if opts.Name != "" && !personMatchesName(person, opts.Name, opts.Phonetic) {
+		return false
 	}
 	byYear := opts.BornBefore > 0 || opts.BornAfter > 0
 	if evidence == nil && (byYear || opts.Birthplace != "") {
@@ -217,6 +199,30 @@ func personMatchesQuery(archive *glxlib.GLXFile, evidence *glxlib.EventEvidenceI
 	}
 
 	return !byYear || matchesQueryYear(lifeEventYear(evidence.Birth(id)), opts.BornBefore, opts.BornAfter)
+}
+
+// personMatchesName reports whether any of the person's names contains the
+// query or, for a phonetic search, has a word that sounds like one of its words.
+func personMatchesName(person *glxlib.Person, query string, phonetic bool) bool {
+	for _, name := range extractAllNames(person) {
+		if !phonetic {
+			if containsFold(name, query) {
+				return true
+			}
+
+			continue
+		}
+		for queryWord := range strings.FieldsSeq(query) {
+			code := glxlib.Soundex(queryWord)
+			for nameWord := range strings.FieldsSeq(name) {
+				if code != "" && glxlib.Soundex(nameWord) == code {
+					return true
+				}
+			}
+		}
+	}
+
+	return false
 }
 
 type vitalsJSONResult struct {

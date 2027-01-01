@@ -101,7 +101,7 @@ func (c *clusterSearch) linkCoparticipants(eventID, linkType, label string, year
 		return
 	}
 	for _, p := range c.evidence.Participants(eventID) {
-		if p.Person == "" || p.Person == c.personID || p.Excluded() || rivalCandidates(own, p) {
+		if p.Person == "" || p.Person == c.personID || p.Excluded() || rivalCandidates(&own, &p) {
 			continue
 		}
 		c.links[p.Person] = append(c.links[p.Person], associateLink{
@@ -119,7 +119,7 @@ func (c *clusterSearch) linkCoparticipants(eventID, linkType, label string, year
 // rivalCandidates reports whether two people are candidates for one place in an
 // event: both doubtful in the same role, and at least one of them named only by
 // an assertion. Only one of them was there, so they did not meet.
-func rivalCandidates(a, b glxlib.EventParticipant) bool {
+func rivalCandidates(a, b *glxlib.EventParticipant) bool {
 	return a.Uncertain() && b.Uncertain() && strings.EqualFold(a.Role, b.Role) && (!a.Listed || !b.Listed)
 }
 

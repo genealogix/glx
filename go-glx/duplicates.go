@@ -64,6 +64,9 @@ type DuplicatePair struct {
 	Relationships []string `json:"relationships,omitempty"`
 }
 
+// lifeStartVerb says how a life began when the archive holds a birth event.
+const lifeStartVerb = "born"
+
 // What a pair's possibly_same_person relationships have concluded.
 const (
 	// DuplicateIdentityOpen means the pair is recorded as a suspicion that is
@@ -1596,7 +1599,7 @@ func duplicateLifetimeConflict(idA, idB string, archive *GLXFile, idx *duplicate
 		if born, word := idx.lifeStart(candidate, roles); born != nil {
 			candidateStart := idx.eventDate(born)
 			if knownDeath.calendarAgrees(candidateStart) && candidateStart.bounds.Outer.Start >= knownDeath.bounds.Outer.End {
-				verb := "born"
+				verb := lifeStartVerb
 				if word != signalWordBirth {
 					verb = "baptized"
 				}

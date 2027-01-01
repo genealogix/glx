@@ -326,7 +326,7 @@ func appendProxyVitalProofFields(all []proofAssertion, archive *GLXFile, personI
 		if event == nil || !isProxyVitalType(topic, event.Type) {
 			continue
 		}
-		if !isEventVitalPrincipal(event, personID) || vitalEventPlace(archive, id, personID).Excluded() {
+		if !isEventVitalPrincipal(event, personID) || excludedVitalPlace(archive, id, personID) {
 			continue
 		}
 		for _, field := range []struct{ property, value string }{{conflictDateType, string(event.Date)}, {eventFieldPlace, event.PlaceID}} {
