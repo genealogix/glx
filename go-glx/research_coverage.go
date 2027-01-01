@@ -60,8 +60,41 @@ type CoverageResult struct {
 	Records    []CoverageRecord `json:"records"`
 	Found      int              `json:"found"`
 	Expected   int              `json:"expected"`
+	// BirthRecord and DeathRecord are the events that date the person's birth
+	// and death when that needs saying: a baptism or burial standing in for an
+	// event that is not recorded, or a record that may not be theirs.
+	BirthRecord *CoverageLifeEvent `json:"birth_record,omitempty"`
+	DeathRecord *CoverageLifeEvent `json:"death_record,omitempty"`
 	// AppearsIn lists other people's records the person participates in.
 	AppearsIn []CoverageAppearance `json:"appears_in,omitempty"`
+}
+
+// CoverageLifeEvent is an event that dates a person's birth or death.
+type CoverageLifeEvent struct {
+	EventID   string `json:"event_id"`
+	EventType string `json:"event_type"`
+	Date      string `json:"date,omitempty"`
+	Place     string `json:"place,omitempty"`
+	// Participation is how sure it is that the event is this person's own
+	// ("speculative", "probable", "possible"), empty when nothing doubts it.
+	Participation string `json:"participation,omitempty"`
+}
+
+// coverageLifeEvent describes the event that dates a birth or death, or returns
+// nil when it is a certain record of the event itself and the plain date says
+// all there is to say.
+func coverageLifeEvent(e *LifeEvent, archive *GLXFile) *CoverageLifeEvent {
+	if e == nil || !e.StandIn() && !e.Participant.Uncertain() {
+		return nil
+	}
+
+	return &CoverageLifeEvent{
+		EventID:       e.ID,
+		EventType:     e.Event.Type,
+		Date:          string(e.Date),
+		Place:         coverageResolvePlaceName(e.Event.PlaceID, archive),
+		Participation: e.Participant.Certainty(),
+	}
 }
 
 // CoverageAppearance is one event in which the person appears in someone
@@ -72,16 +105,20 @@ type CoverageAppearance struct {
 	Role      string `json:"role,omitempty"`
 	Date      string `json:"date,omitempty"`
 	Label     string `json:"label"` // whose record it is, e.g. "Probate of Caspar Stoehr"
+	// Participation is how sure the person's place in the event is
+	// ("speculative", "possible"), empty when nothing doubts it.
+	Participation string `json:"participation,omitempty"`
 }
 
 // buildCoverage generates the coverage checklist for a person.
 func buildCoverage(personID string, person *Person, archive *GLXFile, fallback string) *CoverageResult {
 	var birthDate, birthPlace, deathDate, deathPlace string
-	if birthEvent := findCoveragePersonEvent(archive, personID, EventTypeBirth); birthEvent != nil {
+	eventEvidence := NewEventEvidenceIndex(archive)
+	if birthEvent := findCoveragePersonEvent(eventEvidence, personID, EventTypeBirth); birthEvent != nil {
 		birthDate = string(birthEvent.Date)
 		birthPlace = birthEvent.PlaceID
 	}
-	if deathEvent := findCoveragePersonEvent(archive, personID, EventTypeDeath); deathEvent != nil {
+	if deathEvent := findCoveragePersonEvent(eventEvidence, personID, EventTypeDeath); deathEvent != nil {
 		deathDate = string(deathEvent.Date)
 		deathPlace = deathEvent.PlaceID
 	}
@@ -140,7 +177,10 @@ func buildCoverage(personID string, person *Person, archive *GLXFile, fallback s
 		Records:    records,
 		Found:      found,
 		Expected:   len(records),
-		AppearsIn:  buildAppearances(participations, archive),
+
+		BirthRecord: coverageLifeEvent(eventEvidence.Birth(personID), archive),
+		DeathRecord: coverageLifeEvent(eventEvidence.Death(personID), archive),
+		AppearsIn:   buildAppearances(participations, archive),
 	}
 }
 
@@ -156,6 +196,9 @@ type personSourceInfo struct {
 	Year       int
 	Evidenced  bool // events only: a firm assertion resolves a citation, source or media
 	Estimated  bool // events only: only hypothetical assertions resolve any evidence
+	// Doubt is how sure the person's place in the event is, when it is not
+	// certain (EventParticipant.Certainty); events only.
+	Doubt string
 	OwnRecord  bool // events only: the event is the person's own record
 	Present    bool // events only: the role implies presence at the event's place
 }
@@ -164,7 +207,11 @@ type personSourceInfo struct {
 // via assertions: those about the person, and those about an event that is the
 // person's own record (AssertionPersons). A church register cited for a burial
 // date is the decedent's church record, not only the burial's (#1211).
+//
+// Evidence about an event that may not be the person's own is not evidence of
+// them, so an uncertain or rejected place in it brings in none (#1457).
 func collectPersonSources(personID string, archive *GLXFile) []personSourceInfo {
+	index := NewEventEvidenceIndex(archive)
 	var sources []personSourceInfo
 	seen := make(map[string]bool)
 
@@ -172,6 +219,11 @@ func collectPersonSources(personID string, archive *GLXFile) []personSourceInfo 
 		assertion := archive.Assertions[assertionID]
 		if !slices.Contains(AssertionPersons(assertion, archive), personID) {
 			continue
+		}
+		if assertion.Subject.Event != "" {
+			if _, place, ok := index.Participation(assertion.Subject.Event, personID); !ok || place.Uncertain() {
+				continue
+			}
 		}
 		for _, citID := range assertion.Citations {
 			if seen[citID] {
@@ -229,28 +281,33 @@ func sourcesWithMedia(assertion *Assertion, archive *GLXFile) []string {
 // collectPersonEvents gathers all events this person participates in, marking
 // each with whether it carries supporting evidence per the evidenced index (or
 // only the weak evidence of the estimated index) and with what the person's
-// role makes of it (ClassifyParticipation).
+// role makes of it (ClassifyParticipation). An event the person only may have
+// taken part in is included with its Doubt, and never counts as evidenced; one
+// their place in is disproven is left out.
 func collectPersonEvents(personID string, archive *GLXFile, evidenced, estimated map[string]bool) []personSourceInfo {
+	index := NewEventEvidenceIndex(archive)
 	var events []personSourceInfo
 
 	// Sorted so a person with more than one event of a type reports the same
 	// one on every run
-	for _, eventID := range sortedKeys(archive.Events) {
+	for _, eventID := range index.PersonEvents(personID) {
 		event := archive.Events[eventID]
-		participation, role, ok := EventParticipation(event, personID, archive.ParticipantRoles)
+		participation, place, ok := index.Participation(eventID, personID)
 		if !ok {
 			continue
 		}
+		date, _ := index.Date(eventID)
 		events = append(events, personSourceInfo{
 			Ref:        eventID,
 			EventType:  event.Type,
-			Year:       ExtractFirstYear(string(event.Date)),
+			Year:       ExtractFirstYear(string(date)),
 			Title:      event.Title,
 			PlaceID:    event.PlaceID,
-			Date:       event.Date,
-			Evidenced:  evidenced[eventID],
+			Date:       date,
+			Evidenced:  evidenced[eventID] && !place.Uncertain(),
 			Estimated:  estimated[eventID],
-			PersonRole: role,
+			Doubt:      place.Certainty(),
+			PersonRole: place.Role,
 			OwnRecord:  participation.OwnRecord,
 			Present:    participation.Present,
 		})
@@ -284,8 +341,10 @@ func buildAppearances(events []personSourceInfo, archive *GLXFile) []CoverageApp
 			EventID:   e.Ref,
 			EventType: e.EventType,
 			Role:      e.PersonRole,
-			Date:      string(event.Date),
+			Date:      string(e.Date),
 			Label:     AppearanceLabel(event, archive),
+
+			Participation: e.Doubt,
 		})
 	}
 
@@ -559,7 +618,7 @@ func buildVitalRecords(personID string, archive *GLXFile, sources, events []pers
 		// Before civil registration the baptism entry is the birth record, and
 		// many registers give no birth date at all (#1365)
 		buildVitalRecord("Birth record", severityHigh, "birth", sources, events, EventTypeBirth, EventTypeBaptism, EventTypeChristening),
-		buildVitalRecord("Death record", severityMedium, "death", sources, events, EventTypeDeath),
+		buildVitalRecord("Death record", severityMedium, "death", sources, events, deathStandInTypes...),
 	)
 
 	// Marriage records — check relationships for spouse
@@ -604,6 +663,7 @@ func buildVitalRecord(label, missingPriority, titleKeyword string, sources, even
 // relationships. As with birth and death, the marriage event has to carry
 // evidence before it counts as the marriage record.
 func buildMarriageRecords(personID string, archive *GLXFile, evidenced, estimated map[string]bool) []CoverageRecord {
+	index := NewEventEvidenceIndex(archive)
 	var records []CoverageRecord
 
 	// Find spouse relationships
@@ -621,8 +681,8 @@ func buildMarriageRecords(personID string, archive *GLXFile, evidenced, estimate
 			continue
 		}
 
-		ref := findMarriageEventID(personID, spouseID, rel, archive)
-		found := ref != "" && evidenced[ref]
+		ref, doubt := findMarriageEventID(personID, spouseID, rel, index)
+		found := ref != "" && evidenced[ref] && doubt == ""
 
 		rec := CoverageRecord{
 			Category: coverageCategoryVital,
@@ -634,7 +694,7 @@ func buildMarriageRecords(personID string, archive *GLXFile, evidenced, estimate
 		}
 		if found {
 			rec.SourceRef = ref
-		} else {
+		} else if rec.Description = doubtfulRecordNote(ref, doubt); rec.Description == "" {
 			rec.Description = unevidencedNote(ref, estimated[ref])
 		}
 		records = append(records, rec)
@@ -678,12 +738,33 @@ func spouseDisplayName(spouseID string, archive *GLXFile) string {
 // records neither. The fallback walks event IDs in sorted order so a couple
 // with more than one marriage event reports the same one on every run.
 //
+// It also returns how sure it is that both took part (EventParticipant's
+// Certainty of the more doubtful of the two), "" when nothing doubts it, and
+// passes over an event that is ruled out as theirs.
+//
 // It is distinct from findMarriageEvent in summary_runner.go, which answers a
 // different question — the date and place rather than which event it was.
-func findMarriageEventID(personID, spouseID string, rel *Relationship, archive *GLXFile) string {
+func findMarriageEventID(personID, spouseID string, rel *Relationship, index *EventEvidenceIndex) (ref, doubt string) {
+	archive := index.archive
+	// couple weighs both spouses' places in an event.
+	couple := func(eventID string) (own, excluded bool, doubt string) {
+		own = true
+		for _, id := range []string{personID, spouseID} {
+			participation, place, ok := index.Participation(eventID, id)
+			own = own && ok && participation.OwnRecord
+			if ok && doubt == "" {
+				doubt = place.Certainty()
+			}
+			excluded = excluded || !ok && slices.ContainsFunc(index.Participants(eventID), func(p EventParticipant) bool { return p.Person == id })
+		}
+
+		return own, excluded, doubt
+	}
 	if rel.StartEvent != "" {
 		if ev, ok := archive.Events[rel.StartEvent]; ok && ev != nil && ev.Type == EventTypeMarriage {
-			return rel.StartEvent
+			if _, excluded, doubt := couple(rel.StartEvent); !excluded {
+				return rel.StartEvent, doubt
+			}
 		}
 	}
 
@@ -692,14 +773,16 @@ func findMarriageEventID(personID, spouseID string, rel *Relationship, archive *
 		if ev == nil || ev.Type != EventTypeMarriage {
 			continue
 		}
-		personParticipation, _, hasPerson := EventParticipation(ev, personID, archive.ParticipantRoles)
-		spouseParticipation, _, hasSpouse := EventParticipation(ev, spouseID, archive.ParticipantRoles)
-		if hasPerson && hasSpouse && personParticipation.OwnRecord && spouseParticipation.OwnRecord {
-			return eventID
+		own, _, certainty := couple(eventID)
+		if own && certainty == "" {
+			return eventID, ""
+		}
+		if own && ref == "" {
+			ref, doubt = eventID, certainty
 		}
 	}
 
-	return ""
+	return ref, doubt
 }
 
 // buildOtherRecords generates records for probate, land, military, church.
@@ -833,11 +916,25 @@ func unevidencedNote(ref string, estimated bool) string {
 	return ref + " is recorded, but no citation, source or media backs it"
 }
 
+// doubtfulRecordNote explains why a recorded event does not count: it may not be
+// the person's own. It is "" when nothing doubts their place in it.
+func doubtfulRecordNote(ref, doubt string) string {
+	if ref == "" || doubt == "" {
+		return ""
+	}
+
+	return ref + " is recorded, but the person's place in it is only " + doubt
+}
+
 // unevidencedEventNote is unevidencedNote for one of the person's events,
 // looked up by ID in events.
 func unevidencedEventNote(events []personSourceInfo, ref string) string {
 	for _, e := range events {
 		if e.Ref == ref {
+			if note := doubtfulRecordNote(ref, e.Doubt); note != "" {
+				return note
+			}
+
 			return unevidencedNote(ref, e.Estimated)
 		}
 	}
@@ -975,19 +1072,26 @@ func hasFamily(personID string, archive *GLXFile) bool {
 }
 
 // findCoveragePersonEvent applies own-record semantics to the coverage lifetime.
-func findCoveragePersonEvent(archive *GLXFile, personID, eventType string) *Event {
-	for _, id := range sortedKeys(archive.Events) {
-		event := archive.Events[id]
-		if event == nil || event.Type != eventType {
+// An event that is certainly theirs is preferred to one that may be, and one that
+// is ruled out as theirs is never returned.
+func findCoveragePersonEvent(index *EventEvidenceIndex, personID, eventType string) *Event {
+	var doubtful *Event
+	for _, id := range index.PersonEvents(personID) {
+		event := index.archive.Events[id]
+		if event.Type != eventType {
 			continue
 		}
-		participation, _, ok := EventParticipation(event, personID, archive.ParticipantRoles)
-		if ok && participation.OwnRecord {
+		participation, place, ok := index.Participation(id, personID)
+		switch {
+		case !ok || !participation.OwnRecord:
+		case !place.Uncertain():
 			return event
+		case doubtful == nil:
+			doubtful = event
 		}
 	}
 
-	return nil
+	return doubtful
 }
 
 func coverageEventTypeLabel(eventType string) string {

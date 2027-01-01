@@ -1193,7 +1193,7 @@ func TestValidateParticipantProperties(t *testing.T) {
 	t.Run("participant properties on assertion", func(t *testing.T) {
 		archive := &GLXFile{
 			Persons: map[string]*Person{"person-1": {}},
-			Events:  map[string]*Event{"event-1": {}},
+			Events:  map[string]*Event{"event-1": {Participants: []Participant{{Person: "person-1"}}}},
 			Assertions: map[string]*Assertion{
 				"assert-1": {
 					Subject:     EntityRef{Event: "event-1"},

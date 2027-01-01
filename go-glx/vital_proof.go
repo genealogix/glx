@@ -87,15 +87,27 @@ func claimTargetsVitalField(claim *Assertion, personID, eventID, eventType, prop
 	return false, kind == eventType && field == property
 }
 
+// proofPrimaryEvent returns the person's own birth or death event, preferring one
+// whose place in it nothing doubts, and never one that is ruled out as theirs.
 func proofPrimaryEvent(archive *GLXFile, personID, eventType string) (string, *Event) {
+	var doubtfulID string
+	var doubtful *Event
 	for _, id := range sortedKeys(archive.Events) {
 		event := archive.Events[id]
-		if event != nil && event.Type == eventType && isEventVitalPrincipal(event, personID) {
+		if event == nil || event.Type != eventType || !isEventVitalPrincipal(event, personID) {
+			continue
+		}
+		place := vitalEventPlace(archive, id, personID)
+		switch {
+		case place.Excluded():
+		case !place.Uncertain():
 			return id, event
+		case doubtful == nil:
+			doubtfulID, doubtful = id, event
 		}
 	}
 
-	return "", nil
+	return doubtfulID, doubtful
 }
 
 // isEventVitalPrincipal reports whether the event is personID's own vital
@@ -314,7 +326,7 @@ func appendProxyVitalProofFields(all []proofAssertion, archive *GLXFile, personI
 		if event == nil || !isProxyVitalType(topic, event.Type) {
 			continue
 		}
-		if !isEventVitalPrincipal(event, personID) {
+		if !isEventVitalPrincipal(event, personID) || vitalEventPlace(archive, id, personID).Excluded() {
 			continue
 		}
 		for _, field := range []struct{ property, value string }{{conflictDateType, string(event.Date)}, {eventFieldPlace, event.PlaceID}} {

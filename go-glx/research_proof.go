@@ -240,6 +240,12 @@ func buildProof(personID string, person *Person, topic string, archive *GLXFile,
 
 		return a.Timing().Outer.Start < b.Timing().Outer.Start
 	})
+	if topic == topicBirth || topic == topicDeath {
+		// A record that is ruled out as the person's own stays in the evidence,
+		// but says nothing about when they were born or died (#1457).
+		relevant = withoutExcludedVitalEvents(relevant, archive, personID)
+		all = withoutExcludedVitalEvents(all, archive, personID)
+	}
 	// A rejected candidate's assertions stay in the evidence, but its own
 	// status already reports them: they never enter conflict detection, so an
 	// excluded alternative cannot leave the question CONFLICTED. The
@@ -1255,6 +1261,11 @@ func concludeProof(topic, personID string, archive *GLXFile, relevant []proofAss
 	answer = joinSentences(append([]string{answer}, candidates.notes...)...)
 
 	level := conclusionLevel(topic, personID, relevant, candidates)
+	if topic == topicBirth || topic == topicDeath {
+		var notes []string
+		level, notes = vitalSupport(topic, personID, archive, relevant)
+		answer = joinSentences(append([]string{answer}, notes...)...)
+	}
 	if caveat != "" {
 		level = min(level, supportWeak)
 		answer += " " + caveat

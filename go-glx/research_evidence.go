@@ -65,6 +65,8 @@ type EvidenceGroup struct {
 	// Notes are the notes of a disproven group's assertions: why the value
 	// was set aside.
 	Notes []string `json:"notes,omitempty"`
+	// statusRank ranks the status the group's assertions resolve to.
+	statusRank int
 }
 
 // EvidenceConflict is a shared-engine verdict with the original claims.
@@ -103,7 +105,7 @@ type EvidenceReport struct {
 	// was looked at and set aside (#1502).
 	Disproven []EvidenceGroup `json:"disproven,omitempty"`
 	// BestEvidence is the winning fixed-property value, or "" when the top two
-	// groups tie on both report count and confidence. Temporal histories and
+	// groups tie on status, confidence and report count. Temporal histories and
 	// empty-property existence/participation reports have no overall winner.
 	BestEvidence string `json:"best_evidence,omitempty"`
 }
@@ -146,7 +148,7 @@ func (g *EvidenceGroup) noteConfidence(c string) {
 
 // collectEvidence gathers every assertion for the given subject+property,
 // groups the supporting reports by asserted value, and ranks the values by
-// report count and confidence. Output is deterministic.
+// status, confidence and report count. Output is deterministic.
 func collectEvidence(archive *GLXFile, subject EntityRef, property string, options ...ComparisonOptions) EvidenceReport {
 	assertions, canonicalProperty := matchingAssertions(archive, subject, property)
 	report := EvidenceReport{
@@ -213,6 +215,8 @@ type evidenceGrouper struct {
 	items map[evidenceClaimKey]map[string]int
 	// records maps claim -> the records already counted as reports.
 	records map[evidenceClaimKey]map[string]bool
+	// claims maps claim -> its assertions, whose statuses rank the group.
+	claims  map[evidenceClaimKey][]*Assertion
 	reports int
 }
 
@@ -222,6 +226,7 @@ func newEvidenceGrouper(archive *GLXFile, subject EntityRef, def *PropertyDefini
 		groups:  make(map[evidenceClaimKey]*EvidenceGroup),
 		items:   make(map[evidenceClaimKey]map[string]int),
 		records: make(map[evidenceClaimKey]map[string]bool),
+		claims:  make(map[evidenceClaimKey][]*Assertion),
 	}
 }
 
@@ -235,6 +240,7 @@ func (eg *evidenceGrouper) add(a *Assertion) {
 		eg.items[key] = make(map[string]int)
 		eg.records[key] = make(map[string]bool)
 	}
+	eg.claims[key] = append(eg.claims[key], a)
 	if strings.EqualFold(a.Status, statusDisproven) {
 		for _, note := range a.Notes {
 			if note = strings.TrimSpace(note); note != "" && !slices.Contains(g.Notes, note) {
@@ -282,7 +288,8 @@ func (eg *evidenceGrouper) countReport(key evidenceClaimKey, g *EvidenceGroup, r
 // so map iteration cannot change the returned order.
 func (eg *evidenceGrouper) result() []EvidenceGroup {
 	groups := make([]EvidenceGroup, 0, len(eg.groups))
-	for _, g := range eg.groups {
+	for key, g := range eg.groups {
+		g.statusRank = proofStatusRank(ResolveProofStatus(eg.claims[key]))
 		sortEvidenceItems(g.Items)
 		if len(g.Items) > g.Reports {
 			g.Readings = len(g.Items)
@@ -553,18 +560,25 @@ func sortEvidenceItems(items []EvidenceItem) {
 	})
 }
 
-// sortEvidenceGroups ranks values by report count (desc), then best confidence
-// (highest first), then display value, raw identity and date (asc). Distinct
+// sortEvidenceGroups ranks values by the status their assertions resolve to (a
+// proven value before a probable one, a disputed one last; confidence stands in
+// for a missing status, see ResolveProofStatus), then best confidence, and only
+// then report count (#1630): two derivative copies do not outweigh the original
+// register. Ties are ordered by display value, raw identity and date (asc). Distinct
 // references can share a display name, so that label alone is not a total order.
 func sortEvidenceGroups(groups []EvidenceGroup) {
 	sort.SliceStable(groups, func(i, j int) bool {
-		if groups[i].Reports != groups[j].Reports {
-			return groups[i].Reports > groups[j].Reports
+		if groups[i].statusRank != groups[j].statusRank {
+			return groups[i].statusRank > groups[j].statusRank
 		}
 
 		ri, rj := researchConfidenceRank(groups[i].BestConfidence), researchConfidenceRank(groups[j].BestConfidence)
 		if ri != rj {
 			return ri < rj
+		}
+
+		if groups[i].Reports != groups[j].Reports {
+			return groups[i].Reports > groups[j].Reports
 		}
 
 		if groups[i].Value != groups[j].Value {
@@ -582,14 +596,14 @@ func sortEvidenceGroups(groups []EvidenceGroup) {
 }
 
 // bestEvidence returns the leading value, or "" when the top two groups tie on
-// both report count and confidence (an unresolved conflict).
+// status, confidence and report count (an unresolved conflict).
 func bestEvidence(groups []EvidenceGroup) string {
 	if len(groups) == 0 {
 		return ""
 	}
 	if len(groups) >= 2 {
 		top, runnerUp := groups[0], groups[1]
-		if top.Reports == runnerUp.Reports &&
+		if top.Reports == runnerUp.Reports && top.statusRank == runnerUp.statusRank &&
 			researchConfidenceRank(top.BestConfidence) == researchConfidenceRank(runnerUp.BestConfidence) {
 			return ""
 		}

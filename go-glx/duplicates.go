@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -56,12 +57,34 @@ type DuplicatePair struct {
 	PersonB string            `json:"person_b"`
 	Score   float64           `json:"score"`
 	Signals []DuplicateSignal `json:"signals"`
+	// Identity says what the archive's possibly_same_person relationships
+	// between the two records have concluded, one of the DuplicateIdentity
+	// values, and "" when there is none. Relationships lists them.
+	Identity      string   `json:"identity,omitempty"`
+	Relationships []string `json:"relationships,omitempty"`
 }
+
+// What a pair's possibly_same_person relationships have concluded.
+const (
+	// DuplicateIdentityOpen means the pair is recorded as a suspicion that is
+	// still under review.
+	DuplicateIdentityOpen = "under_review"
+	// DuplicateIdentitySame means the two records are proven to be one person
+	// and wait to be merged.
+	DuplicateIdentitySame = "same_person"
+	// DuplicateIdentityDistinct means the two are concluded to be different
+	// people.
+	DuplicateIdentityDistinct = "distinct"
+)
 
 // DuplicateResult holds the complete duplicate detection output.
 type DuplicateResult struct {
 	Pairs     []DuplicatePair `json:"pairs"`
 	Threshold float64         `json:"threshold"`
+	// Resolved holds the pairs that score above the threshold but that the
+	// archive has already concluded are two people (#1587). They are not in
+	// Pairs.
+	Resolved []DuplicatePair `json:"resolved,omitempty"`
 }
 
 // DuplicateOptions configures duplicate detection behavior.
@@ -119,6 +142,21 @@ const (
 	maxParentAge = 100
 )
 
+// minAdultRoleAge is the youngest age at which a person is taken to have acted
+// in an adult role (see duplicateAdultRoles). It is set low on purpose: children
+// of ten or twelve did stand as godparents.
+const minAdultRoleAge = 10
+
+// duplicateAdultRoles are the event roles that no small child holds.
+var duplicateAdultRoles = map[string]bool{
+	ParticipantRoleParent:    true,
+	ParticipantRoleSpouse:    true,
+	ParticipantRoleBride:     true,
+	ParticipantRoleGroom:     true,
+	ParticipantRoleWitness:   true,
+	ParticipantRoleGodparent: true,
+}
+
 // duplicateIndex caches lookup maps built from the archive.
 type duplicateIndex struct {
 	personEvents          map[string][]string                   // person ID → event IDs
@@ -130,6 +168,15 @@ type duplicateIndex struct {
 	personEventRoles      map[string]map[string]map[string]bool // person -> event -> role set
 	personFirstParentYear map[string]int                        // person ID → earliest year they appear as role=parent (0 if never)
 	eventDates            map[*Event]duplicateEventDate         // event → its date, parsed once for the lifetime gate
+	events                map[string]*Event                     // event ID → the event as the evidence has it (see duplicateEventView)
+	identities            map[[2]string]duplicateIdentity       // sorted person ID pair → what its possibly_same_person links conclude
+}
+
+// duplicateIdentity is what the possibly_same_person relationships between two
+// records conclude about them.
+type duplicateIdentity struct {
+	conclusion    string
+	relationships []string
 }
 
 // duplicateEventDate is an event date parsed once per index, so the
@@ -160,7 +207,7 @@ func FindCrossArchiveDuplicates(dest, src *GLXFile, opts DuplicateOptions) (*Dup
 	// Generate only cross-archive pairs
 	pairs := generateCrossArchivePairs(dest, src, idx, opts.PersonFilter)
 
-	var results []DuplicatePair
+	results := newDuplicateResult(opts.Threshold)
 	for _, pair := range pairs {
 		personA := combined.Persons[pair[0]]
 		personB := combined.Persons[pair[1]]
@@ -170,23 +217,53 @@ func FindCrossArchiveDuplicates(dest, src *GLXFile, opts DuplicateOptions) (*Dup
 
 		score, signals := scorePair(pair[0], pair[1], personA, personB, combined, idx)
 		if score >= opts.Threshold {
-			results = append(results, DuplicatePair{
-				PersonA: pair[0],
-				PersonB: pair[1],
-				Score:   math.Round(score*100) / 100,
-				Signals: signals,
-			})
+			results.add(pair, score, signals, idx)
 		}
 	}
 
-	sort.SliceStable(results, func(i, j int) bool {
-		return results[i].Score > results[j].Score
-	})
+	return results.sorted(), nil
+}
 
-	return &DuplicateResult{
-		Pairs:     results,
-		Threshold: opts.Threshold,
-	}, nil
+func newDuplicateResult(threshold float64) *DuplicateResult {
+	return &DuplicateResult{Threshold: threshold, Pairs: []DuplicatePair{}}
+}
+
+// add files a scored pair, apart when the archive has already concluded that
+// the two are different people.
+func (r *DuplicateResult) add(pair [2]string, score float64, signals []DuplicateSignal, idx *duplicateIndex) {
+	identity := idx.identities[sortedPair(pair[0], pair[1])]
+	found := DuplicatePair{
+		PersonA:       pair[0],
+		PersonB:       pair[1],
+		Score:         math.Round(score*100) / 100,
+		Signals:       signals,
+		Identity:      identity.conclusion,
+		Relationships: identity.relationships,
+	}
+	if identity.conclusion == DuplicateIdentityDistinct {
+		r.Resolved = append(r.Resolved, found)
+	} else {
+		r.Pairs = append(r.Pairs, found)
+	}
+}
+
+// sorted orders both lists by score, highest first.
+func (r *DuplicateResult) sorted() *DuplicateResult {
+	for _, pairs := range [][]DuplicatePair{r.Pairs, r.Resolved} {
+		sort.SliceStable(pairs, func(i, j int) bool {
+			return pairs[i].Score > pairs[j].Score
+		})
+	}
+
+	return r
+}
+
+func sortedPair(a, b string) [2]string {
+	if a > b {
+		a, b = b, a
+	}
+
+	return [2]string{a, b}
 }
 
 // buildCombinedView creates a read-only GLXFile containing entities from both
@@ -433,7 +510,7 @@ func FindDuplicates(archive *GLXFile, opts DuplicateOptions) (*DuplicateResult, 
 	idx := buildDuplicateIndex(archive)
 	pairs := generateCandidatePairs(archive, idx, opts.PersonFilter)
 
-	results := []DuplicatePair{}
+	results := newDuplicateResult(opts.Threshold)
 	for _, pair := range pairs {
 		personA := archive.Persons[pair[0]]
 		personB := archive.Persons[pair[1]]
@@ -443,24 +520,11 @@ func FindDuplicates(archive *GLXFile, opts DuplicateOptions) (*DuplicateResult, 
 
 		score, signals := scorePair(pair[0], pair[1], personA, personB, archive, idx)
 		if score >= opts.Threshold {
-			results = append(results, DuplicatePair{
-				PersonA: pair[0],
-				PersonB: pair[1],
-				Score:   math.Round(score*100) / 100,
-				Signals: signals,
-			})
+			results.add(pair, score, signals, idx)
 		}
 	}
 
-	// Sort by score descending
-	sort.SliceStable(results, func(i, j int) bool {
-		return results[i].Score > results[j].Score
-	})
-
-	return &DuplicateResult{
-		Pairs:     results,
-		Threshold: opts.Threshold,
-	}, nil
+	return results.sorted(), nil
 }
 
 // buildDuplicateIndex creates lookup maps from the archive.
@@ -475,7 +539,10 @@ func buildDuplicateIndex(archive *GLXFile) *duplicateIndex {
 		personBirthYear:       make(map[string]int),
 		personFirstParentYear: make(map[string]int),
 		eventDates:            make(map[*Event]duplicateEventDate, len(archive.Events)),
+		events:                make(map[string]*Event, len(archive.Events)),
+		identities:            make(map[[2]string]duplicateIdentity),
 	}
+	evidence := NewEventEvidenceIndex(archive)
 
 	// Index events by participant; pre-bind birth/death events per person so
 	// scorePair doesn't re-sort and scan all events for every candidate pair.
@@ -488,10 +555,11 @@ func buildDuplicateIndex(archive *GLXFile) *duplicateIndex {
 	sort.Strings(eventIDs)
 
 	for _, eventID := range eventIDs {
-		event := archive.Events[eventID]
+		event := duplicateEventView(evidence, eventID)
 		if event == nil {
 			continue
 		}
+		idx.events[eventID] = event
 		idx.eventDates[event] = parseDuplicateEventDate(event)
 		eventYear := ExtractFirstYear(string(event.Date))
 		for _, p := range event.Participants {
@@ -533,12 +601,19 @@ func buildDuplicateIndex(archive *GLXFile) *duplicateIndex {
 
 	// Index only surviving relationships and retain the roles to each third person.
 	standing := NewRelationshipStandingIndex(archive)
-	for relID, rel := range archive.Relationships {
-		if rel == nil || standing.Relationship(relID) == RelationshipStandingDisproven {
+	for _, relID := range sortedKeys(archive.Relationships) {
+		rel := archive.Relationships[relID]
+		if rel == nil {
 			continue
 		}
 		if rel.Type == RelationshipTypePossiblySamePerson {
-			continue // a suspected duplicate, not two people who are related
+			// A suspected duplicate, not two people who are related.
+			idx.recordIdentity(relID, rel, standing.Relationship(relID))
+
+			continue
+		}
+		if standing.Relationship(relID) == RelationshipStandingDisproven {
+			continue
 		}
 		roles := make(map[string]string)
 		var (
@@ -599,6 +674,59 @@ func buildDuplicateIndex(archive *GLXFile) *duplicateIndex {
 	}
 
 	return idx
+}
+
+// duplicateEventView returns the event as its evidence has it: with the date an
+// assertion gives when the event states none, and with the people whose place in
+// it is more than a hypothesis, those whom only an assertion names included. The
+// recorded event itself is returned when the evidence changes nothing.
+func duplicateEventView(evidence *EventEvidenceIndex, eventID string) *Event {
+	recorded := evidence.archive.Events[eventID]
+	if recorded == nil {
+		return nil
+	}
+	date, claim := evidence.Date(eventID)
+	places := evidence.Participants(eventID)
+	if claim == nil && !slices.ContainsFunc(places, func(p EventParticipant) bool {
+		return !p.Listed || p.Standing != RelationshipStandingAccepted
+	}) {
+		return recorded
+	}
+	event := *recorded
+	event.Date = date
+	event.Participants = nil
+	for _, p := range places {
+		if p.Standing == RelationshipStandingAccepted {
+			event.Participants = append(event.Participants, Participant{Person: p.Person, Role: p.Role})
+		}
+	}
+
+	return &event
+}
+
+// recordIdentity files what one possibly_same_person relationship concludes
+// about its two records. Several of them are weighed together as merge-persons
+// weighs them: one that is proven outweighs any that are disproven.
+func (idx *duplicateIndex) recordIdentity(relID string, rel *Relationship, standing RelationshipStanding) {
+	if len(rel.Participants) != 2 || rel.Participants[0].Person == rel.Participants[1].Person {
+		return
+	}
+	key := sortedPair(rel.Participants[0].Person, rel.Participants[1].Person)
+	held := idx.identities[key]
+	held.relationships = append(held.relationships, relID)
+	switch standing {
+	case RelationshipStandingAccepted:
+		held.conclusion = DuplicateIdentitySame
+	case RelationshipStandingDisproven:
+		if held.conclusion != DuplicateIdentitySame {
+			held.conclusion = DuplicateIdentityDistinct
+		}
+	default:
+		if held.conclusion == "" {
+			held.conclusion = DuplicateIdentityOpen
+		}
+	}
+	idx.identities[key] = held
 }
 
 func recordParentYear(idx *duplicateIndex, personID string, year int) {
@@ -1451,33 +1579,89 @@ func duplicateRecordedSex(person *Person) string {
 	return sex
 }
 
+// duplicateLifetimeConflict explains why the two cannot be one person, or
+// returns "": one of them was born, baptized or active after the other was dead,
+// or was active before the other was born, or held an adult role while the other
+// was a small child.
+//
+// A baptism counts as the start of a life, since in the registers that record
+// no births it follows within days. It does not for a person who was themselves
+// active before it, whose baptism was an adult's.
 func duplicateLifetimeConflict(idA, idB string, archive *GLXFile, idx *duplicateIndex) string {
+	roles := archive.ParticipantRoles
 	for _, direction := range [][2]string{{idA, idB}, {idB, idA}} {
 		known, candidate := direction[0], direction[1]
 		knownDeath := idx.eventDate(idx.personDeathEvent[known])
-		knownBirthEvent := idx.personBirthEvent[known]
-		var knownBirth duplicateEventDate
-		if knownBirthEvent != nil && knownBirthEvent.Type == EventTypeBirth {
-			knownBirth = idx.eventDate(knownBirthEvent)
-		}
-		if born := idx.personBirthEvent[candidate]; born != nil && born.Type == EventTypeBirth {
-			candidateBirth := idx.eventDate(born)
-			if knownDeath.calendarAgrees(candidateBirth) && candidateBirth.bounds.Outer.Start >= knownDeath.bounds.Outer.End {
-				return fmt.Sprintf("%s born on %s after %s's death/burial", candidate, born.Date, known)
+		knownStart, startWord := idx.lifeStart(known, roles)
+		if born, word := idx.lifeStart(candidate, roles); born != nil {
+			candidateStart := idx.eventDate(born)
+			if knownDeath.calendarAgrees(candidateStart) && candidateStart.bounds.Outer.Start >= knownDeath.bounds.Outer.End {
+				verb := "born"
+				if word != signalWordBirth {
+					verb = "baptized"
+				}
+
+				return fmt.Sprintf("%s %s on %s after %s's death/burial", candidate, verb, born.Date, known)
 			}
 		}
+		start := idx.eventDate(knownStart)
 		for _, eventID := range idx.personEvents[candidate] {
-			event := archive.Events[eventID]
-			if !duplicateEventNeedsLivingPerson(event, candidate, archive.ParticipantRoles) {
-				continue
-			}
+			event := idx.events[eventID]
 			activity := idx.eventDate(event)
-			if knownDeath.calendarAgrees(activity) && activity.bounds.Outer.Start >= knownDeath.bounds.Outer.End {
-				return fmt.Sprintf("%s active at %s after %s's death/burial", candidate, event.Date, known)
+			if duplicateEventNeedsLivingPerson(event, candidate, roles) {
+				if knownDeath.calendarAgrees(activity) && activity.bounds.Outer.Start >= knownDeath.bounds.Outer.End {
+					return fmt.Sprintf("%s active at %s after %s's death/burial", candidate, event.Date, known)
+				}
+				if start.calendarAgrees(activity) && activity.bounds.Outer.End <= start.bounds.Outer.Start {
+					return fmt.Sprintf("%s active at %s before %s's %s", candidate, event.Date, known, startWord)
+				}
 			}
-			if knownBirth.calendarAgrees(activity) && activity.bounds.Outer.End <= knownBirth.bounds.Outer.Start {
-				return fmt.Sprintf("%s active at %s before %s's birth", candidate, event.Date, known)
+			role := idx.adultRole(candidate, eventID)
+			if role != "" && start.calendarAgrees(activity) && start.bounds.Outer.Start > math.MinInt &&
+				activity.bounds.Outer.End <= start.bounds.Outer.Start+minAdultRoleAge*daysPerYear {
+				return fmt.Sprintf("%s was %s on %s, less than %d years after %s's %s", candidate, role, event.Date, minAdultRoleAge, known, startWord)
 			}
+		}
+	}
+
+	return ""
+}
+
+const (
+	signalWordBirth   = "birth"
+	signalWordBaptism = "baptism"
+	daysPerYear       = 365
+)
+
+// lifeStart returns the event a person's life is dated from, and the word for
+// it: their birth, or the baptism that stands in for it unless they were active
+// before it.
+func (idx *duplicateIndex) lifeStart(personID string, roles map[string]*VocabularyEntry) (event *Event, word string) {
+	event = idx.personBirthEvent[personID]
+	if event == nil {
+		return nil, ""
+	}
+	if event.Type == EventTypeBirth {
+		return event, signalWordBirth
+	}
+	baptism := idx.eventDate(event)
+	for _, eventID := range idx.personEvents[personID] {
+		other := idx.events[eventID]
+		activity := idx.eventDate(other)
+		if (duplicateEventNeedsLivingPerson(other, personID, roles) || idx.adultRole(personID, eventID) != "") &&
+			baptism.calendarAgrees(activity) && activity.bounds.Outer.End <= baptism.bounds.Outer.Start {
+			return nil, ""
+		}
+	}
+
+	return event, signalWordBaptism
+}
+
+// adultRole returns the adult role the person holds in the event, or "".
+func (idx *duplicateIndex) adultRole(personID, eventID string) string {
+	for _, role := range slices.Sorted(maps.Keys(idx.personEventRoles[personID][eventID])) {
+		if duplicateAdultRoles[role] {
+			return role
 		}
 	}
 
