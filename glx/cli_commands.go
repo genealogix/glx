@@ -462,7 +462,9 @@ persons' data on export. A person is treated as living when their ` + "`living: 
 property is set, or — under the fallback heuristic — when no recorded death,
 burial, or cremation event exists and their most recent known birth year is
 less than 100 years ago. When birth records conflict, the most recent year is
-used so the filter errs toward redaction.
+used so the filter errs toward redaction. A person imported with a GEDCOM RESN
+of CONFIDENTIAL or PRIVACY is also treated as living, whatever their birth year,
+unless a death, burial, or cremation is recorded or ` + "`living: false`" + ` is set.
 
 Redaction replaces the person's name with "Living", strips all other
 properties (occupation, residence, religion, etc.), and clears notes.
@@ -512,7 +514,7 @@ func init() {
 	exportCmd.Flags().StringVarP(&exportOutput, "output", "o", "", "Output file path (required)")
 	exportCmd.Flags().StringVarP(&exportFormat, "format", "f", ExportFormat551, "Export format: 551, 70, or jsonld")
 	exportCmd.Flags().BoolVarP(&exportVerbose, "verbose", "v", false, "Verbose output")
-	exportCmd.Flags().BoolVar(&exportPrivatizeLiving, "privatize-living", false, "Redact living persons (explicit living: true, or no death/burial/cremation event and born <100 years ago)")
+	exportCmd.Flags().BoolVar(&exportPrivatizeLiving, "privatize-living", false, "Redact living persons (explicit living: true, or no death/burial/cremation event and either born <100 years ago or marked RESN CONFIDENTIAL/PRIVACY)")
 
 	_ = exportCmd.MarkFlagRequired("output")
 }
@@ -1216,8 +1218,10 @@ rules as export --privatize-living: a person is treated as living when their
 living: true property is set, or — under the fallback heuristic — when no
 recorded death, burial, or cremation event exists (regardless of whether the
 event has a date) and their most recent known birth year is less than 100
-years ago. Use --embed-media to inline images as base64 for a fully
-self-contained set of pages.`,
+years ago. A person imported with a GEDCOM RESN of CONFIDENTIAL or PRIVACY is
+also treated as living, whatever their birth year, unless a death, burial, or
+cremation is recorded or living: false is set. Use --embed-media to inline
+images as base64 for a fully self-contained set of pages.`,
 	Example: `  # Generate a site in ./site
   glx publish --archive . --output ./site
 
@@ -1235,7 +1239,7 @@ func init() {
 	publishCmd.Flags().StringVarP(&publishOutput, "output", "o", "./site", "Output directory for the generated site")
 	publishCmd.Flags().StringVar(&publishTitle, "title", "", "Site title (default \"GLX Family Archive\")")
 	publishCmd.Flags().BoolVar(&publishEmbedMedia, "embed-media", false, "Embed images as base64 for fully self-contained pages")
-	publishCmd.Flags().BoolVar(&publishLiving, "living", false, "Redact living persons (explicit living: true, or no death/burial/cremation event and born <100 years ago)")
+	publishCmd.Flags().BoolVar(&publishLiving, "living", false, "Redact living persons (explicit living: true, or no death/burial/cremation event and either born <100 years ago or marked RESN CONFIDENTIAL/PRIVACY)")
 }
 
 func runPublish(_ *cobra.Command, _ []string) error {
