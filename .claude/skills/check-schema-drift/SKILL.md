@@ -24,7 +24,7 @@ Do not redo these by hand:
 
 | Check | Covers | Does not cover |
 |---|---|---|
-| `make check-spec-schema-drift` | Every page in `specification/4-entity-types/` has a schema and the reverse; the fields under "Required Fields" and "Optional Fields" match the schema's `properties` and `required` | Types, nested-object tables, conditional rules, vocabulary schemas, `glx-file.schema.json` |
+| `make check-spec-schema-drift` | Every page in `specification/4-entity-types/` has a schema and the reverse; the fields under "Required Fields" and "Optional Fields" match the schema's `properties` and `required` | Types, nested-object tables, conditional rules, a missing `additionalProperties: false`, vocabulary schemas, `glx-file.schema.json` |
 | `make check-schemas` | Every schema is valid JSON Schema and compiles; every `$ref` in `glx-file.schema.json` resolves; every standard vocabulary `.glx` has a schema and conforms to it | Whether a schema says what the specification says |
 
 `make check-code-drift` compares the schemas with the Go types. That belongs to the `check-code-drift` skill.
@@ -64,6 +64,8 @@ make check-schemas
 
 **Nested objects.** CI reads only the two top-level tables. Compare every other table that defines the fields of a nested object or array item (participants, census tally rows and neighbors, searches, leads) with the nested schema: fields, types and required. Tables of vocabulary values, standard properties and GEDCOM mappings do not define schema fields.
 
+**Closed objects.** Every entity schema must set `additionalProperties: false` at its root and on every nested object that lists its fields (participants, census, searches, leads, typed references). Without it, a misspelled or undocumented field passes validation. The `properties` maps are the only open objects. Subschemas inside `if`, `then`, `else`, `not`, `anyOf` and `allOf` that only add conditions do not need it.
+
 **Shared shapes.** The participant object appears in the event, relationship and assertion schemas and must accept the same values in all three. `PropertyDefinition` and `FieldDefinition` are repeated in every `*-properties` vocabulary schema and must match apart from descriptions.
 
 **Constraints.** Compare in both directions, reading the page's "Validation Rules" as well as its tables.
@@ -75,11 +77,20 @@ make check-schemas
 
 **Archive root.** Compare the `metadata` table, including the `submitter` fields, with the schema. Every entity schema and vocabulary schema must be referenced from a top-level property.
 
-**Vocabularies.** Compare each "Fields" table in `vocabularies.md` with the definition under the schema's `$defs`: fields, required, and listed values such as `category`. Sections without a "Fields" table describe the entry in prose or in a table of values.
+**Entity IDs.** In `glx-file.schema.json`, compare the `patternProperties` key of every entity map with the ID format the specification states: letters, digits and hyphens, 1-64 characters ("Entity ID (map key)" on each entity page, and the entity ID rules in `3-archive-organization.md`). Check each map, because the pattern is repeated, and check that the map also sets `additionalProperties: false`: without it, a key that does not match the pattern is accepted unchecked. The reference fields in the entity schemas repeat the same pattern and must agree with it.
+
+**Vocabularies.** Compare each table in `vocabularies.md` that defines an entry's fields with the definition under the schema's `$defs`: fields, required, and listed values such as `category`. Most are headed "Fields". Two are not, and they apply to every `*-properties` schema:
+
+| Table in `vocabularies.md` | Definition |
+|---|---|
+| "Property Definition Structure" | `PropertyDefinition`, including the listed `value_type` and `reference_type` values and the rule that exactly one of `value_type`, `reference_type` and `vocabulary_type` is set |
+| "Field Definition Structure" | `FieldDefinition` |
+
+Other sections describe the entry in prose or in a table of values.
 
 ### Not drift
 
-- The "Entity ID (map key)" row. The ID is the key in the parent map, enforced by `patternProperties` in `glx-file.schema.json`.
+- An "Entity ID (map key)" row with no matching field in the entity schema. The ID is the key in the parent map, so its format is checked under "Entity IDs" above.
 - `additionalProperties: true` on a `properties` map. Its keys come from the property vocabularies.
 - Vocabulary definitions that accept unknown fields. `vocabularies.md` allows custom fields on entries.
 - Vocabulary keys that allow underscores and have no length limit. Only entity IDs use `^[a-zA-Z0-9-]{1,64}$`.
@@ -108,6 +119,8 @@ If an open issue already covers a finding, leave it out of `findings` and count 
 | `field_type` | major | The schema accepts a type the specification does not allow |
 | `constraint` | major | The schema enforces a rule the specification does not state. Critical if it rejects data the specification explicitly allows |
 | `constraint` | major | The specification states a rule that neither the schema nor Go enforces |
+| `constraint` | major | An object that lists its fields, or an entity map in `glx-file.schema.json`, lacks `additionalProperties: false` |
+| `constraint` | major | An entity ID pattern accepts IDs the specification does not allow. Critical if it rejects IDs the specification allows |
 | `shared_shape` | major | Copies of a shared shape accept different values |
 | `ref_type` | major | `glx-file.schema.json` does not reference a schema |
 | `vocabulary` | major | A vocabulary definition and `vocabularies.md` disagree |
