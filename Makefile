@@ -44,7 +44,7 @@ install-hooks: ## Install lefthook git pre-commit hooks (run once per clone)
 	"$$LEFTHOOK" install
 
 ## Verification
-check: tidy-check ci-tools-tidy-check lint lint-codeowners test check-schemas check-spec-schema-drift check-drift-allowlist check-code-drift check-memory-drift test-scripts check-links validate-examples ## Run all checks (mirrors CI)
+check: tidy-check ci-tools-tidy-check lint lint-codeowners test check-schemas check-spec-schema-drift check-drift-allowlist check-code-drift check-memory-drift test-scripts check-links validate-examples changelog-check ## Run all checks (mirrors CI)
 	@echo "All checks passed."
 
 ## Build

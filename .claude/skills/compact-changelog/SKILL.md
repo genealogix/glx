@@ -51,6 +51,7 @@ When a feature is added and then enhanced, refined, or fixed within the same ver
 
 - Keep the `## [version] - date` header and the `### Kind` headers/order exactly as changie emitted them.
 - Remove a `### Kind` header only if consolidation empties it entirely.
+- Keep the file under 125,000 bytes: it is the GitHub release body, and GoReleaser cuts off anything longer. If folding is not enough, shorten long entries to what a user needs, keeping every reference.
 - Do not reintroduce audit/provenance prose; bullets stay in their normal kind sections.
 
 ## Process

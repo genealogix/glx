@@ -297,7 +297,53 @@ npx --yes markdownlint-cli2 --fix
 3. Ensure all CI checks pass
 4. Add tests for new features and bug fixes
 5. Update documentation if behavior changes
-6. Add a changelog fragment for user-facing changes — run `make changelog` (or `changie new`) to create one file under `.changes/unreleased/`. Do **not** hand-edit `CHANGELOG.md`; it is regenerated from fragments at release time. Every fragment must carry an issue or PR reference in its required `Issue` field — e.g. `#123` or `PR #456`. For a multi-reference value containing a comma, pass it via the environment (the `-m`/`--custom` flag comma-splits): `CHANGIE_CUSTOM_Issue="#41, #775" changie new -k Added -b "..." --interactive=false` If the change breaks existing archives, the schema, the spec format or a public CLI/`go-glx` interface, also answer **yes** to the optional `Breaking` field (`-m Breaking=yes`); the entry then renders as `- **Breaking:** ...` under its usual kind, since Keep a Changelog has no Breaking section.
+6. Add a [changelog fragment](#changelog-fragments) for user-facing changes. Do **not** edit `CHANGELOG.md`
+
+### Changelog Fragments
+
+Each user-facing change gets its own small file in `.changes/unreleased/`, called a fragment. [changie](https://changie.dev/) assembles the fragments into `CHANGELOG.md` at release time, so never edit `CHANGELOG.md` yourself: two pull requests that each add a fragment cannot conflict.
+
+Create one with `make changelog`, which installs changie if needed and asks for:
+
+- **Kind**: `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed` or `Security`.
+- **Body**: what changed, for someone who uses GLX. Lead with the subject in bold.
+- **Issue**: the issue or PR reference, such as `#123` or `PR #456`. Required.
+- **Breaking**: `yes` if the change breaks existing archives, the schema, the spec format or a public CLI or `go-glx` interface. The entry then starts with `**Breaking:**`.
+
+To skip the prompts, for example in a script, run changie directly:
+
+```bash
+changie new -k Added -b "**Subject**: detail." -m Issue="#123" --interactive=false
+
+# -m splits its value on commas, so pass several references through the environment
+CHANGIE_CUSTOM_Issue="#41, #775" changie new -k Added -b "**Subject**: detail." --interactive=false
+```
+
+You can also write the file by hand, with any unique name ending in `.yaml`:
+
+```yaml
+kind: Fixed
+body: '**Subject**: detail.'
+time: '2027-01-01T12:00:00Z'
+custom:
+  Issue: '#123'
+```
+
+Before you add a fragment, look in `.changes/unreleased/` for one about the same feature. If your change refines something not yet released, edit that fragment instead of adding another.
+
+Run `make changelog-check` to validate your fragments; the `fragments` check in CI does the same and fails when a pull request has none. If your change is not user-facing (tests, refactoring, internal tooling), say so in the pull request and a maintainer will add the `no-changelog` label.
+
+If your branch still edits `CHANGELOG.md` from before fragments were adopted, restore it and move your entry to a fragment:
+
+```bash
+# On a fork use `upstream` in place of `origin`
+git fetch origin
+git merge origin/main || true   # CHANGELOG.md may conflict; the next line settles it
+git checkout origin/main -- CHANGELOG.md
+make changelog
+git add CHANGELOG.md .changes/unreleased
+git commit -s
+```
 
 ### Review Process
 
@@ -554,6 +600,12 @@ make release-snapshot
 `syft` is required because `.goreleaser.yml` generates an SPDX-JSON SBOM for each release archive; without it on `PATH` the snapshot build fails at the SBOM step. Install it from <https://github.com/anchore/syft#installation> (in CI, `release.yml` installs it via `anchore/sbom-action/download-syft`).
 
 `cosign` is *not* required: the target passes `--skip=sign`. `--snapshot` on its own implies only `--skip=announce,publish,validate`, so the `signs:` stanza would otherwise still run and either fail with `cosign: executable file not found` or block on an interactive keyless OIDC prompt. Release signing is exercised by `release.yml` on a real tag push, not by the snapshot target.
+
+To cut a release, a maintainer:
+
+1. Runs the **Prepare release** workflow with the version, without the `v`. It turns the fragments into `.changes/<version>.md`, regenerates `CHANGELOG.md` and opens a pull request.
+2. Follows the steps in that pull request: condense the notes, update the version strings, and merge.
+3. Tags the merge commit. `release.yml` publishes `.changes/<version>.md` as the GitHub release notes, and stops if that file is missing.
 
 ## Questions?
 

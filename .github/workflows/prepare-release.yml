@@ -68,6 +68,11 @@ jobs:
           export PATH="$RUNNER_TEMP/gobin:$PATH"
           changie batch "$VERSION"
           changie merge
+          # GoReleaser silently cuts a release body off at 125,000 bytes.
+          SIZE=$(wc -c < ".changes/${VERSION}.md")
+          if [ "$SIZE" -gt 125000 ]; then
+            echo "::warning::.changes/${VERSION}.md is ${SIZE} bytes; GitHub release notes are cut off at 125000. Condense it with /compact-changelog before merging."
+          fi
 
       - name: Open release-preparation PR
         env:
@@ -92,9 +97,11 @@ jobs:
             echo
             echo "Review the assembled CHANGELOG.md section and .changes/${VERSION}.md, then:"
             echo
-            echo "1. Optionally run /compact-changelog to fold self-cancelling / follow-up entries and verify reference integrity."
-            echo "2. Merge this PR."
-            echo "3. Tag v${VERSION} on the merge commit to trigger release.yml."
+            echo "1. Run /compact-changelog to fold self-cancelling / follow-up entries and verify reference integrity. The notes file must stay under 125,000 bytes or the GitHub release page is cut off ($(wc -c < ".changes/${VERSION}.md") now)."
+            echo "2. Update the version strings (README.md, glx/README.md, specification/README.md, docs/guides/git-workflow.md, website/package.json and its lock file)."
+            echo "3. If the checks have not started, select 'Approve workflows to run': a workflow opened this PR, so GitHub holds them."
+            echo "4. Merge this PR."
+            echo "5. Tag v${VERSION} on the merge commit to trigger release.yml."
           } > /tmp/pr-body.md
           gh pr create \
             --title "chore: Prepare release ${VERSION}" \

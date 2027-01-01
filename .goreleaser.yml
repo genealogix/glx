@@ -94,10 +94,10 @@ signs:
       - "--yes"
 snapshot:
   version_template: "{{ incpatch .Version }}-next"
-# Changelog is owned by changie (#858), not generated from commit messages.
+# No `changelog:` stanza on purpose. The changelog is owned by changie (#858):
 # release.yml passes the curated per-version notes to GoReleaser via
-# `--release-notes .changes/<version>.md`, so disable GoReleaser's own
-# commit-scraping changelog (resolves #391, moots #386). The assembled
-# CHANGELOG.md is still bundled in the release archive (see archives.files).
-changelog:
-  disable: true
+# `--release-notes .changes/<version>.md`, and with a notes file GoReleaser does
+# not scrape commit messages (resolves #391, moots #386). Never add
+# `changelog: {disable: true}`: the same step loads the notes file, so disabling
+# it publishes the GitHub release with an empty body. The assembled CHANGELOG.md
+# is still bundled in the release archive (see archives.files).

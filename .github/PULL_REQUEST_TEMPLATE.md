@@ -40,4 +40,6 @@
        (see CONTRIBUTING.md "AI-Assisted Development"). You remain accountable for the change.
      - For user-facing changes, add a changie fragment (`make changelog` / `changie new`),
        not a direct CHANGELOG.md edit. Use Keep a Changelog kinds
-       (Added/Changed/Deprecated/Removed/Fixed/Security) and include issue/PR refs. -->
+       (Added/Changed/Deprecated/Removed/Fixed/Security) and include issue/PR refs.
+       See CONTRIBUTING.md "Changelog Fragments". Not user-facing? Say so here and a
+       maintainer will add the `no-changelog` label. -->

@@ -40,7 +40,8 @@ jobs:
           bash scripts/check-changelog-fragments.sh
 
       - name: Require a changelog fragment (unless 'no-changelog' label)
-        if: ${{ !contains(github.event.pull_request.labels.*.name, 'no-changelog') }}
+        # Dependabot bumps are not user-facing and Dependabot cannot run changie.
+        if: ${{ !contains(github.event.pull_request.labels.*.name, 'no-changelog') && github.event.pull_request.user.login != 'dependabot[bot]' }}
         env:
           BASE: ${{ github.base_ref }}
         run: |
@@ -66,7 +67,7 @@ jobs:
           TOUCHED=$(git diff --name-only --diff-filter=AM "FETCH_HEAD...HEAD" -- '.changes/unreleased/' \
             | grep -vE '/\.gitkeep$' || true)
           if [ -z "$TOUCHED" ]; then
-            echo "::error::This PR adds or updates no changelog fragment. Run 'make changelog' (changie new) to add one (or edit an existing sibling fragment), or apply the 'no-changelog' label if the change is not user-facing." >&2
+            echo "::error::This PR adds or updates no changelog fragment. Run 'make changelog' (changie new) to add one (or edit an existing sibling fragment), or, if the change is not user-facing, have a maintainer apply the 'no-changelog' label. See CONTRIBUTING.md, 'Changelog Fragments'." >&2
             exit 1
           fi
           echo "Changelog fragment(s) added/updated:"

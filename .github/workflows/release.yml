@@ -135,7 +135,7 @@ jobs:
           cosign-release: 'v3.1.5'
 
       # The GitHub Release body comes from changie's curated per-version notes
-      # (#391), not from commit scraping (disabled in .goreleaser.yml). The file
+      # (#391), not from commit scraping (see the note in .goreleaser.yml). The file
       # is produced by `changie batch` on the prepare-release PR and committed
       # before the tag is pushed (see prepare-release.yml). Stage the tag via
       # env before use in run: per the .github/CLAUDE.md workflow-injection rule.
