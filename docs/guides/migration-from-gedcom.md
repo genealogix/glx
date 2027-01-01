@@ -244,6 +244,7 @@ Relative file paths in the GEDCOM are resolved from the directory containing the
 | `FAMC` | Parent-child relationship | Deferred until all individuals are processed; uses PEDI for relationship type |
 | `FAMS` | Spouse link | Used during family processing |
 | `NO` | Negative assertion | GEDCOM 7.0 only; creates assertion with `no_` prefix |
+| `SOUR` | [Existential assertion](../../specification/4-entity-types/assertion.md#existential-assertions) | A source cited by the `INDI` itself documents the person rather than one fact |
 
 ### Family Records (FAM)
 

@@ -1341,6 +1341,73 @@ func TestRoundtrip_MultiplePersonNotes(t *testing.T) {
 	assert.Equal(t, "Third note about Jane", person2.Notes[2])
 }
 
+// TestRoundtrip_PersonCitations checks that a SOUR on the INDI itself, which
+// documents the person rather than one fact, survives import and export.
+func TestRoundtrip_PersonCitations(t *testing.T) {
+	gedcom := `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @I1@ INDI
+1 NAME Jane /Doe/
+1 SOUR @S1@
+2 PAGE folio 12
+1 SOUR @S2@
+0 @S1@ SOUR
+1 TITL Parish register
+0 @S2@ SOUR
+1 TITL Family letters
+0 TRLR
+`
+	archive, _, err := ImportGEDCOM(strings.NewReader(gedcom), nil)
+	require.NoError(t, err)
+	require.Len(t, archive.Assertions, 1)
+	for _, a := range archive.Assertions {
+		assert.NotEmpty(t, a.Subject.Person)
+		assert.Empty(t, a.Property, "the citation attests the person, not a property")
+		assert.Len(t, a.Citations, 1)
+		assert.Len(t, a.Sources, 1)
+	}
+
+	exported, _, err := ExportGEDCOM(archive, GEDCOM70, nil)
+	require.NoError(t, err)
+	_, indi, _ := strings.Cut(string(exported), " INDI\n")
+	indi, _, _ = strings.Cut(indi, "\n0 ")
+	assert.Equal(t, 2, strings.Count(indi, "\n1 SOUR @"), indi)
+	assert.Contains(t, indi, "\n2 PAGE folio 12")
+}
+
+// TestExportGEDCOM_PersonSourceAlsoAsserted checks that evidence listed on a
+// person is not written again for an existential assertion that cites it, and is
+// written only with the NOTE when that assertion is disproven.
+func TestExportGEDCOM_PersonSourceAlsoAsserted(t *testing.T) {
+	for status, want := range map[string]string{
+		"proven":    "1 SOUR @S1@\n1 SOUR @S1@\n2 PAGE folio 12",
+		"disproven": "1 SOUR @S1@\n2 NOTE Disproven\n1 SOUR @S1@\n2 PAGE folio 12\n2 NOTE Disproven",
+	} {
+		t.Run(status, func(t *testing.T) {
+			archive := &GLXFile{
+				Persons: map[string]*Person{"person-jane": {Properties: map[string]any{
+					PropertySources:   []string{"source-register"},
+					PropertyCitations: []string{"citation-folio"},
+				}}},
+				Sources: map[string]*Source{"source-register": {Title: "Parish register"}},
+				Citations: map[string]*Citation{"citation-folio": {
+					SourceID: "source-register", Properties: map[string]any{"locator": "folio 12"},
+				}},
+				Assertions: map[string]*Assertion{"assertion-jane": {
+					Subject: EntityRef{Person: "person-jane"}, Status: status,
+					Sources: []string{"source-register"}, Citations: []string{"citation-folio"},
+				}},
+			}
+			exported, _, err := ExportGEDCOM(archive, GEDCOM70, nil)
+			require.NoError(t, err)
+			_, indi, _ := strings.Cut(string(exported), " INDI\n")
+			indi, _, _ = strings.Cut(indi, "\n0 ")
+			assert.Equal(t, want, indi)
+		})
+	}
+}
+
 // TestRoundtrip_ExtensionTags asserts that GEDCOM 7.0 vendor extension tags
 // inside INDI and FAM records survive an import → export → re-import cycle.
 // Closes #289.
@@ -1596,7 +1663,7 @@ func TestCitationQUAYAmbiguousMappings(t *testing.T) {
 }
 
 // Person-attached citations use the same serializer as event/assertion citations.
-// Direct INDI.SOUR import is not currently supported; build this attachment explicitly.
+// Import keeps INDI.SOUR as an existential assertion; build this attachment explicitly.
 func TestCitationQUAYPersonLevel(t *testing.T) {
 	for _, version := range []GEDCOMVersion{GEDCOM551, GEDCOM70} {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {

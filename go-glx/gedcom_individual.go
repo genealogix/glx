@@ -141,8 +141,8 @@ func convertIndividual(indiRecord *GEDCOMRecord, conv *ConversionContext) error 
 			}
 
 		case GedcomTagSour:
-			// Source citation - handled in property/event conversions
-			// Citations are extracted when creating assertions
+			// Citations of the person as a whole are read below; those under a
+			// name, property or event are read with it.
 
 		case GedcomTagObje:
 			handleOBJE(sub, person.Properties, conv)
@@ -196,6 +196,18 @@ func convertIndividual(indiRecord *GEDCOMRecord, conv *ConversionContext) error 
 				person.Properties[propKey] = sub.Value
 			}
 		}
+	}
+
+	// A citation on the INDI itself says no more than that the source documents
+	// the person, which is an existential assertion.
+	if refs := extractEvidence(indiRecord, conv); refs.hasEvidence() {
+		assertion := &Assertion{
+			Subject:   EntityRef{Person: personID},
+			Sources:   refs.SourceIDs,
+			Citations: refs.CitationIDs,
+		}
+		conv.GLX.Assertions[conv.newID(EntityTypeAssertions, assertion)] = assertion
+		conv.Stats.AssertionsCreated++
 	}
 
 	// Store person

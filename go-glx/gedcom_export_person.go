@@ -70,13 +70,15 @@ func buildPersonEventsIndex(expCtx *ExportContext) {
 
 // buildPersonPropertyAssertionsIndex builds a lookup from (personID, property) to
 // assertions. This is used to export SOUR on NAME, OCCU, RESI, and other records
-// that have assertion-based evidence.
+// that have assertion-based evidence. Existential assertions, which attest the
+// person rather than a property, are kept under the empty property.
 func buildPersonPropertyAssertionsIndex(expCtx *ExportContext) {
 	expCtx.PersonPropertyAssertions = make(map[string]map[string][]*Assertion)
 
-	for _, assertion := range expCtx.GLX.Assertions {
+	for _, assertionID := range sortedKeys(expCtx.GLX.Assertions) {
+		assertion := expCtx.GLX.Assertions[assertionID]
 		personID := assertion.Subject.Person
-		if personID == "" || assertion.Property == "" {
+		if personID == "" || (assertion.Property == "" && assertion.Participant != nil) {
 			continue
 		}
 		if len(assertion.Sources) == 0 && len(assertion.Citations) == 0 {
@@ -151,8 +153,8 @@ func assertionSourceRefs(assertions []*Assertion, expCtx *ExportContext) []*GEDC
 
 		// Citations
 		for _, citationID := range assertion.Citations {
-			citation, exists := expCtx.GLX.Citations[citationID]
-			if !exists {
+			citation := expCtx.GLX.Citations[citationID]
+			if citation == nil {
 				continue
 			}
 
@@ -902,16 +904,21 @@ func exportPersonMediaRefs(personID string, person *Person, expCtx *ExportContex
 	}
 }
 
-// exportPersonSourceRefs adds SOUR references for sources and citations attached to a person.
+// exportPersonSourceRefs adds SOUR references for sources and citations attached
+// to a person, and for those of the person's existential assertions.
 func exportPersonSourceRefs(personID string, person *Person, expCtx *ExportContext, record *GEDCOMRecord) {
-	exportEntitySourceRefs(EntityTypePersons, personID, person.Properties, expCtx, record)
+	existential := expCtx.PersonPropertyAssertions[personID][""]
+	exportEntitySourceRefs(EntityTypePersons, personID, person.Properties, existential, expCtx, record)
 }
 
-// exportEntitySourceRefs preserves direct entity evidence using the shared
-// citation serializer. Identical exported references are emitted once, as for
-// events, so a source listed both bare and through a citation, or a citation
-// listed twice, does not produce duplicate SOUR blocks.
-func exportEntitySourceRefs(entityType EntityType, entityID string, properties map[string]any, expCtx *ExportContext, record *GEDCOMRecord) {
+// exportEntitySourceRefs preserves direct entity evidence, and the evidence of
+// the existential assertions about the entity, using the shared citation
+// serializer. As for events, identical exported references are emitted once, so
+// a source listed both bare and through a citation, or a citation listed twice,
+// does not produce duplicate SOUR blocks, and direct evidence that a disproven
+// or hypothetical assertion also carries is written only with its NOTE.
+func exportEntitySourceRefs(entityType EntityType, entityID string, properties map[string]any, existential []*Assertion, expCtx *ExportContext, record *GEDCOMRecord) {
+	rival := rivalEvidenceIDs(map[string][]*Assertion{"": existential})
 	var refs []*GEDCOMRecord
 
 	// Sources
@@ -920,6 +927,9 @@ func exportEntitySourceRefs(entityType EntityType, entityID string, properties m
 		for _, sourceID := range sourceIDs {
 			sourceXRef := expCtx.SourceXRefMap[sourceID]
 			if sourceXRef != "" {
+				if rival[evidenceKey{EntityTypeSources, sourceID}] {
+					continue
+				}
 				refs = append(refs, &GEDCOMRecord{
 					Tag:   GedcomTagSour,
 					Value: sourceXRef,
@@ -945,6 +955,9 @@ func exportEntitySourceRefs(entityType EntityType, entityID string, properties m
 
 			sourceXRef := expCtx.SourceXRefMap[citation.SourceID]
 			if sourceXRef != "" {
+				if rival[evidenceKey{EntityTypeCitations, citationID}] {
+					continue
+				}
 				refs = append(refs, exportCitationAsSOUR(citationID, citation, sourceXRef, expCtx))
 			} else {
 				expCtx.addExportWarning(entityType, entityID,
@@ -953,7 +966,7 @@ func exportEntitySourceRefs(entityType EntityType, entityID string, properties m
 		}
 	}
 
-	appendUniqueSourceRefs(record, refs)
+	appendUniqueSourceRefs(record, append(refs, assertionSourceRefs(existential, expCtx)...))
 }
 
 // appendUniqueSourceRefs appends each SOUR whose complete exported structure
