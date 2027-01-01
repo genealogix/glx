@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  **`glx proof` resolves every candidate answer with one status resolver** — parents, spouses, children, occupations and `possibly_same_person` links are each read as proven, probable, speculative, unsupported, disputed, conflicting or disproven, from their own assertions (an explicit `status` wins over `confidence`). Each surviving answer is listed with its own conclusion under "Answers", and the question stands at its weakest answer: a proven mother no longer lifts a probable father to PROVEN. A candidate whose assertions are all disproven, or all disputed beside another answer in the same role, is listed under "Alternatives Excluded" with its assertions, citations and note, and neither answers nor conflicts; one with both a proven and a disproven assertion is a conflict. `alternatives_excluded` entries gain `status`, `role`, `event`, `assertions`, `citations` and `notes`, and the JSON result gains `answers`.
+time: 2027-01-01T20:18:41Z
+custom:
+  Issue: "#1484, #1474, #1520"

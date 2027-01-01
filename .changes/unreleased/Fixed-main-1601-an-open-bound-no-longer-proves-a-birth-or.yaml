@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **An open bound no longer proves a birth or death** — When the only date is `BEF` or `AFT` (or a range open at one end), `proof --question birth|death` concludes INSUFFICIENT EVIDENCE, "Recorded only as an open bound", with "Birth/Death date not established" among the gaps. Census rows from a `BEF` birth read "age 25 or over" and no longer suggest the parents' household.
+time: 2027-01-01T20:18:46Z
+custom:
+  Issue: "#1601"

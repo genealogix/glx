@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  **A date inside another value refines it** — `glx evidence` lists `1697-07-17` under `BEF 1697-07-18`, and `BET 1676-11-12 AND 1676-11-26` under `1676`, as lying within it, and leaves refinements out of the best-evidence choice; when they are all that differs, it says "No rival values". JSON gains `within`.
+time: 2027-01-01T20:18:38Z
+custom:
+  Issue: "#1485, #1590"

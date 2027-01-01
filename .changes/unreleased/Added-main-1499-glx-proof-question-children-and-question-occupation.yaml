@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  **`glx proof --question children` and `--question occupation`** — `children` (aliases `family`, `issue`, `offspring`) gathers the person's parent-child links as parent and the births and baptisms naming them as parent; a disproven child is listed as excluded, and a question no child answers, whose logged searches all came back `not_found` in at least three different sources, concludes PROBABLE "No children found"; with fewer sources it stays INSUFFICIENT EVIDENCE and says so. `occupation` (aliases `office`, `profession`, `trade`) compiles the person's `occupation` assertions and recorded values, each value with its own status and dates, and names the other people recorded with the same occupation.
+time: 2027-01-01T20:18:33Z
+custom:
+  Issue: "#1499, #1512"

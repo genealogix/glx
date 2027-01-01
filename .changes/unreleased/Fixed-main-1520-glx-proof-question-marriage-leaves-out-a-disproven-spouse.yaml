@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **`glx proof --question marriage` leaves out a disproven spouse** — no "Married:" answer and no marriage-record gap for a marriage whose assertions are all disproven, and a disproven claim that the person was a recorded bride or groom appears under excluded alternatives with the event and the other party.
+time: 2027-01-01T20:18:50Z
+custom:
+  Issue: "#1520, #1514"

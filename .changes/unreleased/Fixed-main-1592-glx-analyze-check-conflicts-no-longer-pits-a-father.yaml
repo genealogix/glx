@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **`glx analyze --check conflicts` no longer pits a father against a mother** — A `parent` (or other role) assertion naming one of the relationship's own participants in that role is a fact of its own, not a rival value.
+time: 2027-01-01T20:18:48Z
+custom:
+  Issue: "#1592"

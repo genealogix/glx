@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  **`glx add research-log --question`** stores the proof question (or questions) a log serves as its `question` property, and refuses an unknown question.
+time: 2027-01-01T20:18:34Z
+custom:
+  Issue: "#1368"

@@ -419,9 +419,13 @@ At most one of --subject-person, --subject-event, --subject-relationship,
 research_log_status_types vocabulary. The ID is "research-log-" plus
 8 random hex characters unless --id gives another.
 Repeated --citation IDs are included once, in the order first supplied.
---property key=value (repeatable) sets the log's properties; there is no
+--question names the proof question the log serves (parentage, birth, death,
+marriage, children, occupation, identity, or an alias); it is stored as the
+log's ` + "`question`" + ` property, and "glx proof" lists the log's searches only under
+that question.
+--property key=value (repeatable) sets the log's other properties; there is no
 research-log property vocabulary in this revision, so any key is accepted
-and the value is stored as a string.`,
+and the value is stored as a string. A key given both ways is refused.`,
 	Example: `  # Open a log about a person
   glx add research-log --id rl-death --subject-person person-lewis-little \
     --objective "Verify the reported 1826 intestate death" --status in_progress \
@@ -430,6 +434,10 @@ and the value is stored as a string.`,
   # Log with a title, researcher and date
   glx add research-log --title "1860 census, Jane Webb" --researcher "I. Schepp" \
     --date 2026-09-17 --status open --archive ./archive
+
+  # Log that serves the parentage proof
+  glx add research-log --id rl-parents --subject-person person-jane-webb \
+    --question parentage --archive ./archive
 
   # Log with properties
   glx add research-log --id rl-1850 --objective "Locate John Doe in the 1850 census" \
@@ -665,6 +673,7 @@ func init() {
 	addResearchLogCmd.Flags().StringVar(&addResearchLogOpts.Researcher, "researcher", "", "Name or identifier of the researcher")
 	addResearchLogCmd.Flags().StringVar(&addResearchLogOpts.Conclusions, "conclusions", "", "Summary of findings")
 	addResearchLogCmd.Flags().StringArrayVar(&addResearchLogOpts.Citations, "citation", nil, "Citation ID produced by this log (repeatable)")
+	addResearchLogCmd.Flags().StringArrayVar(&addResearchLogOpts.Questions, "question", nil, "Proof question the log serves, e.g. parentage (repeatable; see glx proof)")
 	addResearchLogCmd.Flags().StringArrayVar(&addResearchLogOpts.Properties, "property", nil, "Log property in the form key=value (repeatable; keys are not validated)")
 
 	// search

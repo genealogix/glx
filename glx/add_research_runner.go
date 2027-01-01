@@ -44,6 +44,7 @@ type addResearchLogOptions struct {
 	Researcher          string
 	Conclusions         string
 	Citations           []string
+	Questions           []string
 	Properties          []string
 }
 
@@ -72,9 +73,22 @@ func addResearchLog(io *IOStreams, opts *addResearchLogOptions) error {
 			return err
 		}
 	}
+	questions, err := researchLogQuestionFlags(opts.Questions)
+	if err != nil {
+		return err
+	}
 	props, err := buildFreePropertyFlags(opts.Properties)
 	if err != nil {
 		return err
+	}
+	if len(questions) > 0 {
+		if _, both := props[glxlib.ResearchLogQuestionProperty]; both {
+			return fmt.Errorf("%w: %s (given by --question and by --property)", ErrAddPropertyRepeated, glxlib.ResearchLogQuestionProperty)
+		}
+		if props == nil {
+			props = map[string]any{}
+		}
+		props[glxlib.ResearchLogQuestionProperty] = questions
 	}
 
 	// A log with none of these says nothing about what was researched.
@@ -104,6 +118,31 @@ func addResearchLog(io *IOStreams, opts *addResearchLogOptions) error {
 	partial := &glxlib.GLXFile{ResearchLogs: map[string]*glxlib.ResearchLog{id: log}}
 
 	return finalizeAdd(io, &opts.addCommonOptions, ctx, glxlib.EntityTypeResearchLogs, id, partial)
+}
+
+// researchLogQuestionFlags canonicalizes the --question values to proof
+// question keys, once each, in the order given. An unknown question is an error
+// rather than a property proof would silently ignore.
+func researchLogQuestionFlags(values []string) ([]any, error) {
+	var out []any
+	seen := map[string]bool{}
+	for _, value := range values {
+		for part := range strings.SplitSeq(value, ",") {
+			if strings.TrimSpace(part) == "" {
+				continue
+			}
+			key, ok := glxlib.CanonicalProofQuestion(part)
+			if !ok {
+				return nil, fmt.Errorf("%w %q for --question (valid: %s)", errUnknownQuestion, part, strings.Join(glxlib.ProofQuestions(), ", "))
+			}
+			if !seen[key] {
+				seen[key] = true
+				out = append(out, key)
+			}
+		}
+	}
+
+	return out, nil
 }
 
 // resolveOptionalSubject enforces "at most one of --subject-*" and returns the

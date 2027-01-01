@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  **Julian dates read like Gregorian ones** — `vitals`, `timeline`, `summary` and `publish` show `JULIAN 1689-12-27` as "December 27, 1689 (Julian)" (other calendars likewise), and the timeline's date column widens to fit. Ordering already used each date's Gregorian equivalent.
+time: 2027-01-01T20:18:35Z
+custom:
+  Issue: "#1374"

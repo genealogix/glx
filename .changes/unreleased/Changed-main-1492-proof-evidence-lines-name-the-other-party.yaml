@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  **Proof evidence lines name the other party** — "child of Hans Roth (p-hans) [rel-pc]", "marriage to Eva (p-eva) [rel-m]", with the counterparts' IDs in `counterparts`; two candidates of one name in `glx proof` and the family block of `glx summary` carry their life dates and ID.
+time: 2027-01-01T20:18:44Z
+custom:
+  Issue: "#1492, #1474"

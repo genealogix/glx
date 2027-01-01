@@ -15,6 +15,7 @@
 package glx
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -42,15 +43,28 @@ type EvidenceItem struct {
 type EvidenceGroup struct {
 	// ParticipantPerson and ParticipantRole identify participation claims when
 	// the report's property is empty. RawValue then contains the person ID.
-	ParticipantPerson string         `json:"participant_person,omitempty"`
-	ParticipantRole   string         `json:"participant_role,omitempty"`
-	Date              DateString     `json:"date,omitempty"`
-	RawValue          string         `json:"raw_value,omitempty"`
-	BestEvidence      string         `json:"best_evidence,omitempty"`
-	Value             string         `json:"value"`
-	Reports           int            `json:"reports"`
-	BestConfidence    string         `json:"best_confidence,omitempty"`
-	Items             []EvidenceItem `json:"items"`
+	ParticipantPerson string     `json:"participant_person,omitempty"`
+	ParticipantRole   string     `json:"participant_role,omitempty"`
+	Date              DateString `json:"date,omitempty"`
+	RawValue          string     `json:"raw_value,omitempty"`
+	BestEvidence      string     `json:"best_evidence,omitempty"`
+	Value             string     `json:"value"`
+	Reports           int        `json:"reports"`
+	// Readings counts the citations behind Reports when several of them are
+	// readings of one record: the same source at the same locator, such as a
+	// register entry transcribed twice. They corroborate nothing, so they are
+	// one report (#1549). It is zero when every citation is its own record.
+	Readings       int            `json:"readings,omitempty"`
+	BestConfidence string         `json:"best_confidence,omitempty"`
+	Items          []EvidenceItem `json:"items"`
+	// Within is the display value of a broader group this date lies wholly
+	// inside (1697-07-17 within BEF 1697-07-18). The two agree, so the
+	// narrower value refines the broader one rather than competing with it
+	// (#1485, #1590).
+	Within string `json:"within,omitempty"`
+	// Notes are the notes of a disproven group's assertions: why the value
+	// was set aside.
+	Notes []string `json:"notes,omitempty"`
 }
 
 // EvidenceConflict is a shared-engine verdict with the original claims.
@@ -84,6 +98,10 @@ type EvidenceReport struct {
 	Property     string          `json:"property"`
 	TotalReports int             `json:"total_reports"`
 	Groups       []EvidenceGroup `json:"groups"`
+	// Disproven holds the claims whose status is disproven, grouped by value
+	// like Groups. They never count as support, but they are evidence of what
+	// was looked at and set aside (#1502).
+	Disproven []EvidenceGroup `json:"disproven,omitempty"`
 	// BestEvidence is the winning fixed-property value, or "" when the top two
 	// groups tie on both report count and confidence. Temporal histories and
 	// empty-property existence/participation reports have no overall winner.
@@ -149,63 +167,192 @@ func collectEvidence(archive *GLXFile, subject EntityRef, property string, optio
 	report.Temporal = IsTemporalProperty(def)
 	report.Conflicts = evidenceConflicts(assertions, def, archive, comparisonOptions(options))
 
-	groups := make(map[evidenceClaimKey]*EvidenceGroup)
-	// reportIdx maps claim -> report identity -> index in the group's Items.
-	// The same citation or media supporting the same claim more than
-	// one assertion is a single report — but its confidence is upgraded to the
-	// strongest seen across those assertions, rather than whichever was seen first.
-	reportIdx := make(map[evidenceClaimKey]map[string]int)
-
+	opts := comparisonOptions(options)
+	supported := newEvidenceGrouper(archive, subject, def, opts, report.Temporal)
+	disproven := newEvidenceGrouper(archive, subject, def, opts, report.Temporal)
 	for _, a := range assertions {
-		if strings.EqualFold(a.Status, "disproven") {
+		if strings.EqualFold(a.Status, statusDisproven) {
+			disproven.add(a)
+
 			continue
 		}
-		key := evidenceGroupKey(a, groups, def, archive, comparisonOptions(options))
-		g, ok := groups[key]
-		if !ok {
-			g = newEvidenceGroup(a, subject, archive, report.Temporal)
-			groups[key] = g
-			reportIdx[key] = make(map[string]int)
-		}
-
-		for _, item := range assertionItems(a, archive) {
-			if identity := evidenceItemIdentity(item); identity != "" {
-				if idx, seen := reportIdx[key][identity]; seen {
-					// Same record cited again: keep one report, but raise its
-					// confidence (and the group's) when this assertion is stronger.
-					if researchConfidenceRank(item.Confidence) < researchConfidenceRank(g.Items[idx].Confidence) {
-						g.Items[idx].Confidence = item.Confidence
-					}
-					g.noteConfidence(item.Confidence)
-
-					continue
-				}
-				reportIdx[key][identity] = len(g.Items)
-			}
-
-			g.Items = append(g.Items, item)
-			g.Reports++
-			report.TotalReports++
-			g.noteConfidence(item.Confidence)
-		}
+		supported.add(a)
 	}
-
-	// Raw identity, role and date distinguish equal display labels when ranking
-	// ties, so map iteration cannot change the returned order.
-	report.Groups = make([]EvidenceGroup, 0, len(groups))
-	for _, g := range groups {
-		sortEvidenceItems(g.Items)
-		report.Groups = append(report.Groups, *g)
+	report.Groups = supported.result()
+	report.TotalReports = supported.reports
+	if groups := disproven.result(); len(groups) > 0 {
+		report.Disproven = groups
 	}
-	sortEvidenceGroups(report.Groups)
+	roots := report.Groups
+	if !report.Temporal && def != nil && def.ValueType == conflictDateType {
+		report.Groups, roots = arrangeEvidenceRefinements(report.Groups, opts)
+	}
 	if canonicalProperty != "" {
-		report.BestEvidence = bestEvidence(report.Groups)
+		report.BestEvidence = bestEvidence(roots)
 	}
 	if report.Temporal {
 		arrangeEvidenceHistory(&report)
 	}
 
 	return report
+}
+
+// evidenceGrouper groups assertions into evidence groups by claimed value.
+// The same citation or media supporting one claim through several assertions
+// is one report, with its confidence raised to the strongest seen; several
+// citations of one record (same source and locator) are one report with
+// several readings.
+type evidenceGrouper struct {
+	archive  *GLXFile
+	subject  EntityRef
+	def      *PropertyDefinition
+	opts     ComparisonOptions
+	temporal bool
+	groups   map[evidenceClaimKey]*EvidenceGroup
+	// items maps claim -> report identity -> index in the group's Items.
+	items map[evidenceClaimKey]map[string]int
+	// records maps claim -> the records already counted as reports.
+	records map[evidenceClaimKey]map[string]bool
+	reports int
+}
+
+func newEvidenceGrouper(archive *GLXFile, subject EntityRef, def *PropertyDefinition, opts ComparisonOptions, temporal bool) *evidenceGrouper {
+	return &evidenceGrouper{
+		archive: archive, subject: subject, def: def, opts: opts, temporal: temporal,
+		groups:  make(map[evidenceClaimKey]*EvidenceGroup),
+		items:   make(map[evidenceClaimKey]map[string]int),
+		records: make(map[evidenceClaimKey]map[string]bool),
+	}
+}
+
+// add files an assertion's reports under the group for its value.
+func (eg *evidenceGrouper) add(a *Assertion) {
+	key := evidenceGroupKey(a, eg.groups, eg.def, eg.archive, eg.opts)
+	g, ok := eg.groups[key]
+	if !ok {
+		g = newEvidenceGroup(a, eg.subject, eg.archive, eg.temporal)
+		eg.groups[key] = g
+		eg.items[key] = make(map[string]int)
+		eg.records[key] = make(map[string]bool)
+	}
+	if strings.EqualFold(a.Status, statusDisproven) {
+		for _, note := range a.Notes {
+			if note = strings.TrimSpace(note); note != "" && !slices.Contains(g.Notes, note) {
+				g.Notes = append(g.Notes, note)
+			}
+		}
+	}
+
+	for _, item := range assertionItems(a, eg.archive) {
+		if identity := evidenceItemIdentity(item); identity != "" {
+			if idx, seen := eg.items[key][identity]; seen {
+				// Same record cited again: keep one report, but raise its
+				// confidence (and the group's) when this assertion is stronger.
+				if researchConfidenceRank(item.Confidence) < researchConfidenceRank(g.Items[idx].Confidence) {
+					g.Items[idx].Confidence = item.Confidence
+				}
+				g.noteConfidence(item.Confidence)
+
+				continue
+			}
+			eg.items[key][identity] = len(g.Items)
+		}
+
+		g.Items = append(g.Items, item)
+		g.noteConfidence(item.Confidence)
+		eg.countReport(key, g, evidenceRecordIdentity(item, eg.archive))
+	}
+}
+
+// countReport counts a report for the group unless its record (see
+// evidenceRecordIdentity) has been counted already.
+func (eg *evidenceGrouper) countReport(key evidenceClaimKey, g *EvidenceGroup, record string) {
+	if record != "" {
+		if eg.records[key][record] {
+			return
+		}
+		eg.records[key][record] = true
+	}
+	g.Reports++
+	eg.reports++
+}
+
+// result returns the groups, ranked, with their readings counted. Raw
+// identity, role and date distinguish equal display labels when ranking ties,
+// so map iteration cannot change the returned order.
+func (eg *evidenceGrouper) result() []EvidenceGroup {
+	groups := make([]EvidenceGroup, 0, len(eg.groups))
+	for _, g := range eg.groups {
+		sortEvidenceItems(g.Items)
+		if len(g.Items) > g.Reports {
+			g.Readings = len(g.Items)
+		}
+		groups = append(groups, *g)
+	}
+	sortEvidenceGroups(groups)
+
+	return groups
+}
+
+// evidenceRecordIdentity identifies the record a report rests on. Citations
+// of one source at one locator are readings of one record (#1549); any other
+// report is its own record.
+func evidenceRecordIdentity(item EvidenceItem, archive *GLXFile) string {
+	if cit := archive.Citations[item.CitationID]; cit != nil && cit.SourceID != "" {
+		if locator := normalizeLocator(citationProperty(cit, "locator")); locator != "" {
+			return "record:" + cit.SourceID + "|" + locator
+		}
+	}
+
+	return evidenceItemIdentity(item)
+}
+
+// normalizeLocator folds case and runs of whitespace, so two readings of one
+// entry typed with different spacing still name the same record.
+func normalizeLocator(locator string) string {
+	return strings.ToLower(strings.Join(strings.Fields(locator), " "))
+}
+
+// arrangeEvidenceRefinements marks every date group that lies wholly inside
+// another group's date as a refinement of it, and orders the groups so each
+// broader group is followed by its refinements. It returns the arranged groups
+// and the broader groups alone, the only ones that compete for best evidence:
+// a date inside a bound agrees with the bound (#1485, #1590). Containment is
+// transitive, so a refinement is filed under the best-ranked broader group
+// that is not itself inside another.
+func arrangeEvidenceRefinements(groups []EvidenceGroup, opts ComparisonOptions) (arranged, roots []EvidenceGroup) {
+	isRoot := make([]bool, len(groups))
+	for i := range groups {
+		isRoot[i] = !slices.ContainsFunc(groups, func(other EvidenceGroup) bool {
+			return DateValueWithin(groups[i].RawValue, other.RawValue, opts)
+		})
+	}
+	children := make(map[int][]int)
+	for i := range groups {
+		if isRoot[i] {
+			continue
+		}
+		for j := range groups {
+			if isRoot[j] && DateValueWithin(groups[i].RawValue, groups[j].RawValue, opts) {
+				groups[i].Within = groups[j].Value
+				children[j] = append(children[j], i)
+
+				break
+			}
+		}
+	}
+	for j := range groups {
+		if !isRoot[j] {
+			continue
+		}
+		roots = append(roots, groups[j])
+		arranged = append(arranged, groups[j])
+		for _, i := range children[j] {
+			arranged = append(arranged, groups[i])
+		}
+	}
+
+	return arranged, roots
 }
 
 func newEvidenceGroup(a *Assertion, subject EntityRef, archive *GLXFile, temporal bool) *EvidenceGroup {

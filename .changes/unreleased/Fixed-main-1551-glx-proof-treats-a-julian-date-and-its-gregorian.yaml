@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **`glx proof` treats a Julian date and its Gregorian equivalent as one value** — The conflict line reads `JULIAN 1645-10-12 = 1645-10-22 [high, proven] vs 1645-10-29 [high, disproven]`, and the conclusion states the bound once, in the calendar of the event's own date.
+time: 2027-01-01T20:18:45Z
+custom:
+  Issue: "#1551"

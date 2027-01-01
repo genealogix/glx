@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **`glx proof --question marriage` accepts `exists: true`** — A relationship assertion `--property exists --value true` counts as an existential claim, so a proven one establishes the marriage.
+time: 2027-01-01T20:18:47Z
+custom:
+  Issue: "#1593"
