@@ -15,6 +15,7 @@
 package glx
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -265,8 +266,19 @@ func childrenProofArchive() *GLXFile {
 func TestBuildProof_Children(t *testing.T) {
 	archive := childrenProofArchive()
 	result := mustProof(t, archive, "c", "children")
+	// Two searches of one register are one source, too few to conclude.
+	assert.Equal(t, proofConclusionInsufficient, result.Conclusion)
+	assert.Contains(t, result.Summary, "None found in 2 logged searches of 1 named source. At least 3 different sources")
+	kids := archive.ResearchLogs["kids"]
+	registerOnly := kids.Searches
+	kids.Searches = append(slices.Clone(registerOnly),
+		Search{Collection: "Wills 1669-1720", Result: SearchResultNotFound},
+		Search{Collection: "Household list 1690", Result: SearchResultNotFound})
+	result = mustProof(t, archive, "c", "children")
 	assert.Equal(t, ConclusionProbable, result.Conclusion)
-	assert.Contains(t, result.Summary, "No children found. None found in 2 logged searches.")
+	assert.Contains(t, result.Summary, "No children found. None found in 4 logged searches of 3 named sources.")
+	kids.Searches = registerOnly
+	result = mustProof(t, archive, "c", "children")
 	require.Len(t, result.Excluded, 1)
 	assert.Equal(t, "k", result.Excluded[0].PersonID)
 	require.Len(t, result.Searches, 2)

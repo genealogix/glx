@@ -56,6 +56,8 @@ func TestProof_CandidateQuestions(t *testing.T) {
 		{"add", "assertion", "--id", "a-occ2", "--subject-person", "p-a2", "--property", "occupation", "--value", "church elder", "--date", "1774", "--citation", "c-kb", "--confidence", "high", "--status", "proven"},
 		{"add", "research-log", "--id", "rl-kids", "--subject-person", "p-x", "--question", "issue"},
 		{"add", "search", "--log", "rl-kids", "--source", "s-kb", "--query", "Baptisms 1700-1720", "--result", "not_found"},
+		{"add", "search", "--log", "rl-kids", "--collection", "Wills 1700-1750", "--query", "Brueckel", "--result", "not_found"},
+		{"add", "search", "--log", "rl-kids", "--collection", "Household list 1725", "--query", "Brueckel", "--result", "not_found"},
 	} {
 		mustGLX(t, archive, args...)
 	}
@@ -84,12 +86,12 @@ func TestProof_CandidateQuestions(t *testing.T) {
 	var result glxlib.ProofResult
 	require.NoError(t, json.Unmarshal([]byte(children.stdout), &result))
 	assert.Equal(t, glxlib.ConclusionProbable, result.Conclusion)
-	require.Len(t, result.Searches, 1)
+	require.Len(t, result.Searches, 3)
 	assert.Equal(t, "rl-kids", result.Searches[0].Log)
 	scoped := runGLX(t, archive, "proof", "p-x", "--question", "birth")
 	require.Equal(t, 0, scoped.exitCode, scoped.stderr)
 	assert.NotContains(t, scoped.stdout, "Baptisms 1700-1720")
-	assert.Contains(t, scoped.stdout, "Other research on this person: 1 search in 1 research log")
+	assert.Contains(t, scoped.stdout, "Other research on this person: 3 searches in 1 research log")
 
 	occupation := runGLX(t, archive, "proof", "p-a", "--question", "office")
 	require.Equal(t, 0, occupation.exitCode, occupation.stderr)

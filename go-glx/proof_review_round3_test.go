@@ -15,6 +15,7 @@
 package glx
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -206,10 +207,19 @@ func TestBuildProof_VitalValueProvenAndDisproven(t *testing.T) {
 
 // Only not_found is a negative result; an archive's own result is outstanding.
 func TestNegativeSearchSummary_CustomResultIsOutstanding(t *testing.T) {
-	_, negative := negativeSearchSummary([]ProofSearch{{Result: SearchResultNotFound}, {Result: "pending_review"}})
+	empty := []ProofSearch{
+		{Result: SearchResultNotFound, searched: "source:a"},
+		{Result: SearchResultNotFound, searched: "source:b"},
+		{Result: SearchResultNotFound, searched: "source:c"},
+	}
+	_, negative := negativeSearchSummary(append(slices.Clone(empty), ProofSearch{Result: "pending_review"}))
 	assert.False(t, negative)
-	_, negative = negativeSearchSummary([]ProofSearch{{Result: SearchResultNotFound}})
+	_, negative = negativeSearchSummary(empty)
 	assert.True(t, negative)
+	_, negative = negativeSearchSummary(empty[:2])
+	assert.False(t, negative, "two sources are too few")
+	_, negative = negativeSearchSummary(append(slices.Clone(empty[:2]), ProofSearch{Result: SearchResultNotFound}))
+	assert.False(t, negative, "a search that names no source is not a third one")
 }
 
 // A claim naming the person as child of a relationship that lists only the
@@ -258,6 +268,63 @@ func TestBuildProof_OccupationsHeldTogether(t *testing.T) {
 
 	archive.Assertions["not-miller"] = occ("miller", statusDisproven)
 	assert.Equal(t, ConclusionConflicted, mustProof(t, archive, "p", QuestionOccupation).Conclusion)
+}
+
+// A search is told apart by its source, its citation's source or its
+// collection; a repository or query alone does not say what was searched.
+func TestSearchedSource(t *testing.T) {
+	archive := &GLXFile{Citations: map[string]*Citation{"cit": {SourceID: "kb"}}}
+	assert.Equal(t, "source:kb", searchedSource(&Search{SourceID: "kb"}, archive))
+	assert.Equal(t, "source:kb", searchedSource(&Search{CitationID: "cit"}, archive))
+	assert.Equal(t, searchedSource(&Search{Collection: "Wills  1700"}, archive), searchedSource(&Search{Collection: "wills 1700"}, archive))
+	assert.Empty(t, searchedSource(&Search{RepositoryID: "repo", Query: "Schmidt"}, archive))
+}
+
+// Identity is CONFLICTED only by what bears on who the person was: their own
+// birth or death, or a fact that holds one value.
+func TestBuildProof_IdentityConflictScope(t *testing.T) {
+	fact := func(subject EntityRef, property, value string) *Assertion {
+		return &Assertion{Subject: subject, Property: property, Value: value, Confidence: "high", Status: statusProven}
+	}
+	person, event := EntityRef{Person: "p"}, EntityRef{Event: "e"}
+	cases := []struct {
+		name            string
+		eventType, role string
+		subject         EntityRef
+		property        string
+		a, b            string
+		conflicted      bool
+	}{
+		{"a wedding they witnessed", EventTypeMarriage, ParticipantRoleWitness, event, conflictDateType, "1700", "1710", false},
+		{"their own wedding", EventTypeMarriage, ParticipantRoleGroom, event, conflictDateType, "1700", "1710", false},
+		{"a baptism they sponsored", EventTypeBaptism, ParticipantRoleGodparent, event, conflictDateType, "1700", "1710", false},
+		{"their own birth", EventTypeBirth, ParticipantRoleSubject, event, conflictDateType, "1700", "1710", true},
+		{"their own death", EventTypeDeath, ParticipantRoleSubject, event, conflictDateType, "1700", "1710", true},
+		{"the description of their birth", EventTypeBirth, ParticipantRoleSubject, event, "description", "At home", "In winter", false},
+		{"their description", "", "", person, "description", "Builder of the Wall", "Builder of Winterfell", false},
+		{"their role", "", "", person, "role", "Builder", "King", false},
+		{"their birth date", "", "", person, DeprecatedPropertyBornOn, "1700", "1710", true},
+		{"a custom property of one value", "", "", person, "birthmark_side", "left", "right", true},
+		{"a custom free-text property", "", "", person, "remarks", "tall", "quiet", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			archive := &GLXFile{
+				Persons: map[string]*Person{"p": proofPerson("Johann", SexMale)},
+				PersonProperties: map[string]*PropertyDefinition{
+					"birthmark_side": {VocabularyType: "sides"},
+					"remarks":        {ValueType: "string"},
+				},
+				Assertions: map[string]*Assertion{"a": fact(tc.subject, tc.property, tc.a), "b": fact(tc.subject, tc.property, tc.b)},
+			}
+			if tc.eventType != "" {
+				archive.Events = map[string]*Event{"e": {Type: tc.eventType, Participants: []Participant{{Person: "p", Role: tc.role}}}}
+			}
+			result := mustProof(t, archive, "p", QuestionIdentity)
+			assert.Equal(t, tc.conflicted, result.Conclusion == ConclusionConflicted, result.Summary)
+			assert.Len(t, append(result.Evidence, result.Undated...), 2, "both claims stay in the evidence")
+		})
+	}
 }
 
 // Birth parents named only by claims are compared with each other and with a

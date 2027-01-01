@@ -2098,7 +2098,12 @@ in a source of its type is marked with the search results and no longer heads
 the next steps: a census gap only by searches for its year, a marriage-record
 gap only by a log about that marriage. A not_searched entry is a plan and marks
 nothing. Children are concluded absent only when every logged search came back
-not_found; any other result is outstanding.
+not_found, in at least three different sources; any other result is outstanding.
+
+The identity question is CONFLICTED only by what bears on who the person was:
+their own birth or death, a fact that holds one value (a name, sex), or an open
+same-person link. A dispute about an event they only attended, about their
+marriage, or between descriptions, roles or occupations stays in the evidence.
 
 Only definite unresolved conflicts make a conclusion CONFLICTED. Possible
 conflicts are marked "possible — check" and reduce support. Undated temporal

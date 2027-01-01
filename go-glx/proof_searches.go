@@ -193,6 +193,7 @@ func collectScopedProofSearches(personID, topic string, archive *GLXFile) (scope
 				relationship: log.Subject.Relationship,
 				event:        log.Subject.Event,
 				years:        proofSearchYears(s, archive),
+				searched:     searchedSource(s, archive),
 			}
 			if matches {
 				scoped = append(scoped, search)
@@ -213,6 +214,23 @@ func proofSearchSourceType(s *Search, archive *GLXFile) string {
 		if src := archive.Sources[cit.SourceID]; src != nil {
 			return src.Type
 		}
+	}
+
+	return ""
+}
+
+// searchedSource identifies the source a search was made in: its source, its
+// citation's source, or the collection it names. A search naming only a
+// repository or a query does not say what was searched.
+func searchedSource(s *Search, archive *GLXFile) string {
+	if s.SourceID != "" {
+		return "source:" + s.SourceID
+	}
+	if cit := archive.Citations[s.CitationID]; cit != nil && cit.SourceID != "" {
+		return "source:" + cit.SourceID
+	}
+	if collection := normalizeProofValue(s.Collection); collection != "" {
+		return "collection:" + collection
 	}
 
 	return ""
@@ -357,8 +375,14 @@ func searchCoversGap(search *ProofSearch, gap *ProofGap, archive *GLXFile) bool 
 	return couple >= 2 && isMarriageEventType(event.Type)
 }
 
+// negativeSearchSources is how many different sources must come back empty
+// before logged searches support a negative conclusion. One empty search proves
+// little: the record may be lost, unindexed or kept elsewhere.
+const negativeSearchSources = 3
+
 // negativeSearchSummary describes a question's searches when nothing answers
-// it: all negative (a negative conclusion), or some still outstanding. Only a
+// it: all negative in enough different sources (a negative conclusion), all
+// negative in too few, or some still outstanding. Only a
 // not_found result is negative; a search not yet run, needing a visit, with an
 // unclear result, in an inaccessible source, or with any other result tested
 // nothing, so it is outstanding.
@@ -367,9 +391,13 @@ func negativeSearchSummary(searches []ProofSearch) (string, bool) {
 		return "", false
 	}
 	outstanding := 0
+	sources := map[string]bool{}
 	for i := range searches {
 		switch searches[i].Result {
 		case SearchResultNotFound:
+			if searches[i].searched != "" {
+				sources[searches[i].searched] = true
+			}
 		case SearchResultFound, SearchResultPartial:
 			return "", false
 		default:
@@ -382,5 +410,17 @@ func negativeSearchSummary(searches []ProofSearch) (string, bool) {
 		return fmt.Sprintf("%d of %d logged searches still outstanding.", outstanding, len(searches)), false
 	}
 
-	return fmt.Sprintf("None found in %d logged searches.", len(searches)), true
+	searchNoun, sourceNoun := "searches", "sources"
+	if len(searches) == 1 {
+		searchNoun = "search"
+	}
+	if len(sources) == 1 {
+		sourceNoun = "source"
+	}
+	note := fmt.Sprintf("None found in %d logged %s of %d named %s.", len(searches), searchNoun, len(sources), sourceNoun)
+	if len(sources) < negativeSearchSources {
+		return note + fmt.Sprintf(" At least %d different sources must come back empty to conclude there were none.", negativeSearchSources), false
+	}
+
+	return note, true
 }

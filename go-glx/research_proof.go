@@ -153,6 +153,8 @@ type ProofSearch struct {
 	relationship string
 	event        string
 	years        []int
+	// searched identifies the source searched, "" when the log names none.
+	searched string
 }
 
 // ProofExcludedAlternative is a candidate answer the evidence rules out (every
@@ -249,7 +251,10 @@ func buildProof(personID string, person *Person, topic string, archive *GLXFile,
 		// DeleteFunc edits in place, so delete from a copy.
 		conflictInput = slices.DeleteFunc(slices.Clone(conflictInput), func(pa proofAssertion) bool { return !childrenConflictRelevant(&pa, personID) })
 	}
-	conflicts := detectProofConflictsFor(conflictInput, archive, topic == topicOccupation || topic == topicIdentity, opts.Comparison)
+	if topic == topicIdentity {
+		conflictInput = slices.DeleteFunc(slices.Clone(conflictInput), func(pa proofAssertion) bool { return !identityConflictRelevant(&pa, archive) })
+	}
+	conflicts := detectProofConflictsFor(conflictInput, archive, topic == topicOccupation, opts.Comparison)
 	if topic == topicBirth || topic == topicDeath {
 		conflicts = append(conflicts, vitalValueConflicts(relevant, archive)...)
 	}
@@ -386,6 +391,47 @@ func childrenConflictRelevant(pa *proofAssertion, personID string) bool {
 	}
 
 	return p.Person == personID && IsParentSideRole(p.Role) || isVitalPrincipal(pa.eventType, p.Role)
+}
+
+// identityConflictRelevant reports whether a disagreement over an assertion
+// bears on who the person was: their own birth or death, a same-person link, or
+// a fact about them that holds one value. What happened at an event they only
+// attended, their marriage's details (the marriage question's business), and
+// descriptions, roles and occupations, several of which can be true at once,
+// stay in the evidence as context.
+func identityConflictRelevant(pa *proofAssertion, archive *GLXFile) bool {
+	switch {
+	case pa.relType != "":
+		return pa.relType == RelationshipTypePossiblySamePerson
+	case pa.eventType != "":
+		if !isBirthEventType(pa.eventType) && !isDeathEventType(pa.eventType) || !isVitalPrincipal(pa.eventType, pa.personRole) {
+			return false
+		}
+
+		return pa.a.Property == "" || pa.a.Property == conflictDateType || pa.a.Property == eventFieldPlace
+	default:
+		return singleValuedPersonFact(pa.a, archive)
+	}
+}
+
+// singleValuedPersonFact reports whether a person-subject assertion claims a
+// fact that can hold only one value: a name or sex (a dated change of either is
+// told apart by its period), a birth or death value, or a property the
+// vocabulary defines as neither temporal, multi-valued nor free text.
+func singleValuedPersonFact(a *Assertion, archive *GLXFile) bool {
+	switch a.Property {
+	case PersonPropertyName, "primary_name", PersonPropertySex, "national_id":
+		return true
+	}
+	if kind, _ := legacyVitalProperty(a.Property); kind != "" {
+		return true
+	}
+	def := ConflictProperty(archive, a.Subject, a.Property)
+	if def == nil || IsTemporalProperty(def) || def.MultiValue != nil && *def.MultiValue {
+		return false
+	}
+
+	return def.ReferenceType != "" || def.VocabularyType != "" || def.ValueType != "" && def.ValueType != "string"
 }
 
 // vitalValueConflicts reports a birth or death value that one assertion proves
@@ -873,8 +919,8 @@ func detectProofConflicts(relevant []proofAssertion, archive *GLXFile, options .
 
 // detectProofConflictsFor is detectProofConflicts for a proof question. With
 // multiValued, an occupation is compared value by value, as the occupation
-// and identity questions read it: they list every job held as its own answer,
-// so two jobs held at once are not a contradiction there, while a job proven
+// question reads it: it lists every job held as its own answer, so two jobs
+// held at once are not a contradiction there, while a job proven
 // and disproven for one period still is. The conflict reports (analyze,
 // evidence, PersonConflicts) keep the shared single-value verdicts.
 func detectProofConflictsFor(relevant []proofAssertion, archive *GLXFile, multiValued bool, options ...ComparisonOptions) []ConflictGroup {
@@ -1338,7 +1384,8 @@ func unsupportedSummary(topic, answer string, gaps []ProofGap, candidates *proof
 
 // concludeUnanswered concludes a question nothing answers. Excluded candidates
 // are named, not counted. For children, logged searches that all came back
-// empty support the negative conclusion that there were none.
+// empty, in enough different sources, support the negative conclusion that
+// there were none.
 func concludeUnanswered(topic string, gaps []ProofGap, candidates *proofCandidates, searches []ProofSearch) (string, string) {
 	excluded := excludedAlternativeText(candidates.alternatives)
 	if topic == topicChildren {
