@@ -15,6 +15,7 @@
 package glx
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -49,6 +50,77 @@ func TestIsLivingPerson(t *testing.T) {
 					"e": {
 						Type: EventTypeBirth,
 						Date: "2010",
+						Participants: []Participant{
+							{Person: "p", Role: ParticipantRolePrincipal},
+						},
+					},
+				},
+			},
+			want: false,
+		},
+		{
+			name: "GEDCOM RESN confidential without dates",
+			archive: &GLXFile{
+				Persons: map[string]*Person{
+					"p": {Properties: map[string]any{"resn": "LOCKED, CONFIDENTIAL"}},
+				},
+			},
+			want: true,
+		},
+		{
+			name: "GEDCOM 5.5.1 RESN privacy without dates",
+			archive: &GLXFile{
+				Persons: map[string]*Person{
+					"p": {Properties: map[string]any{"resn": "privacy"}},
+				},
+			},
+			want: true,
+		},
+		{
+			name: "GEDCOM RESN beats an old birth year",
+			archive: &GLXFile{
+				Persons: map[string]*Person{
+					"p": {Properties: map[string]any{"resn": "PRIVACY"}},
+				},
+				Events: map[string]*Event{
+					"b": {
+						Type: EventTypeBirth,
+						Date: "1700",
+						Participants: []Participant{
+							{Person: "p", Role: ParticipantRolePrincipal},
+						},
+					},
+				},
+			},
+			want: true,
+		},
+		{
+			name: "GEDCOM RESN locked says nothing about privacy",
+			archive: &GLXFile{
+				Persons: map[string]*Person{
+					"p": {Properties: map[string]any{"resn": "LOCKED"}},
+				},
+			},
+			want: false,
+		},
+		{
+			name: "explicit living false beats GEDCOM RESN",
+			archive: &GLXFile{
+				Persons: map[string]*Person{
+					"p": {Properties: map[string]any{PersonPropertyLiving: false, "resn": "CONFIDENTIAL"}},
+				},
+			},
+			want: false,
+		},
+		{
+			name: "burial beats GEDCOM RESN",
+			archive: &GLXFile{
+				Persons: map[string]*Person{
+					"p": {Properties: map[string]any{"resn": "CONFIDENTIAL"}},
+				},
+				Events: map[string]*Event{
+					"b": {
+						Type: EventTypeBurial,
 						Participants: []Participant{
 							{Person: "p", Role: ParticipantRolePrincipal},
 						},
@@ -487,6 +559,38 @@ func TestPrivatizeLiving_AssertionWithLivingParticipant(t *testing.T) {
 	}
 	if _, ok := archive.Assertions["a2"]; !ok {
 		t.Errorf("assertion whose participant is a dead person should be retained")
+	}
+}
+
+// A file exported with --privatize-living must not name someone the imported
+// GEDCOM marked confidential.
+func TestPrivatizeLiving_HonorsImportedRestriction(t *testing.T) {
+	archive, _, err := ImportGEDCOM(strings.NewReader(`0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @I1@ INDI
+1 RESN CONFIDENTIAL
+1 NAME Carla /Private/
+1 OCCU Farmer
+0 TRLR
+`), nil)
+	if err != nil {
+		t.Fatalf("import: %v", err)
+	}
+
+	result := PrivatizeLiving(archive, fixedNow, LivingThresholdYears)
+	if result.PersonsRedacted != 1 {
+		t.Errorf("PersonsRedacted = %d, want 1", result.PersonsRedacted)
+	}
+
+	exported, _, err := ExportGEDCOM(archive, GEDCOM70, nil)
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	for _, private := range []string{"Carla", "Farmer"} {
+		if strings.Contains(string(exported), private) {
+			t.Errorf("redacted export contains %q:\n%s", private, exported)
+		}
 	}
 }
 

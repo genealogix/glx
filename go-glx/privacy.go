@@ -15,6 +15,7 @@
 package glx
 
 import (
+	"strings"
 	"time"
 )
 
@@ -69,16 +70,19 @@ type personLifeEvents struct {
 //  2. Otherwise, if the person is the subject of any death, burial, or
 //     cremation event, the person is not living — regardless of whether the
 //     event's date is known.
-//  3. Otherwise, if the person is the subject of any birth event with a
+//  3. Otherwise, if the person was imported with a GEDCOM RESN of CONFIDENTIAL
+//     or PRIVACY, the person is living: the file asked for their data not to be
+//     shared, and only a recorded death outweighs that, not an old birth year.
+//  4. Otherwise, if the person is the subject of any birth event with a
 //     parseable year, the most recent (largest) such year is used: if it is
 //     less than thresholdYears before now, the person is living. Taking the
 //     most recent year is the privacy-conservative choice when birth events
 //     conflict — it maximizes redaction, so a stray recent birth year cannot
 //     be masked by an older or unparseable one and leak PII.
-//  4. Otherwise the person is not living.
+//  5. Otherwise the person is not living.
 //
 // Persons with no end-of-life event and no parseable birth year fall under
-// rule 4 — explicit `living: true` is the escape hatch for those cases.
+// rule 5 — explicit `living: true` is the escape hatch for those cases.
 //
 // A single call walks archive.Events once (O(events)); it does not call
 // FindPersonEvent per event type.
@@ -128,11 +132,29 @@ func classifyLiving(person *Person, lifeEvents personLifeEvents, now time.Time, 
 	if lifeEvents.hasEndEvent {
 		return false
 	}
+	if hasPrivacyRestriction(person) {
+		return true
+	}
 	if !lifeEvents.hasBirthYear {
 		return false
 	}
 
 	return now.Year()-lifeEvents.latestBirthYear < thresholdYears
+}
+
+// hasPrivacyRestriction reports whether a person carries a GEDCOM RESN asking
+// for their data not to be shared. Import keeps RESN, a comma-separated list in
+// GEDCOM 7.0, as the `resn` property. LOCKED only asks for it not to be edited.
+func hasPrivacyRestriction(person *Person) bool {
+	restriction, _ := person.Properties["resn"].(string)
+	for value := range strings.SplitSeq(restriction, ",") {
+		value = strings.TrimSpace(value)
+		if strings.EqualFold(value, "confidential") || strings.EqualFold(value, "privacy") {
+			return true
+		}
+	}
+
+	return false
 }
 
 // isLifeEvent reports whether an event type feeds the living heuristic: a birth
