@@ -15,6 +15,7 @@
 package glx
 
 import (
+	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -1172,6 +1173,66 @@ func TestRoundtrip_MultiFamilyChild(t *testing.T) {
 	}
 	assert.Equal(t, 4, parentChildCount2,
 		"all 4 parent-child relationships should survive roundtrip")
+}
+
+func TestRoundtrip_PersonPropertyDates(t *testing.T) {
+	const properties = `1 OCCU Potter
+2 DATE 15 MAR 1841
+1 OCCU Weaver
+1 OCCU Potter
+2 DATE 1843
+1 RELI Methodist
+1 RELI Baptist
+2 DATE 1850
+1 EDUC College
+2 DATE 1839
+1 NATI Canadian
+2 DATE 1840
+1 CAST Artisan
+2 DATE 1842
+1 SSN Example
+2 DATE 1844
+`
+	for _, tc := range []struct {
+		version GEDCOMVersion
+		header  string
+	}{
+		{GEDCOM551, "5.5.1\n2 FORM LINEAGE-LINKED\n1 CHAR UTF-8"},
+		{GEDCOM70, "7.0"},
+	} {
+		t.Run(strings.Split(tc.header, "\n")[0], func(t *testing.T) {
+			input := "0 HEAD\n1 SOUR TEST\n1 GEDC\n2 VERS " + tc.header +
+				"\n0 @I1@ INDI\n1 BIRT\n2 DATE 1810\n" + properties + "0 TRLR\n"
+			archive, _, err := ImportGEDCOM(strings.NewReader(input), nil)
+			require.NoError(t, err)
+			check := func(a *GLXFile) {
+				t.Helper()
+				require.Len(t, a.Persons, 1)
+				for _, person := range a.Persons {
+					p := person.Properties
+					assert.Equal(t, []any{
+						map[string]any{"value": "Potter", "date": "1841-03-15"},
+						map[string]any{"value": "Weaver"},
+						map[string]any{"value": "Potter", "date": "1843"},
+					}, p[PersonPropertyOccupation])
+					assert.Equal(t, []any{
+						map[string]any{"value": "Methodist"},
+						map[string]any{"value": "Baptist", "date": "1850"},
+					}, p["religion"])
+					assert.Equal(t, map[string]any{"value": "College", "date": "1839"}, p["education"])
+					assert.Equal(t, map[string]any{"value": "Canadian", "date": "1840"}, p["nationality"])
+					assert.Equal(t, map[string]any{"value": "Artisan", "date": "1842"}, p["caste"])
+					assert.Equal(t, map[string]any{"value": "Example", "date": "1844"}, p["national_id"])
+				}
+			}
+			check(archive)
+			out, _, err := ExportGEDCOM(archive, tc.version, nil)
+			require.NoError(t, err)
+			again, _, err := ImportGEDCOM(bytes.NewReader(out), nil)
+			require.NoError(t, err)
+			check(again)
+		})
+	}
 }
 
 // TestRoundtrip_ChildLinkStatusAndNotes checks that FAMC STAT and NOTE, which
