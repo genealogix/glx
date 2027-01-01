@@ -16,6 +16,7 @@ package glx
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"sort"
@@ -160,10 +161,16 @@ func reconstructFamilies(expCtx *ExportContext) {
 				expCtx.PersonChildFamilies[childID], childFamilyRef{
 					FamilyXRef: xref,
 					Pedigree:   pedi,
-					Standing:   parentageStandingRecords(childID, family, parentRelsByChild[childID], expCtx),
+					Standing: append(
+						parentageStandingRecords(childID, family, parentRelsByChild[childID], expCtx),
+						parentageNotes(childID, family, parentRelsByChild[childID], expCtx)...,
+					),
 				},
 			)
 		}
+	}
+	for _, childID := range slices.Sorted(maps.Keys(parentRelsByChild)) {
+		warnLostParentageNotes(childID, parentRelsByChild[childID], expCtx)
 	}
 }
 

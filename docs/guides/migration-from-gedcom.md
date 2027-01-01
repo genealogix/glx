@@ -241,7 +241,7 @@ Relative file paths in the GEDCOM are resolved from the directory containing the
 | GEDCOM Tag | GLX Mapping | Notes |
 |------------|-------------|-------|
 | `CENS` | Temporal properties + synthetic source | Census records create residence properties and synthetic sources/citations — not events |
-| `FAMC` | Parent-child relationship | Deferred until all individuals are processed; uses PEDI for relationship type |
+| `FAMC` | Parent-child relationship | Deferred until all individuals are processed; uses PEDI for relationship type; STAT and NOTE are kept in the relationship's notes |
 | `FAMS` | Spouse link | Used during family processing |
 | `NO` | Negative assertion | GEDCOM 7.0 only; creates assertion with `no_` prefix |
 
@@ -490,6 +490,8 @@ GEDCOM `FAMC.PEDI` tags specify the nature of parent-child relationships. The im
 | `foster` | `foster_parent_child` |
 | (empty or `unknown`) | `parent_child` |
 | Any other value | `parent_child` |
+
+`FAMC.STAT` and its `PHRASE` become a relationship note such as `GEDCOM STAT: CHALLENGED. Baptism names another father`, beside any `FAMC.NOTE`. Import does not turn the status into an assertion, because `FAMC` carries no citation and an assertion needs one. Export writes the note back as a `NOTE` under `FAMC`, not as `STAT`. When a parent has more than one link to the same child, export cannot tell which family that parent's notes are about, so it writes only the notes of the other parent's link, and warns about a note that it writes nowhere. A link marked `DISPROVEN` is still imported as a parent, and `glx import` prints a warning.
 
 ### Address Handling
 

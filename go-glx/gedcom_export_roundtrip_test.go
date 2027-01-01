@@ -16,6 +16,7 @@ package glx
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1171,6 +1172,145 @@ func TestRoundtrip_MultiFamilyChild(t *testing.T) {
 	}
 	assert.Equal(t, 4, parentChildCount2,
 		"all 4 parent-child relationships should survive roundtrip")
+}
+
+// TestRoundtrip_ChildLinkStatusAndNotes checks that FAMC STAT and NOTE, which
+// say how certain a child's link to a family is, survive import and export
+// under the family they were written for.
+func TestRoundtrip_ChildLinkStatusAndNotes(t *testing.T) {
+	gedcom := `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @I1@ INDI
+1 NAME Abel /Example/
+1 FAMS @F1@
+0 @I2@ INDI
+1 NAME Beth /Sample/
+1 FAMS @F1@
+1 FAMS @F2@
+0 @I3@ INDI
+1 NAME Carl /Specimen/
+1 FAMS @F2@
+0 @I4@ INDI
+1 NAME Dora /Example/
+1 FAMC @F1@
+2 PEDI BIRTH
+2 STAT CHALLENGED
+3 PHRASE Baptism names another father
+2 NOTE Parents inferred from a land deed
+1 FAMC @F2@
+2 STAT DISPROVEN
+2 NOTE Stepfather only
+0 @F1@ FAM
+1 HUSB @I1@
+1 WIFE @I2@
+1 CHIL @I4@
+0 @F2@ FAM
+1 HUSB @I3@
+1 WIFE @I2@
+1 CHIL @I4@
+0 TRLR
+`
+	archive, result, err := ImportGEDCOM(strings.NewReader(gedcom), nil)
+	require.NoError(t, err)
+
+	firstFamily := NoteList{"GEDCOM STAT: CHALLENGED. Baptism names another father", "Parents inferred from a land deed"}
+	secondFamily := NoteList{"GEDCOM STAT: DISPROVEN", "Stepfather only"}
+	var notes []NoteList
+	for _, rel := range archive.Relationships {
+		if isParentChildType(rel.Type) {
+			notes = append(notes, rel.Notes)
+		}
+	}
+	assert.ElementsMatch(t, []NoteList{firstFamily, firstFamily, secondFamily, secondFamily}, notes)
+
+	var warned int
+	for _, w := range result.Statistics.Warnings {
+		if w.Tag == GedcomTagStat {
+			warned++
+		}
+	}
+	assert.Equal(t, 1, warned, "only the disproven link needs a warning")
+
+	exported, _, err := ExportGEDCOM(archive, GEDCOM70, nil)
+	require.NoError(t, err)
+	for _, text := range append(slices.Clone(firstFamily), secondFamily...) {
+		assert.Equal(t, 1, strings.Count(string(exported), "\n2 NOTE "+text+"\n"), "%q is written once", text)
+	}
+	for _, link := range strings.Split(string(exported), "\n1 FAMC ")[1:] {
+		link, _, _ = strings.Cut(link, "\n1 ")
+		assert.NotEqual(t, strings.Contains(link, firstFamily[1]), strings.Contains(link, secondFamily[1]),
+			"each family keeps only its own notes:\n%s", link)
+	}
+}
+
+// TestRoundtrip_ChildLinkNotesStayWithTheirFamily checks that a status never
+// moves to another family. Export merges a child's one-parent families into the
+// couple's, so a status on those is left out with a warning.
+func TestRoundtrip_ChildLinkNotesStayWithTheirFamily(t *testing.T) {
+	const husband, wife, otherHusband = "1 HUSB @I1@\n", "1 WIFE @I2@\n", "1 HUSB @I3@\n"
+	for name, tc := range map[string]struct {
+		disproven []string
+		couple    string
+	}{
+		"shared mother":       {[]string{wife}, otherHusband + wife},
+		"both parents shared": {[]string{wife, husband}, husband + wife},
+	} {
+		t.Run(name, func(t *testing.T) {
+			child, families := "1 FAMC @F9@\n", "0 @F9@ FAM\n"+tc.couple+"1 CHIL @I4@\n"
+			for i, parent := range tc.disproven {
+				child += fmt.Sprintf("1 FAMC @F%d@\n2 STAT DISPROVEN\n", i)
+				families += fmt.Sprintf("0 @F%d@ FAM\n%s1 CHIL @I4@\n", i, parent)
+			}
+			archive, _, err := ImportGEDCOM(strings.NewReader("0 HEAD\n1 GEDC\n2 VERS 7.0\n"+
+				"0 @I1@ INDI\n1 NAME Abel /Example/\n1 SEX M\n0 @I2@ INDI\n1 NAME Beth /Sample/\n1 SEX F\n"+
+				"0 @I3@ INDI\n1 NAME Carl /Specimen/\n1 SEX M\n0 @I4@ INDI\n1 NAME Dora /Example/\n"+
+				child+families+"0 TRLR\n"), nil)
+			require.NoError(t, err)
+
+			exported, result, err := ExportGEDCOM(archive, GEDCOM70, nil)
+			require.NoError(t, err)
+			assert.NotContains(t, string(exported), "DISPROVEN", "the couple's family is not in doubt")
+			assert.Len(t, result.Statistics.Warnings, len(tc.disproven))
+		})
+	}
+}
+
+// TestImportGEDCOM_ChildLinkSharedNoteAndNoParents checks that a shared note
+// under FAMC is kept, and that losing a link's status is reported.
+func TestImportGEDCOM_ChildLinkSharedNoteAndNoParents(t *testing.T) {
+	archive, result, err := ImportGEDCOM(strings.NewReader(`0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @N1@ SNOTE Shared by two records
+0 @I1@ INDI
+1 NAME Abel /Example/
+0 @I2@ INDI
+1 NAME Dora /Example/
+1 FAMC @F1@
+2 SNOTE @N1@
+2 SNOTE @VOID@
+1 FAMC @F2@
+2 STAT DISPROVEN
+0 @F1@ FAM
+1 HUSB @I1@
+1 CHIL @I2@
+0 @F2@ FAM
+1 CHIL @I2@
+0 TRLR
+`), nil)
+	require.NoError(t, err)
+
+	var notes []NoteList
+	for _, rel := range archive.Relationships {
+		if isParentChildType(rel.Type) {
+			notes = append(notes, rel.Notes)
+		}
+	}
+	assert.Equal(t, []NoteList{{"Shared by two records"}}, notes)
+	require.Len(t, result.Statistics.Warnings, 1)
+	assert.Equal(t, GedcomTagFamc, result.Statistics.Warnings[0].Tag)
+	assert.Contains(t, result.Statistics.Warnings[0].Message, "dropped")
 }
 
 // TestRoundtrip_ResidenceEventNoPlace tests that a RESI record without a PLAC

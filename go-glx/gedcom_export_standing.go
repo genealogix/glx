@@ -282,6 +282,57 @@ func parentageStandingRecords(childID string, family *ExportFamily, relIDs []str
 	return append([]*GEDCOMRecord{{Tag: GedcomTagStat, Value: status}}, notes...)
 }
 
+// parentageNotes returns the notes of the relationships that place a child in a
+// family as FAMC NOTEs, writing a text once even when both parents' links carry
+// it. A parent in two of the child's families has a link for each, and nothing
+// says which link is this family's, so only a parent with one link is used.
+func parentageNotes(childID string, family *ExportFamily, relIDs []string, expCtx *ExportContext) []*GEDCOMRecord {
+	links := make(map[string]int)
+	for _, relID := range relIDs {
+		parentIDs, _ := extractParentChildIDs(expCtx.GLX.Relationships[relID])
+		for _, parentID := range parentIDs {
+			if expCtx.standings.Link(relID, parentID, childID) != RelationshipStandingDisproven {
+				links[parentID]++
+			}
+		}
+	}
+
+	var notes []*GEDCOMRecord
+	seen := make(map[string]bool)
+	for _, relID := range relIDs {
+		linked := parentsLinkedInFamily(relID, childID, family, expCtx)
+		if !slices.ContainsFunc(linked, func(id string) bool { return links[id] == 1 }) {
+			continue
+		}
+		for _, text := range expCtx.GLX.Relationships[relID].Notes {
+			if !seen[text] {
+				seen[text] = true
+				notes = append(notes, &GEDCOMRecord{Tag: GedcomTagNote, Value: text})
+			}
+		}
+	}
+
+	return notes
+}
+
+// warnLostParentageNotes reports each relationship with a note that none of the
+// child's FAMC links carries.
+func warnLostParentageNotes(childID string, relIDs []string, expCtx *ExportContext) {
+	written := make(map[string]bool)
+	for _, ref := range expCtx.PersonChildFamilies[childID] {
+		for _, record := range ref.Standing {
+			written[record.Value] = true
+		}
+	}
+	for _, relID := range relIDs {
+		lost := func(text string) bool { return !written[text] }
+		if slices.ContainsFunc(expCtx.GLX.Relationships[relID].Notes, lost) {
+			expCtx.addExportWarning(EntityTypeRelationships, relID,
+				"notes not exported: they fit no single FAMC link of the child")
+		}
+	}
+}
+
 // parentsLinkedInFamily returns the parents through whom a relationship places
 // the child in the family, or nil when it places the child elsewhere: a couple
 // who share only one parent with this family are the child's other FAMC. A FAM
