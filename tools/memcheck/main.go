@@ -23,9 +23,7 @@
 //     the go.mod module line.
 //
 // Stale instructions are worse than missing ones — an agent confidently applies
-// dead patterns — so a surviving finding fails the check (exit 1). Known, by-
-// design references that are not meant to resolve live in
-// .claude/memory-drift-allowlist.yaml.
+// dead patterns — so any finding fails the check (exit 1).
 package main
 
 import (
@@ -71,17 +69,12 @@ func realMain() int {
 }
 
 type options struct {
-	root          string
-	allowlistFile string
-	verbose       bool
+	root string
 }
 
 func parseFlags() options {
 	var o options
 	flag.StringVar(&o.root, "root", "", "repo root (default: auto-detect by walking up to go.mod)")
-	flag.StringVar(&o.allowlistFile, "allowlist", ".claude/memory-drift-allowlist.yaml",
-		"memory-drift allowlist, relative to root")
-	flag.BoolVar(&o.verbose, "v", false, "list allowlist-suppressed findings")
 	flag.Parse()
 
 	return o
@@ -122,19 +115,14 @@ func run(opts options, out io.Writer) (int, error) {
 		findings = append(findings, scanFile(mf, string(data), r)...)
 	}
 
-	allow, err := loadAllowlist(resolveUnderRoot(root, opts.allowlistFile))
-	if err != nil {
-		return 2, err
-	}
+	findings = dedupe(findings)
+	byFileLineToken(findings)
 
-	surviving, suppressed := allow.partition(dedupe(findings))
-	byFileLineToken(surviving)
-
-	if _, writeErr := io.WriteString(out, buildReport(len(memFiles), opts.allowlistFile, surviving, suppressed, opts.verbose)); writeErr != nil {
+	if _, writeErr := io.WriteString(out, buildReport(len(memFiles), findings)); writeErr != nil {
 		return 2, writeErr
 	}
 
-	if hasFailures(surviving) {
+	if hasFailures(findings) {
 		return 1, nil
 	}
 
@@ -277,16 +265,6 @@ func shouldSkipDir(root, p, name string) bool {
 	return filepath.ToSlash(rel) == ".claude/worktrees"
 }
 
-// resolveUnderRoot interprets p relative to root, honoring an absolute p as-is.
-func resolveUnderRoot(root, p string) string {
-	local := filepath.FromSlash(p)
-	if filepath.IsAbs(local) {
-		return local
-	}
-
-	return filepath.Join(root, local)
-}
-
 // findRepoRoot walks up from the working directory until it finds a go.mod.
 func findRepoRoot() (string, error) {
 	dir, err := os.Getwd()
@@ -303,20 +281,4 @@ func findRepoRoot() (string, error) {
 		}
 		dir = parent
 	}
-}
-
-// loadAllowlist reads and parses the allowlist; a missing file is treated as an
-// empty allowlist so the tool still runs in a checkout without one.
-func loadAllowlist(path string) (*allowlist, error) {
-	// #nosec G304 -- path is the repo-relative memory-drift allowlist, not user input.
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return &allowlist{}, nil
-		}
-
-		return nil, fmt.Errorf("reading allowlist %s: %w", path, err)
-	}
-
-	return parseAllowlist(data)
 }

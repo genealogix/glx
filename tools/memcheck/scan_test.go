@@ -264,8 +264,7 @@ func TestScanFileDirTypeMismatch(t *testing.T) {
 }
 
 // TestPathFindingTokenNormalized confirms a quoted path reference is reported
-// (and thus allowlist-matched) with the surrounding quotes stripped, so the
-// natural verbatim allowlist entry suppresses it.
+// with the surrounding quotes stripped.
 func TestPathFindingTokenNormalized(t *testing.T) {
 	got := scanFile("AGENTS.md", "see `\"go-glx/types.go\"` (quoted)\n", testRepo(nil, nil))
 	if len(got) != 1 {
