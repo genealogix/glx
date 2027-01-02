@@ -407,7 +407,7 @@ places:
     parent: place-5b7d02f3
 ```
 
-Place types are inferred from hierarchy depth (city, county, state, country) and keyword detection (cemetery, church, hospital, etc.). Coordinates from `MAP`/`LATI`/`LONG` subrecords are preserved.
+Place types are inferred from the position in the hierarchy, smallest place first (city, county, state, country), and from keywords (cemetery, church, hospital, etc.). In a line of more than four places, the last four get those types and the smaller ones are `locality`. A place that several lines name takes its type from the longest. Coordinates from `MAP`/`LATI`/`LONG` subrecords are preserved.
 
 Places are deduplicated by name and parent, so "Leeds, Yorkshire, England" appearing in multiple records creates only one set of place entities.
 

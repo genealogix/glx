@@ -143,7 +143,10 @@ func buildPlaceHierarchy(hierarchy *PlaceHierarchy, conv *ConversionContext) str
 	totalLevels := len(hierarchy.Components)
 	for i := totalLevels - 1; i >= 0; i-- {
 		name := hierarchy.Components[i]
-		level := totalLevels - i - 1
+		// Levels count from the smallest place, as inferPlaceType reads them.
+		// Anything below the four it knows (a street, a farm) gets a negative
+		// level, so that the larger places keep theirs.
+		level := i - max(0, totalLevels-placeTypeLevels)
 
 		// Only the most specific place gets coordinates
 		var lat, lon *float64
@@ -177,6 +180,13 @@ func createOrGetPlace(name, parentID string, level int, latitude, longitude *flo
 
 	// Check if place already exists
 	if existingID, ok := conv.PlaceIDMap[key]; ok {
+		// A shorter PLAC line ranks the same place lower: Iowa is the smallest
+		// place of "Iowa, USA". The longest line says most about it.
+		if place := conv.GLX.Places[existingID]; place != nil && level > conv.placeLevels[existingID] {
+			conv.placeLevels[existingID] = level
+			place.Type = inferPlaceType(name, level)
+		}
+
 		// If we have new coordinates and the existing place doesn't, update it
 		if (latitude != nil || longitude != nil) && conv.GLX.Places[existingID] != nil {
 			existingPlace := conv.GLX.Places[existingID]
@@ -207,6 +217,10 @@ func createOrGetPlace(name, parentID string, level int, latitude, longitude *flo
 	placeID := conv.newID(EntityTypePlaces, place)
 	conv.GLX.Places[placeID] = place
 	conv.PlaceIDMap[key] = placeID
+	if conv.placeLevels == nil {
+		conv.placeLevels = make(map[string]int)
+	}
+	conv.placeLevels[placeID] = level
 	conv.Stats.PlacesCreated++
 
 	return placeID
@@ -288,7 +302,12 @@ func containsPlaceKeyword(nameLower, keyword string) bool {
 	return false
 }
 
-// inferPlaceType infers the place type from name and position in hierarchy
+// placeTypeLevels is how many levels of a place hierarchy inferPlaceType can
+// name: city, county, state and country.
+const placeTypeLevels = 4
+
+// inferPlaceType infers the place type from name and position in hierarchy.
+// Level 0 is the smallest place, and a negative level is one below it.
 func inferPlaceType(name string, level int) string {
 	nameLower := strings.ToLower(name)
 

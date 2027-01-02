@@ -15,6 +15,7 @@
 package glx
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -147,4 +148,38 @@ func TestContainsPlaceKeyword(t *testing.T) {
 	assert.False(t, containsPlaceKeyword("far", "farm"))
 	// Repeated near-misses before a real match must not end the scan early.
 	assert.True(t, containsPlaceKeyword("farmington farm", "farm"))
+}
+
+// The level passed to inferPlaceType has to count the way it reads it, which
+// only an import of whole PLAC lines can show.
+func TestImport_PlaceTypesFollowPLACOrder(t *testing.T) {
+	full := map[string]string{
+		"Exampleville": PlaceTypeCity, "Cedar": PlaceTypeCounty, "Iowa": PlaceTypeState, "USA": PlaceTypeCountry,
+	}
+	tests := map[string]struct {
+		lines []string
+		want  map[string]string
+	}{
+		"four levels":         {[]string{"Exampleville, Cedar, Iowa, USA"}, full},
+		"shorter line first":  {[]string{"Iowa, USA", "Cedar, Iowa, USA", "Exampleville, Cedar, Iowa, USA"}, full},
+		"shorter line last":   {[]string{"Exampleville, Cedar, Iowa, USA", "Iowa, USA"}, full},
+		"street below a town": {[]string{"12 Oak St, Exampleville, Cedar, Iowa, USA"}, map[string]string{"12 Oak St": PlaceTypeLocality, "Exampleville": PlaceTypeCity, "Cedar": PlaceTypeCounty, "Iowa": PlaceTypeState, "USA": PlaceTypeCountry}},
+		"keyword beats level": {[]string{"Oak Cemetery, Cedar, Iowa, USA"}, map[string]string{"Oak Cemetery": PlaceTypeCemetery, "Cedar": PlaceTypeCounty, "Iowa": PlaceTypeState, "USA": PlaceTypeCountry}},
+		"single place":        {[]string{"Exampleville"}, map[string]string{"Exampleville": PlaceTypeCity}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			const event = "1 EVEN\n2 TYPE Visit\n2 PLAC "
+			ged := "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n0 @I1@ INDI\n1 NAME Ann /Example/\n" +
+				event + strings.Join(tt.lines, "\n"+event) + "\n0 TRLR\n"
+			archive, _, err := ImportGEDCOM(strings.NewReader(ged), nil)
+			require.NoError(t, err)
+
+			got := make(map[string]string, len(archive.Places))
+			for _, place := range archive.Places {
+				got[place.Name] = place.Type
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }
