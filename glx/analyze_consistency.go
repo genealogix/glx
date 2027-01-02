@@ -35,16 +35,6 @@ func extractEventYear(archive *glxlib.GLXFile, personID, eventType string) int {
 	return glxlib.ExtractFirstYear(string(event.Date))
 }
 
-// indexedEventYear is extractEventYear for a check that looks up many people.
-func indexedEventYear(events *glxlib.PersonEventIndex, personID, eventType string) int {
-	_, event := events.Find(personID, eventType)
-	if event == nil {
-		return 0
-	}
-
-	return glxlib.ExtractFirstYear(string(event.Date))
-}
-
 // analyzeConsistency checks for cross-record consistency issues — chronological
 // (birth-after-death, parent-younger-than-child, event-after-death, implausible
 // lifespan, marriage-before-birth), naming (duplicate sibling given names), and
@@ -72,6 +62,16 @@ func consistencyChecks() []func(*glxlib.GLXFile) []AnalysisIssue {
 		checkDuplicateSiblingNames,
 		checkSiblingBirthplaceOutlier,
 	}
+}
+
+// indexedEventYear is extractEventYear for a check that looks up many people.
+func indexedEventYear(events *glxlib.PersonEventIndex, personID, eventType string) int {
+	_, event := events.Find(personID, eventType)
+	if event == nil {
+		return 0
+	}
+
+	return glxlib.ExtractFirstYear(string(event.Date))
 }
 
 // checkBirthAfterDeath reports persons whose death year precedes their birth year.
