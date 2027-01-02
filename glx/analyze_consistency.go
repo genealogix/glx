@@ -35,6 +35,16 @@ func extractEventYear(archive *glxlib.GLXFile, personID, eventType string) int {
 	return glxlib.ExtractFirstYear(string(event.Date))
 }
 
+// indexedEventYear is extractEventYear for a check that looks up many people.
+func indexedEventYear(events *glxlib.PersonEventIndex, personID, eventType string) int {
+	_, event := events.Find(personID, eventType)
+	if event == nil {
+		return 0
+	}
+
+	return glxlib.ExtractFirstYear(string(event.Date))
+}
+
 // analyzeConsistency checks for cross-record consistency issues — chronological
 // (birth-after-death, parent-younger-than-child, event-after-death, implausible
 // lifespan, marriage-before-birth), naming (duplicate sibling given names), and
@@ -66,6 +76,7 @@ func consistencyChecks() []func(*glxlib.GLXFile) []AnalysisIssue {
 
 // checkBirthAfterDeath reports persons whose death year precedes their birth year.
 func checkBirthAfterDeath(archive *glxlib.GLXFile) []AnalysisIssue {
+	events := glxlib.NewPersonEventIndex(archive)
 	var issues []AnalysisIssue
 
 	for _, id := range sortedPersonIDs(archive.Persons) {
@@ -74,8 +85,8 @@ func checkBirthAfterDeath(archive *glxlib.GLXFile) []AnalysisIssue {
 			continue
 		}
 
-		birthYear := extractEventYear(archive, id, glxlib.EventTypeBirth)
-		deathYear := extractEventYear(archive, id, glxlib.EventTypeDeath)
+		birthYear := indexedEventYear(events, id, glxlib.EventTypeBirth)
+		deathYear := indexedEventYear(events, id, glxlib.EventTypeDeath)
 		if birthYear == 0 || deathYear == 0 {
 			continue
 		}
@@ -97,6 +108,7 @@ func checkBirthAfterDeath(archive *glxlib.GLXFile) []AnalysisIssue {
 // checkParentYoungerThanChild reports parent-child relationships where the
 // parent was born after the child.
 func checkParentYoungerThanChild(archive *glxlib.GLXFile) []AnalysisIssue {
+	events := glxlib.NewPersonEventIndex(archive)
 	var issues []AnalysisIssue
 
 	for _, rel := range archive.Relationships {
@@ -122,7 +134,7 @@ func checkParentYoungerThanChild(archive *glxlib.GLXFile) []AnalysisIssue {
 			if parent == nil {
 				continue
 			}
-			parentBirth := extractEventYear(archive, parentID, glxlib.EventTypeBirth)
+			parentBirth := indexedEventYear(events, parentID, glxlib.EventTypeBirth)
 			if parentBirth == 0 {
 				continue
 			}
@@ -132,7 +144,7 @@ func checkParentYoungerThanChild(archive *glxlib.GLXFile) []AnalysisIssue {
 				if child == nil {
 					continue
 				}
-				childBirth := extractEventYear(archive, childID, glxlib.EventTypeBirth)
+				childBirth := indexedEventYear(events, childID, glxlib.EventTypeBirth)
 				if childBirth == 0 {
 					continue
 				}
@@ -158,6 +170,7 @@ func checkParentYoungerThanChild(archive *glxlib.GLXFile) []AnalysisIssue {
 // checkEventAfterDeath reports persons who participate in events dated after
 // their death, accounting for roles and posthumous records.
 func checkEventAfterDeath(archive *glxlib.GLXFile) []AnalysisIssue {
+	events := glxlib.NewPersonEventIndex(archive)
 	type deathObservation struct {
 		event  *glxlib.Event
 		bounds glxdate.Bounds
@@ -168,7 +181,7 @@ func checkEventAfterDeath(archive *glxlib.GLXFile) []AnalysisIssue {
 		if person == nil {
 			continue
 		}
-		_, event := glxlib.FindPersonEvent(archive, id, glxlib.EventTypeDeath)
+		_, event := events.Find(id, glxlib.EventTypeDeath)
 		if event == nil {
 			continue
 		}
@@ -248,6 +261,7 @@ func mentionedRelativeAtEvent(eventType, role string, participation glxlib.Parti
 
 // checkImplausibleLifespan reports persons with a lifespan exceeding 110 years.
 func checkImplausibleLifespan(archive *glxlib.GLXFile) []AnalysisIssue {
+	events := glxlib.NewPersonEventIndex(archive)
 	var issues []AnalysisIssue
 
 	for _, id := range sortedPersonIDs(archive.Persons) {
@@ -256,8 +270,8 @@ func checkImplausibleLifespan(archive *glxlib.GLXFile) []AnalysisIssue {
 			continue
 		}
 
-		birthYear := extractEventYear(archive, id, glxlib.EventTypeBirth)
-		deathYear := extractEventYear(archive, id, glxlib.EventTypeDeath)
+		birthYear := indexedEventYear(events, id, glxlib.EventTypeBirth)
+		deathYear := indexedEventYear(events, id, glxlib.EventTypeDeath)
 		if birthYear == 0 || deathYear == 0 {
 			continue
 		}
@@ -280,6 +294,7 @@ func checkImplausibleLifespan(archive *glxlib.GLXFile) []AnalysisIssue {
 // checkMarriageBeforeBirth reports marriage events that occur before a
 // participant's birth.
 func checkMarriageBeforeBirth(archive *glxlib.GLXFile) []AnalysisIssue {
+	events := glxlib.NewPersonEventIndex(archive)
 	var issues []AnalysisIssue
 
 	for _, event := range archive.Events {
@@ -298,7 +313,7 @@ func checkMarriageBeforeBirth(archive *glxlib.GLXFile) []AnalysisIssue {
 				continue
 			}
 
-			birthYear := extractEventYear(archive, p.Person, glxlib.EventTypeBirth)
+			birthYear := indexedEventYear(events, p.Person, glxlib.EventTypeBirth)
 			if birthYear == 0 {
 				continue
 			}
@@ -532,6 +547,8 @@ type siblingOutlierDedupKey struct {
 // outlier check: per-parent children, per-child relationships, and per-rel
 // parents. Built once per archive.
 type parentChildIndex struct {
+	events *glxlib.PersonEventIndex // each person\'s own events
+
 	parentChildren map[string][]string // parentID → child person IDs (may duplicate)
 	childToRelIDs  map[string][]string // childID → relIDs the child appears in as child
 	relParents     map[string][]string // relID → parent person IDs in that relationship
@@ -541,6 +558,7 @@ type parentChildIndex struct {
 // the three indexes used by checkSiblingBirthplaceOutlier.
 func buildParentChildIndex(archive *glxlib.GLXFile) parentChildIndex {
 	idx := parentChildIndex{
+		events:         glxlib.NewPersonEventIndex(archive),
 		parentChildren: make(map[string][]string),
 		childToRelIDs:  make(map[string][]string),
 		relParents:     make(map[string][]string),
@@ -572,10 +590,10 @@ func buildParentChildIndex(archive *glxlib.GLXFile) parentChildIndex {
 
 // childrenWithBirthPlace returns the subset of childIDs that have a birth
 // event with a non-empty PlaceID, sorted by childID for deterministic output.
-func childrenWithBirthPlace(archive *glxlib.GLXFile, childIDs []string) []siblingChildPlace {
+func childrenWithBirthPlace(events *glxlib.PersonEventIndex, childIDs []string) []siblingChildPlace {
 	var withPlace []siblingChildPlace
 	for _, cid := range childIDs {
-		_, birth := glxlib.FindPersonEvent(archive, cid, glxlib.EventTypeBirth)
+		_, birth := events.Find(cid, glxlib.EventTypeBirth)
 		if birth == nil || birth.PlaceID == "" {
 			continue
 		}
@@ -640,7 +658,7 @@ func childRelationshipIsHypothetical(childID, iterationParentID string, idx pare
 // iterationParentID to childID — so the cross-reference reflects the sibling
 // group being analyzed and isn't influenced by unrelated co-parents. Parents
 // with no birth event or no PlaceID are skipped (missing data is not a match).
-func parentBirthplaceReinforces(archive *glxlib.GLXFile, childID, iterationParentID, majorityPlace, outlierPlace string, idx parentChildIndex) bool {
+func parentBirthplaceReinforces(childID, iterationParentID, majorityPlace, outlierPlace string, idx parentChildIndex) bool {
 	parentSet := make(map[string]bool)
 	for _, relID := range idx.childToRelIDs[childID] {
 		if !slices.Contains(idx.relParents[relID], iterationParentID) {
@@ -652,7 +670,7 @@ func parentBirthplaceReinforces(archive *glxlib.GLXFile, childID, iterationParen
 	}
 	var majorityMatches, outlierMatches bool
 	for pid := range parentSet {
-		_, parentBirth := glxlib.FindPersonEvent(archive, pid, glxlib.EventTypeBirth)
+		_, parentBirth := idx.events.Find(pid, glxlib.EventTypeBirth)
 		if parentBirth == nil || parentBirth.PlaceID == "" {
 			continue
 		}
@@ -679,7 +697,7 @@ func buildSiblingOutlierIssue(archive *glxlib.GLXFile, c siblingChildPlace, iter
 		severity = severityHigh
 		annotations = append(annotations, "parent-child relationship hypothetical")
 	}
-	if parentBirthplaceReinforces(archive, c.childID, iterationParentID, majorityPlace, c.placeID, idx) {
+	if parentBirthplaceReinforces(c.childID, iterationParentID, majorityPlace, c.placeID, idx) {
 		severity = severityHigh
 		annotations = append(annotations, "matches parent birthplace")
 	}
@@ -757,7 +775,7 @@ func checkSiblingBirthplaceOutlier(archive *glxlib.GLXFile) []AnalysisIssue {
 		if len(childIDs) < 3 {
 			continue
 		}
-		withPlace := childrenWithBirthPlace(archive, childIDs)
+		withPlace := childrenWithBirthPlace(idx.events, childIDs)
 		if len(withPlace) < 3 {
 			continue
 		}
@@ -798,8 +816,9 @@ func checkSiblingBirthplaceOutlier(archive *glxlib.GLXFile) []AnalysisIssue {
 
 func checkVitalChronology(archive *glxlib.GLXFile) []AnalysisIssue {
 	var issues []AnalysisIssue
+	vitals := glxlib.NewPersonVitalsIndex(archive)
 	for _, id := range sortedPersonIDs(archive.Persons) {
-		conflicts := glxlib.VitalChronologyConflicts(archive, id)
+		conflicts := vitals.VitalChronologyConflicts(id)
 		for i := range conflicts {
 			conflict := &conflicts[i]
 			issues = append(issues, AnalysisIssue{
