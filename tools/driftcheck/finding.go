@@ -64,13 +64,12 @@ type finding struct {
 	Entity   string // schema title / Go type group, e.g. "Event"
 	Category string // e.g. "Field Presence", "YAML Tags"
 	// File is the source file the drift lives in (always go-glx/types.go for
-	// this checker) — used for allowlist matching.
+	// this checker).
 	File string
-	// Symbol is the qualified Go symbol, e.g. "Event.Title". Used for both
-	// display and allowlist matching.
+	// Symbol is the qualified Go symbol, e.g. "Event.Title".
 	Symbol string
-	// Field is the bare Go field name; YamlTag is its yaml key. Both feed
-	// allowlist identity matching (an entry may name a field by either).
+	// Field is the bare Go field name; YamlTag is its yaml key. Either one
+	// locates the source line (see attachLines).
 	Field   string
 	YamlTag string
 	Message string
