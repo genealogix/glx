@@ -18,7 +18,6 @@ package main
 
 import "os"
 
-
 func openMCPWatchSingleFile(path string) (*os.File, os.FileInfo, error) {
 	expected, err := os.Lstat(path)
 	if err != nil {

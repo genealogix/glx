@@ -71,28 +71,6 @@ func birthplaceAssertion(value, confidence string, citations ...string) *glxlib.
 	}
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 func TestPrintEvidenceText_Output(t *testing.T) {
 	report := mustCollectEvidence(brickwallArchive(), glxlib.EntityRef{Person: "person-jane-webb"}, "born_at")
 	streams, out, _ := TestIOStreams()
@@ -294,8 +272,6 @@ places:
 	}
 }
 
-
-
 // ============================================================================
 // Subject resolution (#1268): events, places, and relationships, not just
 // persons.
@@ -439,18 +415,6 @@ func TestFindEvidenceSubject_IDSharedAcrossTypesIsReported(t *testing.T) {
 		}
 	}
 }
-
-
-
-
-
-
-
-
-
-
-
-
 
 func TestPrintEvidenceText_EventSubjectHeader(t *testing.T) {
 	report := mustCollectEvidence(parishArchive(), glxlib.EntityRef{Event: "event-death-1807"}, "place")
