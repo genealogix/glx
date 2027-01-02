@@ -586,6 +586,8 @@ The PEDI tag in GEDCOM 5.5.1 specifies the type of parent-child relationship. Du
 - `PEDI unknown` or missing → `parent_child` (generic)
 - `PEDI sealed` (LDS) → `parent_child` (not specifically modeled)
 
+`PEDI` covers both parents. Where a file also has the vendor tags `_FREL` (father) and `_MREL` (mother) under `FAM.CHIL`, they decide the type for that parent: `Natural`, `Adopted`, `Foster` and `Unknown` map as above, and `Step` → `step_parent`.
+
 This allows GLX to preserve the distinction between biological, adoptive, and foster relationships that is critical for accurate genealogical research.
 
 ## Schema Reference
