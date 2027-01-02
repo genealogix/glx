@@ -15,6 +15,7 @@
 package glx
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -147,4 +148,70 @@ func TestContainsPlaceKeyword(t *testing.T) {
 	assert.False(t, containsPlaceKeyword("far", "farm"))
 	// Repeated near-misses before a real match must not end the scan early.
 	assert.True(t, containsPlaceKeyword("farmington farm", "farm"))
+}
+
+// The level passed to inferPlaceType has to count the way it reads it, which
+// only an import of whole PLAC lines can show.
+func TestImport_PlaceTypesFollowPLACOrder(t *testing.T) {
+	full := map[string]string{
+		"Exampleville": PlaceTypeCity, "Cedar": PlaceTypeCounty, "Iowa": PlaceTypeState, "USA": PlaceTypeCountry,
+	}
+	tests := map[string]struct {
+		lines []string
+		want  map[string]string
+	}{
+		"four levels":                   {[]string{"Exampleville, Cedar, Iowa, USA"}, full},
+		"shorter line first":            {[]string{"Iowa, USA", "Cedar, Iowa, USA", "Exampleville, Cedar, Iowa, USA"}, full},
+		"shorter line last":             {[]string{"Exampleville, Cedar, Iowa, USA", "Iowa, USA"}, full},
+		"street below a town":           {[]string{"12 Oak St, Exampleville, Cedar, Iowa, USA"}, map[string]string{"12 Oak St": PlaceTypeLocality, "Exampleville": PlaceTypeCity, "Cedar": PlaceTypeCounty, "Iowa": PlaceTypeState, "USA": PlaceTypeCountry}},
+		"keyword beats level":           {[]string{"Oak Cemetery, Exampleville, Cedar, Iowa, USA"}, map[string]string{"Oak Cemetery": PlaceTypeCemetery, "Exampleville": PlaceTypeCity, "Cedar": PlaceTypeCounty, "Iowa": PlaceTypeState, "USA": PlaceTypeCountry}},
+		"site below a town, town first": {[]string{"Leeds, Yorkshire, England", "St Mary Church, Leeds, Yorkshire, England"}, map[string]string{"St Mary Church": PlaceTypeChurch, "Leeds": PlaceTypeCity, "Yorkshire": PlaceTypeCounty, "England": PlaceTypeState}},
+		"site below a town, site first": {[]string{"St Mary Church, Leeds, Yorkshire, England", "Leeds, Yorkshire, England"}, map[string]string{"St Mary Church": PlaceTypeChurch, "Leeds": PlaceTypeCity, "Yorkshire": PlaceTypeCounty, "England": PlaceTypeState}},
+		"site and no country":           {[]string{"Exampleville, Cedar, Iowa", "Oak Cemetery, Exampleville, Cedar, Iowa"}, map[string]string{"Oak Cemetery": PlaceTypeCemetery, "Exampleville": PlaceTypeCity, "Cedar": PlaceTypeCounty, "Iowa": PlaceTypeState}},
+		"site and no county":            {[]string{"Oak Cemetery, Exampleville, Iowa, USA"}, map[string]string{"Oak Cemetery": PlaceTypeCemetery, "Exampleville": PlaceTypeCity, "Iowa": PlaceTypeState, "USA": PlaceTypeCountry}},
+		"site and blank town":           {[]string{"Oak Cemetery, , Cedar, Iowa"}, map[string]string{"Oak Cemetery": PlaceTypeCemetery, "Cedar": PlaceTypeCounty, "Iowa": PlaceTypeState}},
+		"two sites":                     {[]string{"Oak Chapel, Oak Cemetery, Exampleville, Cedar, Iowa"}, map[string]string{"Oak Chapel": PlaceTypeChurch, "Oak Cemetery": PlaceTypeCemetery, "Exampleville": PlaceTypeCity, "Cedar": PlaceTypeCounty, "Iowa": PlaceTypeState}},
+		"blank town":                    {[]string{", Cedar, Iowa, USA"}, map[string]string{"Cedar": PlaceTypeCounty, "Iowa": PlaceTypeState, "USA": PlaceTypeCountry}},
+		"blank town and county":         {[]string{", , Iowa, USA"}, map[string]string{"Iowa": PlaceTypeState, "USA": PlaceTypeCountry}},
+		"blank county":                  {[]string{"Exampleville, , Iowa, USA"}, map[string]string{"Exampleville": PlaceTypeCity, "Iowa": PlaceTypeState, "USA": PlaceTypeCountry}},
+		"blank places, other country":   {[]string{", , Hessen, Germany"}, map[string]string{"Hessen": PlaceTypeState, "Germany": PlaceTypeCountry}},
+		"trailing blanks":               {[]string{"Leeds, Yorkshire, England, , ,"}, map[string]string{"Leeds": PlaceTypeCity, "Yorkshire": PlaceTypeCounty, "England": PlaceTypeState}},
+		"no county":                     {[]string{"Exampleville, Ontario, Canada"}, map[string]string{"Exampleville": PlaceTypeCity, "Ontario": PlaceTypeState, "Canada": PlaceTypeCountry}},
+		"town and country":              {[]string{"Exampleville, USA"}, map[string]string{"Exampleville": PlaceTypeCity, "USA": PlaceTypeCountry}},
+		"single place":                  {[]string{"Exampleville"}, map[string]string{"Exampleville": PlaceTypeCity}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			const event = "1 EVEN\n2 TYPE Visit\n2 PLAC "
+			ged := "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n0 @I1@ INDI\n1 NAME Ann /Example/\n" +
+				event + strings.Join(tt.lines, "\n"+event) + "\n0 TRLR\n"
+			archive, _, err := ImportGEDCOM(strings.NewReader(ged), nil)
+			require.NoError(t, err)
+
+			got := make(map[string]string, len(archive.Places))
+			for _, place := range archive.Places {
+				got[place.Name] = place.Type
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// A burial line without a country must not turn the state into one: a country
+// with no census schedule switches the fallback country off.
+func TestImport_SitePlaceKeepsCensusFallback(t *testing.T) {
+	ged := "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n0 @I1@ INDI\n1 NAME Ann /Example/\n" +
+		"1 BIRT\n2 PLAC Exampleville, Cedar, Iowa\n" +
+		"1 BURI\n2 PLAC Oak Cemetery, Exampleville, Cedar, Iowa\n0 TRLR\n"
+	archive, _, err := ImportGEDCOM(strings.NewReader(ged), nil)
+	require.NoError(t, err)
+	require.Len(t, archive.Persons, 1)
+
+	for personID := range archive.Persons {
+		refs := censusPlacesForPerson(archive, personID)
+		require.NotEmpty(t, refs)
+		schedules := censusSchedulesForDatedPlaces(refs, archive, CensusCountryUnitedStates)
+		require.Len(t, schedules, 1)
+		assert.Equal(t, CensusCountryUnitedStates, schedules[0].Country)
+	}
 }

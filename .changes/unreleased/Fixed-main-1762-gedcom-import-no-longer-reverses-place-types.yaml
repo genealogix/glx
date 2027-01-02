@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **GEDCOM import no longer gives place types in reverse** — "Exampleville, Cedar, Iowa, USA" made the town a country and the country a city. Types now run city, county, state, country from the smallest place, and a place that several `PLAC` lines name takes its type from the line that ranks it highest. Blank slots keep their position, and a cemetery, church or other site at the start of a line does not move the larger places up. Places already imported keep the types they have.
+time: 2027-01-02T07:10:00Z
+custom:
+  Issue: '#1762'

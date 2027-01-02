@@ -427,6 +427,10 @@ type ConversionContext struct {
 	// Family structure mapping (FAM XRef -> parent IDs)
 	FamilyParentsMap map[string][]string
 
+	// ParentLinkages holds the _FREL and _MREL records under a family's CHIL
+	// lines, by family XRef, child ID and parent ID.
+	ParentLinkages map[string]map[string]map[string]*GEDCOMRecord
+
 	// ids hands out the IDs of the entities the import creates; idErr is the
 	// first failure to do so. See newID.
 	ids   *EntityIDAllocator
@@ -449,6 +453,9 @@ type ConversionContext struct {
 
 	// Statistics
 	Stats ImportStatistics
+
+	// placeLevels is the level each created place was typed from, by place ID.
+	placeLevels map[string]int
 }
 
 // ExtensionSchema represents a GEDCOM 7.0 extension schema
@@ -534,6 +541,7 @@ func ImportGEDCOMWithOptions(reader io.Reader, logWriter io.Writer, opts ImportO
 		PlaceIDMap:          make(map[string]string),
 		RepositoryNameMap:   make(map[string]string),
 		FamilyParentsMap:    make(map[string][]string),
+		ParentLinkages:      make(map[string]map[string]map[string]*GEDCOMRecord),
 		SharedNotes:         make(map[string]string),
 		ExtensionSchemas:    make(map[string]*ExtensionSchema),
 		DeferredFamilies:    []*GEDCOMRecord{},

@@ -407,7 +407,7 @@ places:
     parent: place-5b7d02f3
 ```
 
-Place types are inferred from hierarchy depth (city, county, state, country) and keyword detection (cemetery, church, hospital, etc.). Coordinates from `MAP`/`LATI`/`LONG` subrecords are preserved.
+Place types are inferred from the position in the hierarchy, smallest place first (city, county, state, country), and from keywords (cemetery, church, hospital, etc.). A blank slot keeps its position, so in `, Cedar, Iowa, USA` Cedar is a county. A cemetery, church or other site at the start of a line does not count as a position. In a line of more than four other places, the last four get those types and the smaller ones are `locality`. The United States and Canada are always a country, and the place before them is a state when the line also has a smaller place. When several lines name a place, the one that ranks it highest decides its type. Coordinates from `MAP`/`LATI`/`LONG` subrecords are preserved.
 
 Places are deduplicated by name and parent, so "Leeds, Yorkshire, England" appearing in multiple records creates only one set of place entities.
 
@@ -493,6 +493,19 @@ GEDCOM `FAMC.PEDI` tags specify the nature of parent-child relationships. The im
 | `foster` | `foster_parent_child` |
 | (empty or `unknown`) | `parent_child` |
 | Any other value | `parent_child` |
+
+`PEDI` describes the family as a whole. Ancestry, Family Tree Maker and other programs also write `_FREL` (father) and `_MREL` (mother) under `FAM.CHIL`, one value per parent. Where a parent has one, it decides that parent's relationship type. Case does not matter.
+
+| `_FREL` / `_MREL` Value | GLX Relationship Type |
+|-------------------------|----------------------|
+| `Natural`, `Birth` or `Biological` | `biological_parent_child` |
+| `Adopted` | `adoptive_parent_child` |
+| `Foster` | `foster_parent_child` |
+| `Step` | `step_parent` |
+| `Unknown` | `parent_child` |
+| Any other value | The type `PEDI` gives. The value is kept in the relationship's notes, and `glx import` prints a warning |
+
+If `PEDI` matches neither parent's value, it is kept in the notes and `glx import` prints a warning. Export writes `_FREL` and `_MREL` only where `PEDI` cannot say the same: for a step-parent, or for two parents whose types differ.
 
 `FAMC.STAT` and its `PHRASE` become a relationship note such as `GEDCOM STAT: CHALLENGED. Baptism names another father`, beside any `FAMC.NOTE`. Import does not turn the status into an assertion, because `FAMC` carries no citation and an assertion needs one. Export writes the note back as a `NOTE` under `FAMC`, not as `STAT`. `FAMC` covers both parents, and export merges a family with only one of them into the couple's, so a note that is not about every link there says whose it is: `For the link to Abel Example: GEDCOM STAT: DISPROVEN`, or `For one of the links to Abel Example: ...` when the child has another link to that parent without the note. Each parent is worded separately, and one without a name is called `the unnamed parent (HUSB)` or `(WIFE)`, after the tag in the exported `FAM`. Export warns about a note it cannot place in one family, and about a link whose note it writes only once together with another link's. A link marked `DISPROVEN` is still imported as a parent, and `glx import` prints a warning.
 
