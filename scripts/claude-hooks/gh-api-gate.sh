@@ -9,7 +9,7 @@
 #
 # The interpreter is version-checked before exec: a bare `python` that is really
 # Python 2 would fail to run this Python 3 script, and that exec failure would
-# surface as a non-zero exit (tripping the settings.json `|| exit 2` hard block)
+# surface as a non-zero exit (tripping the settings.json `onFailure` hard block)
 # instead of the intended fail-closed "ask". So we only accept Python >= 3.
 set -u
 
