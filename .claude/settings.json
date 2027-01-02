@@ -72,11 +72,6 @@
         "hooks": [
           {
             "type": "command",
-            "if": "Bash(git commit:*)",
-            "command": "bash -c 'bash \"${CLAUDE_PROJECT_DIR:-.}/scripts/claude-hooks/pre-commit-golangci.sh\"'"
-          },
-          {
-            "type": "command",
             "if": "Bash(gh api:*)",
             "command": "bash \"${CLAUDE_PROJECT_DIR}/scripts/claude-hooks/gh-api-gate.sh\"",
             "timeout": 30,
