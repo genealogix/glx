@@ -116,6 +116,7 @@ tbody tr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px;
 .timeline .date { color: var(--muted); font-variant-numeric: tabular-nums; }
 .timeline .etype { font-weight: 600; }
 .timeline .role { color: var(--muted); font-size: 0.85rem; }
+.timeline .edit-link { margin-left: 0.75rem; font-size: 0.85rem; }
 
 /* Assertions */
 .assertion { padding: 0.6rem 0; border-bottom: 1px dashed var(--border); }

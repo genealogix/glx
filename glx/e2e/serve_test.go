@@ -250,6 +250,14 @@ func TestServe_EditWritesOnlyTheTouchedFiles(t *testing.T) {
 	require.Equal(t, http.StatusCreated, status, body)
 	eventID, _ := body["id"].(string)
 
+	_, form = v.getJSON(t, "/api/events/"+eventID+"/edit")
+	status, body = v.sendJSON(t, http.MethodPut, "/api/events/"+eventID, map[string]any{
+		"version": form.(map[string]any)["version"],
+		"type":    "birth", "date": "1881-02-03", "placeId": "place-springfield",
+		"participants": []any{map[string]any{"index": 0, "role": "principal"}},
+	})
+	require.Equal(t, http.StatusOK, status, body)
+
 	// snapshotTree keys are slash-separated on every OS.
 	diff := diffTrees(before, snapshotTree(t, archive))
 	assert.Equal(t, []string{"persons/person-robert-thompson.glx"}, diff.changed)
