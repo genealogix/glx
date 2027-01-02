@@ -101,7 +101,7 @@ jobs:
             echo "2. Update the version strings (README.md, glx/README.md, specification/README.md, docs/guides/git-workflow.md, website/package.json and its lock file)."
             echo "3. If the checks have not started, select 'Approve workflows to run': a workflow opened this PR, so GitHub holds them."
             echo "4. Merge this PR."
-            echo "5. Tag v${VERSION} on the merge commit to trigger release.yml."
+            echo "5. Push the tag v${VERSION} on the merge commit to trigger release.yml. Do not create the release on GitHub: it would lock before the binaries are attached (immutable releases)."
           } > /tmp/pr-body.md
           gh pr create \
             --title "chore: Prepare release ${VERSION}" \

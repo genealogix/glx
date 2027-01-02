@@ -605,7 +605,9 @@ To cut a release, a maintainer:
 
 1. Runs the **Prepare release** workflow with the version, without the `v`. It turns the fragments into `.changes/<version>.md`, regenerates `CHANGELOG.md` and opens a pull request.
 2. Follows the steps in that pull request: condense the notes, update the version strings, and merge.
-3. Tags the merge commit. `release.yml` publishes `.changes/<version>.md` as the GitHub release notes, and stops if that file is missing.
+3. Pushes a `v<version>` tag on the merge commit, and nothing else. `release.yml` builds and signs the files in a draft, then publishes it with `.changes/<version>.md` as the notes. It stops if that file is missing.
+
+Do **not** create the release on GitHub, even as a draft. The repository uses [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases): a release published by hand locks before the workflow can attach the binaries, the workflow fails, and the tag name can never be used again. The title and notes can still be edited after the workflow publishes.
 
 ## Questions?
 
