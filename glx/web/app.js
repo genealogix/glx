@@ -32,7 +32,7 @@ function h(tag, attrs, ...children) {
 }
 
 function appendChildren(el, children) {
-  for (const child of children.flat()) {
+  for (const child of children.flat(Infinity)) {
     if (child == null || child === false) continue;
     // Element.append() inserts strings/numbers as plain text (never parsed as
     // HTML) and appends DOM nodes as-is. No value passed here can become
@@ -316,7 +316,7 @@ async function viewPerson(id) {
   }
 
   sections.push(familySection(p.family));
-  if (editable) sections.push(await addRelativeSection(id));
+  if (editable) sections.push(...await Promise.all([relationshipsSection(id), addRelativeSection(id)]));
 
   if (p.events && p.events.length) {
     sections.push(h("h2", null, `Timeline (${p.events.length})`));
@@ -528,6 +528,11 @@ let pickerCount = 0;
 // at first. The box holds text, so value() maps it back to an ID with pickedID.
 function picker(what, items, required, selectedId) {
   const listId = `picker-${++pickerCount}`;
+  // A chosen item missing from the list is still shown, so that saving does not
+  // silently clear it.
+  if (selectedId && !items.some((item) => item.id === selectedId)) {
+    items = [...items, { id: selectedId, name: selectedId, label: selectedId }];
+  }
   const selected = items.find((item) => item.id === selectedId);
   const input = h("input", {
     type: "text", value: selected ? suggestion(selected) : null, list: listId, autocomplete: "off", required: required ? "required" : null,
@@ -569,35 +574,38 @@ function personItems(persons) {
   });
 }
 
-// eventForm renders the event form shared by "add" and "edit". state is the
-// server's form state, or for a new event just the participant whose page it
-// was opened from. A participant with an index is one the event already
-// records: its person is fixed, because an age or a note recorded for one
-// person must not pass to another.
-function eventForm(state, { options, persons, places }, submitLabel, back, onSubmit) {
-  const choice = (opts, selected, required = true) => h("select", { required: required ? "required" : null },
+// choice is a <select>, required unless told otherwise. A recorded value the
+// options leave out is kept as a choice of its own.
+function choice(opts, selected, required = true) {
+  return h("select", { required: required ? "required" : null },
     h("option", { value: "" }, required ? "(choose)" : "(not set)"),
     selected && !opts.some((o) => o.key === selected)
       ? h("option", { value: selected, selected: "selected" }, selected) : null,
     opts.map((o) => h("option", { value: o.key, selected: o.key === selected ? "selected" : null }, o.label)));
+}
 
-  const editing = state.id !== undefined;
-  const title = editing ? h("input", { type: "text", value: state.title }) : null;
-  const type = choice(options.eventTypes, state.type);
-  const date = h("input", { type: "text", value: state.date || "", placeholder: "1850-03-15 or ABT 1850" });
-  const place = picker("place", places, false, state.placeId);
-  const notes = (state.notes && state.notes.length ? state.notes : [""]).map(noteBox);
-  function noteBox(text) {
+function noteBoxes(texts) {
+  return (texts && texts.length ? texts : [""]).map((text) => {
     const box = h("textarea", { rows: "3" });
     box.value = text;
     return box;
-  }
+  });
+}
 
+function noteFields(boxes) {
+  return boxes.map((box, i) => field(boxes.length > 1 ? `Note ${i + 1}` : "Notes", box));
+}
+
+// participantRows is the list of people in an event or relationship form.
+// recorded says the participants are ones the archive already has: their
+// person is fixed, because an age or a note recorded for one person must not
+// pass to another. what names the record in the removal question.
+function participantRows(participants, { roles, persons, recorded, what, labels }) {
   const rows = [];
-  const rowsBox = h("div");
+  const box = h("div");
   function addRow(el, row) {
     rows.push(row);
-    rowsBox.append(el);
+    box.append(el);
   }
   function removeButton(row, question) {
     return h("div", { class: "field-action" },
@@ -611,65 +619,58 @@ function eventForm(state, { options, persons, places }, submitLabel, back, onSub
       }, "Remove"));
   }
 
-  state.participants.forEach((p, index) => {
+  participants.forEach((p, index) => {
     // A role is not required of a participant recorded without one.
-    const role = choice(options.eventRoles, p.role, Boolean(p.role) || !editing);
+    const role = choice(roles, p.role, Boolean(p.role) || !recorded);
     const row = {
-      value: () => (editing ? { index, role: role.value } : { personId: p.personId, role: role.value }),
+      value: () => (recorded ? { index, role: role.value } : { personId: p.personId, role: role.value }),
     };
     addRow(h("div", { class: "field-grid" },
-      field("Taking part", h("input", { type: "text", value: p.name, disabled: "disabled" })),
+      field(labels.recorded, h("input", { type: "text", value: p.name, disabled: "disabled" })),
       field(`Role of ${p.name}`, role),
-      editing ? removeButton(row, p.hasDetails
-        ? `More is recorded about ${p.name} in this event, such as an age or a note. Removing them removes that too. Remove?` : "") : null), row);
+      recorded ? removeButton(row, p.hasDetails
+        ? `More is recorded about ${p.name} in this ${what}, such as ${labels.detail}. Removing them removes that too. Remove?` : "") : null), row);
   });
 
-  // A person added here gets no default role: "principal" would be wrong for
-  // a witness or a parent, and nothing here can tell which they were. Someone
-  // already taking part can be chosen again only on a recorded event, where
-  // they may hold a second role.
-  const opener = editing ? "" : state.participants[0].personId;
-  const others = personItems(persons.filter((p) => p.id !== opener));
+  // A person added here gets no default role: nothing here can tell whether
+  // they were a witness or a parent.
+  const others = personItems(persons);
   function addPerson() {
     const who = picker("person", others, true);
-    const role = choice(options.eventRoles);
+    const role = choice(roles);
     const row = { value: () => ({ personId: who.value(), role: role.value }) };
     addRow(h("div", { class: "field-grid" },
-      field("Also taking part", who.input), who.list,
+      field(labels.added, who.input), who.list,
       field("Role", role),
       removeButton(row)), row);
     who.input.focus();
   }
 
+  return {
+    box,
+    addButton: others.length ? h("button", { class: "btn", type: "button", onclick: addPerson }, "+ Another person") : null,
+    values: () => rows.map((row) => row.value()),
+  };
+}
+
+function assertionsNote(count, what) {
+  if (!count) return null;
+  return h("p", { class: "muted" },
+    `The archive has ${count === 1 ? "an assertion" : `${count} assertions`} about this ${what}. Saving here does not change ${count === 1 ? "it" : "them"}.`);
+}
+
+// recordForm wraps an event's or relationship's fields with its buttons. body
+// builds the request; what it throws is shown in the form.
+function recordForm(contents, submitLabel, addButton, back, body, onSubmit) {
   const submit = h("button", { class: "btn primary", type: "submit" }, submitLabel);
   const form = h("form", { class: "panel edit-form" },
-    state.assertions
-      ? h("p", { class: "muted" }, `The archive has ${state.assertions === 1 ? "an assertion" : `${state.assertions} assertions`} about this event. Saving here does not change ${state.assertions === 1 ? "it" : "them"}.`)
-      : null,
-    h("div", { class: "field-grid" },
-      title ? field("Title", title) : null,
-      field("Event type", type),
-      field("Date", date),
-      field("Place", place.input), place.list),
-    rowsBox,
-    notes.map((box, i) => field(notes.length > 1 ? `Note ${i + 1}` : "Notes", box)),
-    h("div", { class: "toolbar" },
-      submit,
-      others.length ? h("button", { class: "btn", type: "button", onclick: addPerson }, "+ Another person") : null,
-      h("a", { class: "btn", href: back }, "Cancel")));
-
+    contents,
+    h("div", { class: "toolbar" }, submit, addButton, h("a", { class: "btn", href: back }, "Cancel")));
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     submit.disabled = true;
     try {
-      const body = {
-        type: type.value,
-        date: date.value,
-        placeId: place.value(),
-        participants: rows.map((row) => row.value()),
-      };
-      const texts = notes.map((box) => box.value);
-      await onSubmit(editing ? { ...body, title: title.value, notes: texts } : { ...body, notes: texts[0] });
+      await onSubmit(body());
       navigate(back);
     } catch (err) {
       formError(form).textContent = err.message || String(err);
@@ -677,6 +678,40 @@ function eventForm(state, { options, persons, places }, submitLabel, back, onSub
     }
   });
   return form;
+}
+
+// eventForm renders the event form shared by "add" and "edit". state is the
+// server's form state, or for a new event just the participant whose page it
+// was opened from.
+function eventForm(state, { options, persons, places }, submitLabel, back, onSubmit) {
+  const editing = state.id !== undefined;
+  const title = editing ? h("input", { type: "text", value: state.title }) : null;
+  const type = choice(options.eventTypes, state.type);
+  const date = h("input", { type: "text", value: state.date || "", placeholder: "1850-03-15 or ABT 1850" });
+  const place = picker("place", places, false, state.placeId);
+  const notes = noteBoxes(state.notes);
+  // Someone already taking part can be chosen again only on a recorded event,
+  // where they may hold a second role.
+  const opener = editing ? "" : state.participants[0].personId;
+  const people = participantRows(state.participants, {
+    roles: options.eventRoles, persons: persons.filter((p) => p.id !== opener), recorded: editing, what: "event",
+    labels: { recorded: "Taking part", added: "Also taking part", detail: "an age or a note" },
+  });
+
+  return recordForm([
+    assertionsNote(state.assertions, "event"),
+    h("div", { class: "field-grid" },
+      title ? field("Title", title) : null,
+      field("Event type", type),
+      field("Date", date),
+      field("Place", place.input), place.list),
+    people.box,
+    noteFields(notes),
+  ], submitLabel, people.addButton, back, () => {
+    const body = { type: type.value, date: date.value, placeId: place.value(), participants: people.values() };
+    const texts = notes.map((box) => box.value);
+    return editing ? { ...body, title: title.value, notes: texts } : { ...body, notes: texts[0] };
+  }, onSubmit);
 }
 
 async function eventFormChoices() {
@@ -714,6 +749,71 @@ async function viewEditEvent(id, personId) {
     h("h1", null, "Edit event"),
     h("p", { class: "subtitle" }, `Saves to ${state.file}`),
     eventForm(state, choices, "Save", back, (body) => apiSend("PUT", url, { version: state.version, ...body }))));
+}
+
+// viewEditRelationship edits a recorded relationship. personId is whose page it
+// was opened from, which saving returns to.
+async function viewEditRelationship(id, personId) {
+  setActiveNav("persons");
+  const url = `/api/relationships/${encodeURIComponent(id)}`;
+  const [state, options, people, eventList] = await Promise.all([
+    api(`${url}/edit`), editOptions(), api("/api/persons"), api("/api/edit/events"),
+  ]);
+  const persons = people.persons || [];
+  const events = eventList.events || [];
+  const person = persons.find((p) => p.id === personId);
+  const back = person ? `#/person/${encodeURIComponent(personId)}` : "#/persons";
+
+  const type = choice(options.relationshipTypes, state.type);
+  const start = picker("event", events, false, state.startEventId);
+  const end = picker("event", events, false, state.endEventId);
+  const notes = noteBoxes(state.notes);
+  const present = new Set(state.participants.map((p) => p.personId));
+  const rows = participantRows(state.participants, {
+    roles: options.relationshipRoles, persons: persons.filter((p) => !present.has(p.id)), recorded: true, what: "relationship",
+    labels: { recorded: "Person", added: "Person", detail: "a note or their name as written in the source" },
+  });
+
+  render(h("div", null,
+    h("div", { class: "crumbs" }, h("a", { href: back }, person ? person.name : "People"), " / Edit relationship"),
+    h("h1", null, "Edit relationship"),
+    h("p", { class: "subtitle" }, `Saves to ${state.file}`),
+    recordForm([
+      assertionsNote(state.assertions, "relationship"),
+      h("div", { class: "field-grid" },
+        field("Relationship type", type),
+        field("Started with (event)", start.input), start.list,
+        field("Ended with (event)", end.input), end.list),
+      rows.box,
+      noteFields(notes),
+    ], "Save", rows.addButton, back, () => ({
+      version: state.version,
+      type: type.value,
+      startEventId: start.value(),
+      endEventId: end.value(),
+      participants: rows.values(),
+      notes: notes.map((box) => box.value),
+    }), (body) => apiSend("PUT", url, body))));
+}
+
+// relationshipsSection lists the relationship records a person is in, each with
+// a link to edit it. The family section above it names the relatives, whichever
+// records they come from.
+async function relationshipsSection(id) {
+  const { relationships } = await api(`/api/persons/${encodeURIComponent(id)}/relationships`);
+  if (!relationships.length) return null;
+  return h("div", null,
+    h("h2", null, `Relationships (${relationships.length})`),
+    h("div", { class: "panel" }, h("ul", { class: "timeline relationships" }, relationships.map((rel) => {
+      const people = rel.participants.map((p) => (p.role ? `${p.name} (${p.role})` : p.name)).join(", ");
+      return h("li", null, h("span", null,
+        h("span", { class: "etype" }, rel.typeLabel), ` — ${people}`,
+        h("a", {
+          class: "edit-link",
+          href: `#/edit-relationship/${encodeURIComponent(rel.id)}/${encodeURIComponent(id)}`,
+          "aria-label": `Edit ${rel.typeLabel}: ${people}`,
+        }, "✎ Edit")));
+    }))));
 }
 
 // addRelativeSection is the person page's "add parent / child / spouse" form,
@@ -996,6 +1096,7 @@ function route() {
     case "new-person": view = viewNewPerson(); break;
     case "new-event": view = viewNewEvent(id); break;
     case "edit-event": view = viewEditEvent(id, from); break;
+    case "edit-relationship": view = viewEditRelationship(id, from); break;
     case "edit": view = viewEditPerson(id); break;
     case "tree": view = viewTree(id); break;
     case "sources": view = viewSources(); break;

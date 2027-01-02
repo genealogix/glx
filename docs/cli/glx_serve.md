@@ -24,10 +24,10 @@ The archive is loaded once at startup; restart the server to pick up external
 edits made by the CLI or a text editor.
 
 With --edit, the viewer can also add people, edit a person's name, sex and
-gender, add parent, child and spouse relationships, and add and edit events such
-as a birth, marriage or census. Additions go through the same checks as
-'glx add person', 'glx add relationship' and 'glx add event' and write the same
-files; an edit rewrites only the file that holds the person or event, and is
+gender, add parent, child and spouse relationships, edit any relationship, and
+add and edit events such as a birth, marriage or census. Additions go through the
+same checks as 'glx add person', 'glx add relationship' and 'glx add event' and
+write the same files; an edit rewrites only the file that holds the record, and is
 refused if that file changed since the page loaded. Editing needs a multi-file directory.
 
 With --edit --commit, each of those changes is also recorded as one Git commit
@@ -70,7 +70,7 @@ glx serve [path] [flags]
 
 ```
       --commit[=true|false]   Record each change made with --edit as a Git commit
-      --edit[=true|false]     Allow adding people, relationships and events, and editing people and events (directory archives only)
+      --edit[=true|false]     Allow adding and editing people, relationships and events (directory archives only)
   -h, --help[=true|false]     help for serve
       --host string           Host/interface to bind (use 127.0.0.1 to keep the viewer local) (default "127.0.0.1")
   -p, --port int              Port to listen on (0 picks any free port) (default 8080)
