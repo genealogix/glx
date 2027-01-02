@@ -3,8 +3,10 @@
   "image": "mcr.microsoft.com/devcontainers/go:1.27",
   "containerEnv": { "GOTOOLCHAIN": "auto" },
   "features": {
-    "ghcr.io/devcontainers/features/node:1": {
-      "version": "24"
+    "ghcr.io/devcontainers/features/node:2": {
+      // Keep in step with .node-version.
+      "version": "26.15.1",
+      "pnpmVersion": "none"
     },
     "ghcr.io/devcontainers/features/github-cli:1": {}
   },
