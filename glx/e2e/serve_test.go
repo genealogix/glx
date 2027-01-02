@@ -254,8 +254,14 @@ func TestServe_EditWritesOnlyTheTouchedFiles(t *testing.T) {
 	})
 	require.Equal(t, http.StatusOK, status, body)
 
+	status, body = v.sendJSON(t, http.MethodPost, "/api/places", map[string]any{
+		"name": "Ward 3", "type": "district", "parentId": "place-springfield",
+	})
+	require.Equal(t, http.StatusCreated, status, body)
+	placeID, _ := body["id"].(string)
+
 	status, body = v.sendJSON(t, http.MethodPost, "/api/events", map[string]any{
-		"type": "birth", "date": "ABT 1880", "placeId": "place-springfield",
+		"type": "birth", "date": "ABT 1880", "placeId": placeID,
 		"participants": []any{map[string]any{"personId": newID, "role": "principal"}},
 	})
 	require.Equal(t, http.StatusCreated, status, body)
@@ -289,6 +295,7 @@ func TestServe_EditWritesOnlyTheTouchedFiles(t *testing.T) {
 		"persons/" + newID + ".glx",
 		"relationships/" + relID + ".glx",
 		"events/" + eventID + ".glx",
+		"places/" + placeID + ".glx",
 	}, diff.created)
 	assert.Empty(t, diff.removed)
 
