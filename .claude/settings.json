@@ -1,4 +1,10 @@
 {
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "attribution": {
+    "commit": "Assisted-by: Claude <noreply@anthropic.com>",
+    "pr": "",
+    "sessionUrl": false
+  },
   "permissions": {
     "allow": [
       "Bash",
@@ -55,8 +61,6 @@
       "Bash(gh search issues:*)",
       "Bash(gh api graphql:*)",
       "Bash(gh api repos/genealogix/glx:*)",
-      "Bash(mktemp -d /tmp/glx-drift-*:*)",
-      "Bash(rm -rf /tmp/glx-drift-*:*)",
       "Bash(date -u:*)",
       "Bash(tree:*)"
     ]
@@ -74,7 +78,9 @@
           {
             "type": "command",
             "if": "Bash(gh api:*)",
-            "command": "bash -c 'bash \"${CLAUDE_PROJECT_DIR:-.}/scripts/claude-hooks/gh-api-gate.sh\" || exit 2'"
+            "command": "bash \"${CLAUDE_PROJECT_DIR}/scripts/claude-hooks/gh-api-gate.sh\"",
+            "timeout": 30,
+            "onFailure": "block"
           }
         ]
       }

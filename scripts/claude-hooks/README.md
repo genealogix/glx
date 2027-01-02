@@ -23,7 +23,8 @@ Three things still constrain a session under the blanket rules:
   prompts on writes and still hard-blocks ref tampering. The blanket rules make that
   gate *more* load-bearing, not less — it is now the only thing between a session and a
   destructive `gh api` call, so the "pure restrictor" property documented below carries
-  the weight the allow-list used to share.
+  the weight the allow-list used to share. It sees only commands that call `gh api`
+  directly; see [Scope boundary](#scope-boundary) for what it misses.
 - **Server-side branch protection.** The Main Protection ruleset on `main` requires a
   pull request and blocks force-push and deletion, so no locally-run command can rewrite
   the default branch — see [SECURITY-POSTURE.md](../../SECURITY-POSTURE.md).
@@ -105,18 +106,20 @@ workflow, is hard-blocked.
   one-keystroke approval; pipe to a file or run the bare query if you want it prompt-free.
 - **Fail-closed.** Any parse error, malformed input, or internal exception resolves to
   `ask`, never to silent approval. The [`gh-api-gate.sh`](gh-api-gate.sh) wrapper emits
-  `ask` if no Python interpreter is available, and `.claude/settings.json` blocks (`exit 2`)
-  if the wrapper itself is missing. The gate restricts an otherwise auto-approved call by
+  `ask` if no Python interpreter is available, and `"onFailure": "block"` in
+  `.claude/settings.json` blocks the call if the wrapper is missing, crashes or times out
+  (Claude Code v2.1.295 or later). The gate restricts an otherwise auto-approved call by
   emitting a `PreToolUse` `permissionDecision` of `ask`/`deny`, which relies on a hook
   decision taking precedence over a matching allow rule — the documented purpose of
   `PreToolUse` decisions, and verified live against the `Bash(gh api …:*)` allow rules.
 
 ### Scope boundary
 
-The allow-list rules and this hook govern only commands that **begin with `gh api`**. Wrapping
-a `gh api` call inside `bash -c '…'`, `sh -c`, `eval`, or `xargs` does not match either
-allow rule, so such commands are never auto-approved — they fall through to a normal
-permission prompt regardless of this gate.
+This hook governs only commands that call **`gh api` directly**. The gate does not recognise
+a call wrapped in `bash -c '…'`, `sh -c` or `eval`, made through a path such as
+`/usr/bin/gh`, or started from another program. Under the blanket `"Bash"` allow rule those
+commands run **without a prompt**. Treat the gate as a guard against mistakes, not as a
+security boundary.
 
 ### Run the tests
 
