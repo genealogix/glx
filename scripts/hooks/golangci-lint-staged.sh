@@ -45,7 +45,10 @@ mkdir -p "$snap"
 trap 'rm -rf "$snap" "$snap.patch"' EXIT
 
 # Export the index. docs/ and website/ hold no Go code and most of the bytes.
-git ls-files -z | grep -zv -E '^(docs|website)/' | git checkout-index -z --stdin --prefix="$snap/"
+# Keep the staged LF line endings: with Git for Windows' defaults the files would
+# come out CRLF, and gofmt would report every file the branch adds (#1439).
+git ls-files -z | grep -zv -E '^(docs|website)/' |
+  git -c core.autocrlf=false -c core.eol=lf checkout-index -z --stdin --prefix="$snap/"
 
 pkgs=()
 while IFS= read -r dir; do
