@@ -48,7 +48,7 @@ make check-links
 ```
 
 - **Clean:** go on to step 3. A clean result never means a page can be skipped.
-- **Failure:** report each one with `validator_caught: true` and `llm_only: false`, category `example_invalid`, `vocabulary` or `broken_reference`, then go on.
+- **Failure:** report each one with `validator_caught: true`, category `example_invalid`, `vocabulary` or `broken_reference`, then go on.
 - **Cannot run:** record one `validator_unavailable` finding as described in `.claude/skills/check-suite/README.md`, then go on. `make check-schemas` needs `make deps-spec` once per clone.
 
 ## Step 3 — Read the specification
@@ -93,7 +93,7 @@ The table is a start, not a limit.
 gh issue list -R genealogix/glx --state open --limit 1000 --json number,title --jq '.[] | "#\(.number) \(.title)"'
 ```
 
-If an open issue already covers a finding, leave it out of `findings` and count it in `suppressed_as_duplicate_of_known_issue`. Open the issue if its title alone does not settle it.
+If an open issue already covers a finding, leave it out of `findings` and add the issue number to `suppressed_issues`. Open the issue if its title alone does not settle it.
 
 ## Categories
 
@@ -102,8 +102,7 @@ If an open issue already covers a finding, leave it out of `findings` and count 
 | `internal_contradiction` | critical | Two statements disagree, and following one produces archives that the other rejects |
 | `internal_contradiction` | major | Any other two statements that disagree |
 | `ambiguous_language` | major | A rule has two readings that lead to different implementations |
-| `example_invalid` | critical | `make check-docs-snippets` fails for a block in `specification/` |
-| `example_invalid` | major | An example breaks a stated rule, or does not show what the text says |
+| `example_invalid` | major | `make check-docs-snippets` fails for a block in `specification/`, or an example breaks a stated rule, or does not show what the text says |
 | `vocabulary` | major | A page and a `.glx` file disagree, or an example uses a term that does not exist. Critical if `make check-schemas` fails |
 | `stale_claim` | major | A claim about what the tools do is not true |
 | `completeness` | major | An entity, field or rule is mentioned but defined nowhere, or a page has an unfinished section |
@@ -130,20 +129,13 @@ First a short human-readable report: the commit, the number of files read, then 
       "category": "internal_contradiction",
       "message": "Lists `date`, `place` and `title` as the event fields an assertion can name; assertion.md line 626 also lists `type`.",
       "fix": "Add `type`.",
-      "validator_caught": false,
-      "llm_only": true
+      "validator_caught": false
     }
   ],
   "positive_notes": [
     "The participant object is the same in event.md, relationship.md and assertion.md"
   ],
-  "summary": {
-    "critical": 0,
-    "major": 1,
-    "minor": 0,
-    "info": 0,
-    "suppressed_as_duplicate_of_known_issue": 0
-  }
+  "suppressed_issues": []
 }
 ```
 
