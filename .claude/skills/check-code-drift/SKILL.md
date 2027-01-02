@@ -65,7 +65,7 @@ make check-code-drift
 ```
 
 - **Clean:** structure is settled for every entity. Go on to step 5 for every entity in scope. A clean result never means an entity can be skipped: the drift this skill looks for is invisible to the tool.
-- **Drift reported:** copy each finding into `findings-json` with its severity and line, `validator_caught: true` and `llm_only: false`. Then go on to step 5.
+- **Drift reported:** copy each finding into `findings-json` with its severity and line, and `validator_caught: true`. Then go on to step 5.
 - **Cannot run:** record one `validator_unavailable` finding as described in `.claude/skills/check-suite/README.md`, then go on to step 5.
 
 ## Step 5 — Per-entity analysis
@@ -143,7 +143,7 @@ Search all `go-glx/gedcom_*.go` (including helpers and `_test.go` goldens), case
 gh issue list -R genealogix/glx --state open --limit 1000 --json number,title --jq '.[] | "#\(.number) \(.title)"'
 ```
 
-If an open issue already covers a finding, leave it out of `findings` and count it in `suppressed_as_duplicate_of_known_issue`.
+If an open issue already covers a finding, leave it out of `findings` and add the issue number to `suppressed_issues`.
 
 ## Calibration examples (true positive / true negative)
 
@@ -169,7 +169,7 @@ Structural findings keep the severity `make check-code-drift` gave them, with ca
 | `gedcom_converter` | Renamed schema field still read/written under old name | critical |
 | `gedcom_converter` | Added schema field with zero `gedcom_*.go` references — verify intentionally not exported | info |
 | `validation` | Spec requires constraint neither JSON schema nor Go enforces | major |
-| `validation` | Go enforces constraint not documented in spec | minor |
+| `validation` | Go enforces constraint not documented in spec | major |
 | `documentation` | Go comment doesn't match schema description | info |
 
 When uncertain about category or severity, use `info`. A false `critical` costs more reviewer trust than a missed `minor`.
@@ -196,7 +196,7 @@ Findings in the human-readable section should include severity, category, a one-
 
 At the end of your report, emit exactly one fenced code block with info-string `findings-json`. The block must be valid JSON conforming to `.claude/skills/check-suite/findings.schema.json`.
 
-Every finding must have `file`, `line`, `severity`, `category`, `message`, `validator_caught`, `llm_only`, and `location`. The `location` object must include `go_line` and `schema_line` (integers or null). For a missing check, `file` and `line` point at the requirement nobody enforces. Drop any other finding you cannot assign a line number to. Validate the block against the schema before finishing.
+Every finding must have a `line`. Name the other side in `message`, with its file and line. For a missing check, `file` and `line` point at the requirement nobody enforces. Drop any other finding you cannot assign a line number to. Validate the block against the schema before finishing.
 
 ```findings-json
 {
@@ -213,26 +213,15 @@ Every finding must have `file`, `line`, `severity`, `category`, `message`, `vali
       "line": 42,
       "severity": "critical",
       "category": "gedcom_converter",
-      "message": "Exporter still writes property `old_key`, which the schema renamed to `new_key`; the value is lost on export.",
+      "message": "Exporter still writes property `old_key`, which place.schema.json line 34 renamed to `new_key`; the value is lost on export.",
       "fix": "Write `new_key` instead.",
-      "validator_caught": false,
-      "llm_only": true,
-      "location": {
-        "go_line": 42,
-        "schema_line": 34
-      }
+      "validator_caught": false
     }
   ],
   "positive_notes": [
     "Person: every refType target matches its schema pattern."
   ],
-  "summary": {
-    "critical": 1,
-    "major": 0,
-    "minor": 0,
-    "info": 0,
-    "suppressed_as_duplicate_of_known_issue": 0
-  }
+  "suppressed_issues": []
 }
 ```
 

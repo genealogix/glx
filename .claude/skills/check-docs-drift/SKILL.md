@@ -54,7 +54,7 @@ make check-links
 ```
 
 - **Clean:** go on to step 3. A clean result never means a page can be skipped.
-- **Failure:** report each one with `validator_caught: true` and `llm_only: false`, category `example_validation` or `cross_reference`, then go on.
+- **Failure:** report each one with `validator_caught: true`, category `example_validation` or `cross_reference`, then go on.
 - **Cannot run:** record one `validator_unavailable` finding as described in `.claude/skills/check-suite/README.md`, then go on.
 
 ## Step 3 — Read each page against its sources
@@ -75,13 +75,13 @@ make check-links
 gh issue list -R genealogix/glx --state open --limit 1000 --json number,title --jq '.[] | "#\(.number) \(.title)"'
 ```
 
-If an open issue already covers a finding, leave it out of `findings` and count it in `suppressed_as_duplicate_of_known_issue`.
+If an open issue already covers a finding, leave it out of `findings` and add the issue number to `suppressed_issues`.
 
 ## Categories
 
 | Category | Default severity | Condition |
 |---|---|---|
-| `example_validation` | critical | `make check-docs-snippets` fails |
+| `example_validation` | major | `make check-docs-snippets` fails |
 | `required_optional` | major | Doc and spec disagree on required or optional |
 | `field_type` | major | Doc and spec disagree on a field's type |
 | `field_presence` | major | Doc describes a field the spec does not have, or presents a complete field list that omits one |
@@ -109,20 +109,13 @@ First a short human-readable report: the commit, the number of files checked, th
       "category": "required_optional",
       "message": "Documentation says `name` is required; the specification says it is optional.",
       "fix": "Change 'required' to 'optional'.",
-      "validator_caught": false,
-      "llm_only": true
+      "validator_caught": false
     }
   ],
   "positive_notes": [
     "docs/guides/best-practices.md: field names and types match the specification"
   ],
-  "summary": {
-    "critical": 0,
-    "major": 1,
-    "minor": 0,
-    "info": 0,
-    "suppressed_as_duplicate_of_known_issue": 2
-  }
+  "suppressed_issues": [1234, 1235]
 }
 ```
 
