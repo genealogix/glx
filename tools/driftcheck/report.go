@@ -21,31 +21,23 @@ import (
 
 // buildReport renders the human-readable drift report. It is pure (returns a
 // string) so callers do a single write and tests can assert on the text.
-func buildReport(surviving []finding, suppressed []suppression, schemaFiles int, verbose bool) string {
+func buildReport(findings []finding, schemaFiles int) string {
 	parts := []string{
 		fmt.Sprintf("driftcheck: compared go-glx types against %d schema files\n", schemaFiles),
 	}
 
-	if verbose && len(suppressed) > 0 {
-		parts = append(parts, fmt.Sprintf("\nSuppressed by .claude/drift-allowlist.yaml (%d):\n", len(suppressed)))
-		for i := range suppressed {
-			s := &suppressed[i]
-			parts = append(parts, fmt.Sprintf("  - [%s] %s — %s\n", s.finding.Severity, s.finding.Symbol, s.entry.Reason))
-		}
-	}
-
-	if len(surviving) == 0 {
-		parts = append(parts, fmt.Sprintf("\n✅ No drift detected (%d finding(s) suppressed by allowlist).\n", len(suppressed)))
+	if len(findings) == 0 {
+		parts = append(parts, "\n✅ No drift detected.\n")
 
 		return strings.Join(parts, "")
 	}
 
-	parts = append(parts, fmt.Sprintf("\n⚠️  Drift detected: %d finding(s)\n", len(surviving)))
+	parts = append(parts, fmt.Sprintf("\n⚠️  Drift detected: %d finding(s)\n", len(findings)))
 
 	counts := map[severity]int{}
 	var currentEntity string
-	for i := range surviving {
-		f := &surviving[i]
+	for i := range findings {
+		f := &findings[i]
 		counts[f.Severity]++
 		if f.Entity != currentEntity {
 			currentEntity = f.Entity
@@ -60,12 +52,8 @@ func buildReport(surviving []finding, suppressed []suppression, schemaFiles int,
 
 	summary := fmt.Sprintf("\nSummary: %d critical, %d major, %d minor, %d info",
 		counts[severityCritical], counts[severityMajor], counts[severityMinor], counts[severityInfo])
-	if len(suppressed) > 0 {
-		summary += fmt.Sprintf(" (%d suppressed by allowlist)", len(suppressed))
-	}
 	parts = append(parts, summary,
-		"\n\nSchemas are the source of truth — update go-glx/types.go to match,\n",
-		"or add a triaged entry to .claude/drift-allowlist.yaml if the drift is by design.\n")
+		"\n\nSchemas are the source of truth — update go-glx/types.go to match.\n")
 
 	return strings.Join(parts, "")
 }
