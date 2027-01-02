@@ -541,9 +541,9 @@ point it at these rather than writing your own:
 - **`make check-memory-drift`** (run in CI) fails when an `AGENTS.md` names a file,
   `make` target, or module path that no longer exists. Run it when you rename or move
   something an agent file mentions.
-- **`.claude/`** holds Claude Code settings, the `PreToolUse` hooks in
-  `scripts/claude-hooks/` (golangci-lint before commit, a gate on `gh api` writes),
-  and the LLM-based `check-*` drift skills. The hooks are restrictive by design; don't
+- **`.claude/`** holds Claude Code settings, the `PreToolUse` hook in
+  `scripts/claude-hooks/` (a gate on `gh api` writes),
+  and the LLM-based `check-*` drift skills. The hook is restrictive by design; don't
   bypass them.
 
 ### Tool Attribution and Private Links
