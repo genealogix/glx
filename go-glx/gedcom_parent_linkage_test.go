@@ -183,6 +183,30 @@ func TestExportGEDCOM_StepParentFamilies(t *testing.T) {
 			},
 			map[string]string{"Step+Mother": "adopted,_FREL Adopted,_MREL Natural"},
 		},
+		"adopted by the mother and her husband, adoption first": {
+			map[string]*Relationship{
+				"rel-a": marriageOf("person-father", "person-mother"), "rel-b": marriageOf("person-step", "person-mother"),
+				"rel-c": parentChildOf(RelationshipTypeAdoptiveParentChild, []string{"person-step", "person-mother"}, []string{"person-child"}),
+				"rel-d": parentChildOf(RelationshipTypeBiologicalParentChild, []string{"person-father", "person-mother"}, []string{"person-child"}),
+			},
+			map[string]string{"Father+Mother": "birth", "Step+Mother": "adopted"},
+		},
+		"adopted by the father and his wife, one link per parent": {
+			map[string]*Relationship{
+				"rel-a": marriageOf("person-father", "person-mother"), "rel-b": marriageOf("person-father", "person-aunt"),
+				"rel-c": link(RelationshipTypeAdoptiveParentChild, "person-father"), "rel-d": link(RelationshipTypeAdoptiveParentChild, "person-aunt"),
+				"rel-e": link(RelationshipTypeBiologicalParentChild, "person-father"), "rel-f": link(RelationshipTypeBiologicalParentChild, "person-mother"),
+			},
+			map[string]string{"Father+Mother": "birth", "Father+Aunt": "adopted"},
+		},
+		"generic link beside an adoption elsewhere": {
+			map[string]*Relationship{
+				"rel-a": marriageOf("person-father", "person-mother"), "rel-b": marriageOf("person-step", "person-mother"),
+				"rel-c": parentChildOf(RelationshipTypeAdoptiveParentChild, []string{"person-step", "person-mother"}, []string{"person-child"}),
+				"rel-d": parentChildOf(RelationshipTypeParentChild, []string{"person-father", "person-mother"}, []string{"person-child"}),
+			},
+			map[string]string{"Father+Mother": "", "Step+Mother": "adopted"},
+		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -221,4 +245,130 @@ func TestExportGEDCOM_StepParentFamilies(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+// stepFamilyArchive is a child of Father and Mother, who has a step-parent
+// Step married to Mother, with one relationship per parent.
+func stepFamilyArchive(t *testing.T) *GLXFile {
+	t.Helper()
+	archive := newEventExportArchive(t, map[string][2]string{
+		"person-child": {"Child One", "unknown"}, "person-half": {"Half One", "unknown"},
+		"person-father": {"Father One", "male"}, "person-mother": {"Mother One", "female"},
+		"person-step": {"Step One", "male"}, "person-aunt": {"Aunt One", "female"},
+	})
+	child := []string{"person-child"}
+	archive.Relationships = map[string]*Relationship{
+		"rel-a": marriageOf("person-father", "person-mother"),
+		"rel-b": marriageOf("person-step", "person-mother"),
+		"rel-c": parentChildOf(RelationshipTypeBiologicalParentChild, []string{"person-father"}, child),
+		"rel-d": parentChildOf(RelationshipTypeBiologicalParentChild, []string{"person-mother"}, child),
+		"rel-e": parentChildOf(RelationshipTypeStepParent, []string{"person-step"}, child),
+	}
+
+	return archive
+}
+
+// famcBlocks returns the child's FAMC structures, keyed by the given names of
+// the family's husband and wife.
+func famcBlocks(t *testing.T, archive *GLXFile, personID string) (blocks map[string]string, warnings []ExportWarning) {
+	t.Helper()
+	ged, result := exportGEDCOMString(t, archive, GEDCOM551)
+	given := map[string]string{}
+	xref := ""
+	for record := range strings.SplitSeq(ged, "\n0 ") {
+		id, _, _ := strings.Cut(record, " ")
+		if _, name, ok := strings.Cut(record, "\n1 NAME "); ok {
+			given[id] = strings.Fields(name)[0]
+			if given[id] == strings.Fields(PersonDisplayName(archive.Persons[personID]))[0] {
+				xref = id
+			}
+		}
+	}
+	blocks = map[string]string{}
+	for _, block := range gedcomSubstructures(ged, xref, GedcomTagFamc) {
+		famXRef := strings.Fields(block)[2]
+		spouse := func(tag string) string {
+			for _, line := range gedcomSubstructures(ged, famXRef, tag) {
+				return given[strings.Fields(line)[2]]
+			}
+
+			return ""
+		}
+		blocks[spouse(GedcomTagHusb)+"+"+spouse(GedcomTagWife)] = block
+	}
+
+	return blocks, result.Statistics.Warnings
+}
+
+// A step-parent does not hide the couple the child was born to: a half-sibling
+// linked only to the mother stays out of both of her marriages.
+func TestExportGEDCOM_StepParentKeepsHalfSiblingApart(t *testing.T) {
+	for name, drop := range map[string]string{"with the father": "", "father unknown": "rel-c"} {
+		t.Run(name, func(t *testing.T) {
+			archive := stepFamilyArchive(t)
+			delete(archive.Relationships, drop)
+			if drop != "" {
+				delete(archive.Relationships, "rel-a")
+			}
+			archive.Relationships["rel-h"] = parentChildOf(RelationshipTypeBiologicalParentChild, []string{"person-mother"}, []string{"person-half"})
+			blocks, _ := famcBlocks(t, archive, "person-half")
+			require.Len(t, blocks, 1)
+			assert.Contains(t, blocks, "+Mother")
+		})
+	}
+}
+
+// A birth mother's notes stay with the birth family when she also has a
+// husband who is the child's step-parent.
+func TestExportGEDCOM_StepParentKeepsParentNotes(t *testing.T) {
+	const text = "Named in the baptism"
+	t.Run("only the mother's link", func(t *testing.T) {
+		archive := stepFamilyArchive(t)
+		archive.Relationships["rel-d"].Notes = NoteList{text}
+		blocks, warnings := famcBlocks(t, archive, "person-child")
+		assert.Empty(t, warnings)
+		assert.Contains(t, blocks["Father+Mother"], "2 NOTE For the link to Mother One: "+text)
+		assert.NotContains(t, blocks["Step+Mother"], text)
+	})
+	t.Run("same note on every link", func(t *testing.T) {
+		archive := stepFamilyArchive(t)
+		for _, id := range []string{"rel-c", "rel-d", "rel-e"} {
+			archive.Relationships[id].Notes = NoteList{text}
+		}
+		blocks, warnings := famcBlocks(t, archive, "person-child")
+		assert.Empty(t, warnings)
+		assert.Contains(t, blocks["Father+Mother"], "2 NOTE "+text)
+		assert.Contains(t, blocks["Step+Mother"], "2 NOTE For the link to Step One: "+text)
+	})
+	t.Run("a link for each family", func(t *testing.T) {
+		archive := stepFamilyArchive(t)
+		archive.Relationships["rel-f"] = parentChildOf(RelationshipTypeBiologicalParentChild, []string{"person-mother"}, []string{"person-child"})
+		archive.Relationships["rel-e"].Notes = NoteList{text}
+		archive.Relationships["rel-f"].Notes = NoteList{text}
+		blocks, warnings := famcBlocks(t, archive, "person-child")
+		assert.Empty(t, warnings)
+		assert.NotContains(t, blocks["Father+Mother"], text)
+		assert.Contains(t, blocks["Step+Mother"], "2 NOTE "+text)
+	})
+}
+
+// One relationship can name two step-parents who are filed in different
+// families. Its dispute and its notes are written in both.
+func TestExportGEDCOM_TwoStepParentsInOneRelationship(t *testing.T) {
+	archive := stepFamilyArchive(t)
+	archive.Relationships["rel-f"] = marriageOf("person-father", "person-aunt")
+	archive.Relationships["rel-e"] = parentChildOf(RelationshipTypeStepParent, []string{"person-step", "person-aunt"}, []string{"person-child"})
+	archive.Relationships["rel-e"].Notes = NoteList{"From the census"}
+	archive.Assertions = map[string]*Assertion{
+		"assertion-a": {Subject: EntityRef{Relationship: "rel-e"}, Status: "disputed"},
+	}
+	blocks, warnings := famcBlocks(t, archive, "person-child")
+	assert.Empty(t, warnings)
+	require.Len(t, blocks, 3)
+	for family, step := range map[string]string{"Step+Mother": "Step One", "Father+Aunt": "Aunt One"} {
+		assert.Contains(t, blocks[family], "2 STAT challenged", family)
+		assert.Contains(t, blocks[family], "2 NOTE Disputed: child of "+step, family)
+		assert.Contains(t, blocks[family], "2 NOTE For the link to "+step+": From the census", family)
+	}
+	assert.NotContains(t, blocks["Father+Mother"], "2 STAT")
 }

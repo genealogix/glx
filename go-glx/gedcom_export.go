@@ -224,9 +224,9 @@ type ExportContext struct {
 	// family reconstruction leaves them out. Nil reads every link as accepted.
 	standings *RelationshipStandingIndex
 
-	// parentLinkages says how each child belongs to each of its parents, by
-	// child ID and parent ID, in the values of _FREL and _MREL.
-	parentLinkages map[string]map[string]string
+	// parentLinkages holds each child's links to its parents that the archive
+	// has not disproven, by child ID and in the order of the relationship IDs.
+	parentLinkages map[string][]exportLink
 
 	// eventParticipations holds the assertions about who took part in each
 	// event, by event ID and person ID. Built on first use.

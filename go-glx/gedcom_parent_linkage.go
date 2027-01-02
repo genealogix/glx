@@ -16,6 +16,8 @@ package glx
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -129,9 +131,9 @@ func resolveParentLinkages(link *FamilyLink, parents []string, conv *ConversionC
 // family. They are written only when PEDI cannot say the same: a step-parent,
 // or two parents whose links differ.
 func exportParentLinkages(childID string, family *ExportFamily, expCtx *ExportContext) []*GEDCOMRecord {
-	kinds := expCtx.parentLinkages[childID]
-	father, mother := kinds[family.HusbandID], kinds[family.WifeID]
-	if !familyHasStepParent(childID, family, expCtx) && (father == "" || mother == "" || father == mother) {
+	father, mother := familyLinkages(childID, family, expCtx)
+	isStep := father == parentLinkageStep || mother == parentLinkageStep
+	if !isStep && (father == "" || mother == "" || father == mother) {
 		return nil
 	}
 
@@ -147,17 +149,56 @@ func exportParentLinkages(childID string, family *ExportFamily, expCtx *ExportCo
 }
 
 // familyHasStepParent reports whether either spouse of the family is a
-// step-parent of the child.
+// step-parent of the child there.
 func familyHasStepParent(childID string, family *ExportFamily, expCtx *ExportContext) bool {
-	kinds := expCtx.parentLinkages[childID]
+	father, mother := familyLinkages(childID, family, expCtx)
 
-	return kinds[family.HusbandID] == parentLinkageStep || kinds[family.WifeID] == parentLinkageStep
+	return father == parentLinkageStep || mother == parentLinkageStep
 }
 
-// recordExportLinkage notes how a child belongs to a parent. Several
-// relationships can name the same pair: a specific type wins over a generic
-// one, and any other parent link over a step-parent one.
-func recordExportLinkage(childID, parentID, relType string, expCtx *ExportContext) {
+// familyPedigree returns the PEDI of a child in a family. PEDI speaks for both
+// parents, so there is none beside a step-parent, whom it would make a parent
+// by birth. Otherwise it agrees with at least one parent's link in this family.
+func familyPedigree(childID string, family *ExportFamily, expCtx *ExportContext) string {
+	father, mother := familyLinkages(childID, family, expCtx)
+	if father == parentLinkageStep || mother == parentLinkageStep {
+		return ""
+	}
+	pedi := family.ChildPedigrees[childID]
+	fatherPedi, motherPedi := linkagePedigree(father), linkagePedigree(mother)
+	switch {
+	case pedi != "" && (pedi == fatherPedi || pedi == motherPedi):
+		return pedi
+	case fatherPedi != "":
+		return fatherPedi
+	case motherPedi != "":
+		return motherPedi
+	default:
+		return pedi
+	}
+}
+
+// linkagePedigree returns the PEDI value that says the same as a _FREL or
+// _MREL value, or "" when none does.
+func linkagePedigree(kind string) string {
+	relType, ok := parentLinkageType(kind)
+	if !ok {
+		return ""
+	}
+
+	return relationshipTypeToPedi(relType)
+}
+
+// exportLink is one surviving link between a child and a parent: the
+// relationship that makes it and its kind, in the values of _FREL and _MREL.
+type exportLink struct {
+	relID    string
+	parentID string
+	kind     string
+}
+
+// recordExportLinkage notes that a relationship links a child to a parent.
+func recordExportLinkage(relID, childID, parentID, relType string, expCtx *ExportContext) {
 	kind := parentLinkageUnknown
 	switch relType {
 	case RelationshipTypeBiologicalParentChild:
@@ -170,13 +211,109 @@ func recordExportLinkage(childID, parentID, relType string, expCtx *ExportContex
 		kind = parentLinkageStep
 	}
 	if expCtx.parentLinkages == nil {
-		expCtx.parentLinkages = make(map[string]map[string]string)
+		expCtx.parentLinkages = make(map[string][]exportLink)
 	}
-	if expCtx.parentLinkages[childID] == nil {
-		expCtx.parentLinkages[childID] = make(map[string]string)
+	expCtx.parentLinkages[childID] = append(expCtx.parentLinkages[childID], exportLink{relID, parentID, kind})
+}
+
+// linkedParents returns the child's parents, sorted, each with whether every
+// link to them is a step-parent one.
+func linkedParents(childID string, expCtx *ExportContext) (parentIDs []string, stepOnly map[string]bool) {
+	stepOnly = make(map[string]bool)
+	for _, link := range expCtx.parentLinkages[childID] {
+		isStep := link.kind == parentLinkageStep
+		if known, ok := stepOnly[link.parentID]; ok {
+			isStep = isStep && known
+		}
+		stepOnly[link.parentID] = isStep
 	}
-	current := expCtx.parentLinkages[childID][parentID]
-	if current == "" || kind != parentLinkageStep && (current == parentLinkageStep || current == parentLinkageUnknown) {
-		expCtx.parentLinkages[childID][parentID] = kind
+
+	return slices.Sorted(maps.Keys(stepOnly)), stepOnly
+}
+
+// familyLinkages returns how a child belongs to the husband and to the wife of
+// one family, or "" for a spouse who is not the child's parent. A parent can
+// have a birth link in one family and an adoptive one in another, so only the
+// relationships that place the child in this family count, unless none does.
+func familyLinkages(childID string, family *ExportFamily, expCtx *ExportContext) (father, mother string) {
+	fatherLinks := linksInFamily(childID, family.HusbandID, family, expCtx)
+	motherLinks := linksInFamily(childID, family.WifeID, family, expCtx)
+
+	// One-parent relationships do not say which family they belong to. The kind
+	// both spouses have is the one that holds here.
+	shared := ""
+	for _, link := range fatherLinks.links {
+		sameKind := func(l exportLink) bool { return l.kind == link.kind }
+		if isSpecificLinkage(link.kind) && slices.ContainsFunc(motherLinks.links, sameKind) {
+			shared = link.kind
+
+			break
+		}
 	}
+
+	return fatherLinks.kind(shared), motherLinks.kind(shared)
+}
+
+// spouseLinks holds the links of a child to one spouse of a family. joint is
+// the specific kind of a relationship that names both spouses, if any.
+type spouseLinks struct {
+	links []exportLink
+	joint string
+}
+
+// linksInFamily returns the links to parentID that place the child in the
+// family, or every link to that parent when none does.
+func linksInFamily(childID, parentID string, family *ExportFamily, expCtx *ExportContext) spouseLinks {
+	var placing, all spouseLinks
+	if parentID == "" {
+		return all
+	}
+	for _, link := range expCtx.parentLinkages[childID] {
+		if link.parentID != parentID {
+			continue
+		}
+		all.links = append(all.links, link)
+		inFamily := parentsLinkedInFamily(link.relID, childID, family, expCtx)
+		if !slices.Contains(inFamily, parentID) {
+			continue
+		}
+		placing.links = append(placing.links, link)
+		if len(inFamily) > 1 && placing.joint == "" && isSpecificLinkage(link.kind) {
+			placing.joint = link.kind
+		}
+	}
+	if len(placing.links) > 0 {
+		return placing
+	}
+
+	return all
+}
+
+// kind picks one kind for the spouse: that of a relationship naming both
+// spouses, then the one both spouses share, then any specific kind, then a
+// generic link, and a step-parent link last.
+func (s spouseLinks) kind(shared string) string {
+	if s.joint != "" {
+		return s.joint
+	}
+	if shared != "" {
+		return shared
+	}
+	kind := ""
+	for _, link := range s.links {
+		switch {
+		case isSpecificLinkage(link.kind):
+			return link.kind
+		case kind == "" || link.kind == parentLinkageUnknown:
+			kind = link.kind
+		}
+	}
+
+	return kind
+}
+
+// isSpecificLinkage reports whether a kind says how the child came to the
+// parent, and is not a step-parent's.
+func isSpecificLinkage(kind string) bool {
+	return kind != "" && kind != parentLinkageUnknown && kind != parentLinkageStep
 }
