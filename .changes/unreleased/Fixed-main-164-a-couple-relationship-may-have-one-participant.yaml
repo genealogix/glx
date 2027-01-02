@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **A couple relationship may have one participant** — A GEDCOM family that names only one spouse imports as a marriage with one participant, which `glx validate` then rejected because the schema required two. The minimum is now one for `marriage`, `civil_union`, `common_law_marriage` and `partner`, and still two for every other type, so the marriage, its notes and its sources are kept without inventing a partner. Two such marriages of one person are reported as duplicates only when they share a start or end event. `glx add relationship` still asks for two.
+time: 2026-12-28T17:14:14Z
+custom:
+  Issue: "#1243"

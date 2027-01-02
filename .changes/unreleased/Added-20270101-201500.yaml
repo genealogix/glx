@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  **`glx serve --edit`: add events in the browser** — Every profile gains an *Add event* form: event type, date, place, notes, and the people who took part with their roles. It runs through the same code as `glx add event`, so an event is checked and written exactly as the CLI writes it, and `--commit` records it with a message such as `Add event: Jane Webb (birth)`. An event identical to one already recorded is refused with 409 Conflict, so submitting a form twice does not record it twice. People and places are chosen by typing part of a name, now in *Add relative* too, and places show their full hierarchy so that two Springfields can be told apart. The place must already be in the archive.
+time: 2027-01-01T20:15:00Z
+custom:
+  Issue: "#93"

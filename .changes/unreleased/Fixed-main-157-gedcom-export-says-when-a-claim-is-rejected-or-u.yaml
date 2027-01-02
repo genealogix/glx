@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **GEDCOM export says when a claim is rejected or uncertain** — GEDCOM has no assertion status, so `glx export` wrote a disproven source as support for the value it contradicts, and a speculative parent as a settled one. A source whose assertion is disproven, disputed, speculative or low-confidence now carries a `NOTE` with its status, the value it gives and the researcher's reasoning. A child's `FAMC` link that is not settled carries the same kind of `NOTE`, naming its citations, plus `STAT CHALLENGED` when disputed. An event whose participant is disproven, or identified only by inference, says so in a `NOTE`. Proven claims export as before. `--privatize-living` now also drops assertions about a relationship that names a living person, so their notes do not reach the export.
+time: 2026-12-28T16:37:26Z
+custom:
+  Issue: "#1501, #1576"

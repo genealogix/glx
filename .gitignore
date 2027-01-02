@@ -12,6 +12,7 @@ dist/
 # the package dir). The Makefile uses `go run`, so these are never wanted.
 /memcheck
 /driftcheck
+/refcheck
 
 # Go profiling, coverage, and benchmarks
 coverage/
@@ -77,3 +78,7 @@ test-import/
 ._*
 Thumbs.db
 .playwright-mcp/
+
+# /compact-changelog writes its rewrite here; tools/refcheck --apply moves it
+# over .changes/<version>.md only when the reference check passes.
+.changes/*.proposed

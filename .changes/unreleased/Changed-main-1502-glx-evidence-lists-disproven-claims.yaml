@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  **`glx evidence` lists disproven claims** — They are shown in their own "Disproven" section, with citations and notes, after the supported values; when every claim is disproven the report says "No supported value" and lists them, instead of "No assertions found". JSON gains `disproven`.
+time: 2027-01-01T20:18:37Z
+custom:
+  Issue: "#1502"

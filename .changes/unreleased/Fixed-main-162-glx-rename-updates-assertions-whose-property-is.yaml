@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **`glx rename` updates assertions whose property is a participant role** — An assertion such as `property: parent`, `value: <person ID>` on a relationship kept the old person ID after a rename and pointed at nobody. The value is now rewritten, by `glx merge-persons` too, and by `glx merge` when it gives the person a new ID. Properties the archive defines as free text are still left alone.
+time: 2026-12-28T19:18:43Z
+custom:
+  Issue: "#1642"

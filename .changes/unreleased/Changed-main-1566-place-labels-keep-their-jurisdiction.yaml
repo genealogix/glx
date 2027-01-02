@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  **Place labels keep their jurisdiction** — GEDCOM `PLAC`, `migrations` and `publish` read a `BEF`/`AFT` date at its boundary day, and an exact date in a year that two parent periods share (`TO 1816` and `FROM 1816`) in the later period, instead of falling back to the bare place name. Proof and comparison keep the doubt.
+time: 2027-01-01T20:18:40Z
+custom:
+  Issue: "#1566"

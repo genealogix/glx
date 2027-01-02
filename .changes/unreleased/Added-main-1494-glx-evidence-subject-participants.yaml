@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  **`glx evidence <subject> participants`** — The participation and existence view now has a name: leave out the property, or give `participants` (or `participant`, `participation`). A property with no assertions on a subject that has participant claims points to the view. The view counts participants, not "values".
+time: 2027-01-01T20:18:32Z
+custom:
+  Issue: "#1494"

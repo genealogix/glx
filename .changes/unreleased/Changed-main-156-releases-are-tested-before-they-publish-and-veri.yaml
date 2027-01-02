@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  **Releases are tested before they publish and verified after** — `release.yml` now runs the Go tests on the tagged commit before it builds, warns when `govulncheck` finds a called vulnerability, and afterwards checks the published `checksums.txt` signature with the command in `SECURITY-POSTURE.md`. A new `release-snapshot.yml` checks `.goreleaser.yml` and builds an unsigned snapshot on pull requests that touch the release setup. The CI example in the Git workflow guide now verifies the cosign signature, not only the checksum.
+time: 2026-12-28T17:58:20Z
+custom:
+  Issue: "#1011, #1173"

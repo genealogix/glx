@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  **CI: `golangci-lint` and the CLI docs check report on every pull request** — both were skipped on pull requests that touched none of their paths, so making them required would have blocked those pull requests forever. The jobs are now skipped, which counts as success, when none of their inputs changed. A new `npm Audit` job reports one result for all npm packages, so it can be required too. `SECURITY-POSTURE.md` now says which checks the branch ruleset enforces.
+time: 2026-12-28T15:53:04Z
+custom:
+  Issue: "#927"

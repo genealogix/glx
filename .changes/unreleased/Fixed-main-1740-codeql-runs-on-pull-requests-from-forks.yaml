@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **CodeQL runs on pull requests from forks** — `main` requires CodeQL results before a merge, but GitHub's default setup produced none for fork PRs, so each one needed a maintainer to bypass the rule. CodeQL now runs from `.github/workflows/codeql.yml`, with the same languages and query suite.
+time: 2027-01-01T22:35:41Z
+custom:
+  Issue: "PR #1740"

@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **`--privatize-living` respects a GEDCOM `RESN` of `CONFIDENTIAL` or `PRIVACY`** — Import kept the restriction as a person's `resn` property and nothing read it, so a person with no dates, whom the file marked confidential, was exported by name. `glx export --privatize-living`, `glx publish --living` and the living badge in `glx serve` now treat a person marked `CONFIDENTIAL` or `PRIVACY` as living, whatever their birth year, unless a death, burial or cremation is recorded or `living: false` is set.
+time: '2027-01-01T00:00:03Z'
+custom:
+  Issue: '#1726'

@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **`glx/e2e` tests no longer pass from the test cache after a CLI change** — The e2e package builds the CLI in a subprocess and does not import it, so `go test ./glx/e2e/` replayed a cached result after a change to `glx/` or `go-glx/` sources. The harness now reads every file the binary is built from (as listed by `go list -deps`) before the first run, so the Go test cache keys on them, and `make test` and the Windows CI job need no `-count=1`.
+time: 2026-12-06T14:09:07Z
+custom:
+  Issue: "#1309"

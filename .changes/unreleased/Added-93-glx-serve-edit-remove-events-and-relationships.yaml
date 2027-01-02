@@ -1,0 +1,5 @@
+kind: Added
+body: '**`glx serve --edit`: remove events and relationships in the browser** — The edit form of an event or a relationship gains a *Remove* button, which asks first. Only that record is taken out of its file: comments and other records in the file are kept, and a file with nothing else in it is deleted. A removal is refused, naming the records in the way, while an assertion, a relationship or any other record still refers to the one being removed, and it is refused with a conflict if the file changed since the form loaded. With `--commit` it is recorded with a message such as `Remove event: Jane Webb (birth)`.'
+time: '2027-01-02T07:57:12Z'
+custom:
+  Issue: '#93'

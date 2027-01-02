@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **GEDCOM import reads `_FREL` and `_MREL`, so a step-parent is no longer an ordinary parent** — Ancestry, Family Tree Maker and other programs write how a child belongs to the father and to the mother under `FAM.CHIL`. Import ignored both tags, and every parent came in as `parent_child`. Each parent now gets the matching type (`step_parent`, `adoptive_parent_child`, `foster_parent_child` or `biological_parent_child`). A value with no matching type is kept in the relationship's notes with a warning, as is a `PEDI` that matches neither parent. `glx export` now exports step-parents, which it left out, and writes both tags where `PEDI` cannot say the same. A child with a birth family and an adoptive family keeps the right `PEDI`, `_FREL` and `_MREL` in each, also when one parent is in both.
+time: 2027-01-02T07:12:00Z
+custom:
+  Issue: '#1757'

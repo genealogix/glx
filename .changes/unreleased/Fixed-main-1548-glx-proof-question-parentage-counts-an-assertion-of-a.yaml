@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **`glx proof --question parentage` counts an assertion of a relationship's own `type`** (`--property type --value biological_parent_child`) as evidence for the parents it names, and relationship standing reads it like an existential assertion.
+time: 2027-01-01T20:18:49Z
+custom:
+  Issue: "#1548"

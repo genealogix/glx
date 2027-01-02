@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **`glx add event --principal` is repeatable** — A second `--principal` silently replaced the first, so a marriage added with both spouses as principals was written with one participant. Each `--principal` now adds a participant, and an empty value (an unset shell variable) is an error instead of being ignored.
+time: 2026-12-28T19:29:07Z
+custom:
+  Issue: "#1634"

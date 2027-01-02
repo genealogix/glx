@@ -1,0 +1,6 @@
+kind: Deprecated
+body: |-
+  **`SerializerOptions.Pretty`** — The field was documented, set by `DefaultSerializerOptions` and passed through by the CLI, but nothing in `go-glx` read it: YAML output has one form. It is now marked deprecated and ignored, no longer set by `DefaultSerializerOptions` or the CLI, and will be removed in a later release. Library callers that set it should drop the field; code that still sets it keeps compiling.
+time: 2026-12-06T14:09:07Z
+custom:
+  Issue: "#1465"

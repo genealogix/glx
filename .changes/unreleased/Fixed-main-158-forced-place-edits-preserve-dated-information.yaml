@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **Forced place edits preserve dated information** — `glx add place --id … --force` retains omitted fields, including parent history and temporal properties. A scalar `--parent` replacement of an existing dated history is explicitly refused; dated parents still require YAML editing.
+time: 2026-12-28T20:00:20Z
+custom:
+  Issue: "#1565"

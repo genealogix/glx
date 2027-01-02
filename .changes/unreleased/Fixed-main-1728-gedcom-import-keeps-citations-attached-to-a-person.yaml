@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **GEDCOM import keeps citations attached to a person** — A `SOUR` directly under an `INDI`, as opposed to one under a name, event or attribute, was dropped without a warning. It is now an existential assertion about the person, and GEDCOM export writes the sources of a person's existential assertions back as `INDI.SOUR`, which it also did not do. A `NOTE` carries the assertion's date and notes, and says so when it is disproven or uncertain; import reads that `NOTE` back into the assertion, so rejected evidence does not return as support.
+time: 2027-01-01T23:09:28Z
+custom:
+  Issue: "#1728"

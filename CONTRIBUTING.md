@@ -206,47 +206,6 @@ docs: Update quickstart guide
 
 Every commit must also carry a `Signed-off-by` trailer — see [Developer Certificate of Origin (DCO)](#developer-certificate-of-origin-dco) for how to add one and what you're attesting to.
 
-### Changelog Conflicts
-
-`CHANGELOG.md` is marked `merge=union` in `.gitattributes`. When your branch and
-`main` both add entries, a local `git merge main` (or `git rebase main`) keeps
-both sides instead of leaving conflict markers. `union` is a git built-in, so it
-works in every clone with no `git config` step — unlike the optional `merge=glx`
-driver for `.glx` files described in [docs/merge-driver.md](docs/merge-driver.md).
-
-Review the merged result anyway — union keeps every line from both sides
-without understanding the file:
-
-- **Across a release boundary it can misfile your entry.** If `main` promoted
-  `## [Unreleased]` to a released version heading while your branch added an
-  entry under it, union keeps both and your entry ends up *inside* the released
-  section, which must never be edited. After merging `main` following a
-  release, check that your entries sit under `## [Unreleased]`; the reliable
-  fix is to restore the file from the freshly fetched upstream ref —
-  `git checkout upstream/main -- CHANGELOG.md` on a fork, `origin/main` on a
-  direct clone — and then re-add your branch's entries. Don't restore from a
-  local `main` branch unless you have just updated it; a stale one would
-  discard the release you are merging in.
-- Entry order and duplicated headings may still need a tidy-up when both sides
-  restructured the same region.
-
-GitHub's "Update branch" button — and the auto-update bot that keeps PR branches
-current — merge server-side, and the GitHub merge API does not honor
-`.gitattributes` merge drivers. If GitHub reports a conflict in `CHANGELOG.md`
-only, resolve it by merging `main` locally and pushing:
-
-```bash
-# Fork workflow: the canonical repo is `upstream`, your PR branch lives on `origin`.
-git fetch upstream
-git merge upstream/main   # union resolves CHANGELOG.md
-git push origin HEAD
-
-# Org members pushing branches directly: the canonical repo is `origin`.
-git fetch origin
-git merge origin/main
-git push
-```
-
 ## Testing
 
 Prefer using the Makefile to run tests for consistency. `go test` directly is fine for targeted runs.
@@ -338,7 +297,53 @@ npx --yes markdownlint-cli2 --fix
 3. Ensure all CI checks pass
 4. Add tests for new features and bug fixes
 5. Update documentation if behavior changes
-6. Update `CHANGELOG.md` for user-facing changes (add to the unreleased section). Every entry must include an issue or PR reference — e.g. `(#123)`, `Fixes #123`, `Closes #123`, `(PR #456)`
+6. Add a [changelog fragment](#changelog-fragments) for user-facing changes. Do **not** edit `CHANGELOG.md`
+
+### Changelog Fragments
+
+Each user-facing change gets its own small file in `.changes/unreleased/`, called a fragment. [changie](https://changie.dev/) assembles the fragments into `CHANGELOG.md` at release time, so never edit `CHANGELOG.md` yourself: two pull requests that each add a fragment cannot conflict.
+
+Create one with `make changelog`, which installs changie if needed and asks for:
+
+- **Kind**: `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed` or `Security`.
+- **Body**: what changed, for someone who uses GLX. Lead with the subject in bold.
+- **Issue**: the issue or PR reference, such as `#123` or `PR #456`. Required.
+- **Breaking**: `yes` if the change breaks existing archives, the schema, the spec format or a public CLI or `go-glx` interface. The entry then starts with `**Breaking:**`.
+
+To skip the prompts, for example in a script, run changie directly:
+
+```bash
+changie new -k Added -b "**Subject**: detail." -m Issue="#123" --interactive=false
+
+# -m splits its value on commas, so pass several references through the environment
+CHANGIE_CUSTOM_Issue="#41, #775" changie new -k Added -b "**Subject**: detail." --interactive=false
+```
+
+You can also write the file by hand, with any unique name ending in `.yaml`:
+
+```yaml
+kind: Fixed
+body: '**Subject**: detail.'
+time: '2027-01-01T12:00:00Z'
+custom:
+  Issue: '#123'
+```
+
+Before you add a fragment, look in `.changes/unreleased/` for one about the same feature. If your change refines something not yet released, edit that fragment instead of adding another.
+
+Run `make changelog-check` to validate your fragments; the `fragments` check in CI does the same and fails when a pull request has none. If your change is not user-facing (tests, refactoring, internal tooling), say so in the pull request and a maintainer will add the `no-changelog` label.
+
+If your branch still edits `CHANGELOG.md` from before fragments were adopted, restore it and move your entry to a fragment:
+
+```bash
+# On a fork use `upstream` in place of `origin`
+git fetch origin
+git merge origin/main || true   # CHANGELOG.md may conflict; the next line settles it
+git checkout origin/main -- CHANGELOG.md
+make changelog
+git add CHANGELOG.md .changes/unreleased
+git commit -s
+```
 
 ### Review Process
 
@@ -595,6 +600,14 @@ make release-snapshot
 `syft` is required because `.goreleaser.yml` generates an SPDX-JSON SBOM for each release archive; without it on `PATH` the snapshot build fails at the SBOM step. Install it from <https://github.com/anchore/syft#installation> (in CI, `release.yml` installs it via `anchore/sbom-action/download-syft`).
 
 `cosign` is *not* required: the target passes `--skip=sign`. `--snapshot` on its own implies only `--skip=announce,publish,validate`, so the `signs:` stanza would otherwise still run and either fail with `cosign: executable file not found` or block on an interactive keyless OIDC prompt. Release signing is exercised by `release.yml` on a real tag push, not by the snapshot target.
+
+To cut a release, a maintainer:
+
+1. Runs the **Prepare release** workflow with the version, without the `v`. It turns the fragments into `.changes/<version>.md`, regenerates `CHANGELOG.md` and opens a pull request.
+2. Follows the steps in that pull request: condense the notes, update the version strings, and merge.
+3. Pushes a `v<version>` tag on the merge commit, and nothing else. `release.yml` builds and signs the files in a draft, then publishes it with `.changes/<version>.md` as the notes. It stops if that file is missing.
+
+Do **not** create the release on GitHub, even as a draft. The repository uses [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases): a release published by hand locks before the workflow can attach the binaries, the workflow fails, and the tag name can never be used again. The title and notes can still be edited after the workflow publishes.
 
 ## Questions?
 

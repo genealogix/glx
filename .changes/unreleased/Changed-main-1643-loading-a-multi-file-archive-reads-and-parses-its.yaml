@@ -1,0 +1,5 @@
+kind: Changed
+body: '**Loading a multi-file archive reads and parses its files in parallel** — every command that loads a directory archive read each `.glx` file and then unmarshalled each one in turn. Both now run on a bounded worker pool; files are still visited and merged in the same sorted order, so the surviving record for a duplicate ID, the conflict list and the first error reported are unchanged. On a 15,515-file archive on Windows, `glx add --skip-validate` fell from about 1.2 s to 0.5 s and `glx validate` from about 4.3 s to 3.6 s.'
+time: '2026-12-30T00:00:01Z'
+custom:
+  Issue: '#1643'

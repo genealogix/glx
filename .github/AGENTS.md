@@ -150,6 +150,15 @@ workflow passes.
   `v[0-9]+.[0-9]+.[0-9]+-beta*`. Use POSIX-ERE (`grep -E`) for tag listing,
   not fnmatch globs — the latter lets `v1.2.3.4` and `v1.2.3-rc1` slip
   through (see the `/compact-changelog` skill for the canonical pattern).
+- A release starts from a pushed tag only. Never create the release in the
+  GitHub UI or with `gh release create`: immutable releases are on, so it locks
+  without binaries and burns the tag name (see CONTRIBUTING.md, "Building for
+  Release").
+- The release body is `.changes/<version>.md`, written by `prepare-release.yml`
+  and passed to GoReleaser with `--release-notes`. Never set
+  `changelog: {disable: true}` in `.goreleaser.yml`: that step also loads the
+  notes file, so the release would publish with an empty body. GoReleaser cuts
+  the body off at 125,000 bytes.
 - Cosign keyless signing uses GitHub OIDC. Verifiers MUST pass
   `--certificate-identity-regexp '^https://github\.com/genealogix/glx/\.github/workflows/release\.yml@refs/tags/'`
   and `--certificate-oidc-issuer 'https://token.actions.githubusercontent.com'`

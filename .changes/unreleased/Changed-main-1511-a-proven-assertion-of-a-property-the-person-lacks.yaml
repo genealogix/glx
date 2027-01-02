@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  **A proven assertion of a property the person lacks is shown** — `summary` lists it under Life Events, marked with its status and assertion; `vitals`, `publish` and the GEDCOM export use it as if the person carried it (an `occupation` assertion becomes `OCCU`). Rival values of a non-temporal property are left out.
+time: 2027-01-01T20:18:39Z
+custom:
+  Issue: "#1511"

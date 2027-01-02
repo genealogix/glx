@@ -27,6 +27,7 @@ docs/                # User docs, examples, GEDCOM spec PDFs, ADRs (docs/decisio
 website/             # VitePress documentation site
 tools/               # Go build/CI tooling (driftcheck, memcheck)
 scripts/             # Shell/Node CI helpers, git hooks, Claude Code hooks
+.changes/            # Changelog: unreleased fragments, one file per released version
 ```
 
 **Import path**: `glxlib "github.com/genealogix/glx/go-glx"` (named import for hyphen)
@@ -47,6 +48,7 @@ make check-schemas   # Validate JSON schema files
 make check-spec-schema-drift  # Spec field tables vs JSON schemas (required CI gate)
 make check-links     # Validate internal markdown links
 make check-memory-drift  # AGENTS.md/CLAUDE.md vs reality (paths, make targets, module path)
+make changelog-check # Validate changelog fragments (.changes/unreleased/)
 make check-docs-snippets  # YAML examples in docs/ and specification/ vs the glx validator
 make clean           # Remove build artifacts
 ```
@@ -88,11 +90,17 @@ Always push with `-u` flag. Retry up to 4 times with exponential backoff (2s, 4s
 
 ## Changelog
 
-- Update `CHANGELOG.md` for user-facing changes
-- Add to the `## [Unreleased]` section at the top (the latest tag is `git tag --sort=-v:refname | head -1`)
-- Subsections: Added, Changed, Fixed, Removed
-- Every entry MUST include an issue or PR reference — e.g. `(#123)`, `Fixes #123`, `Closes #123`, `(PR #456)`
-- **Feature branch hygiene**: `git fetch origin && git checkout origin/main -- CHANGELOG.md`, then re-add branch entries. Restore from the freshly fetched ref, not a local `main` that may be stale
+Source of truth: [Changelog Fragments](CONTRIBUTING.md#changelog-fragments). Changes are tracked as **changie fragments** (`.changes/unreleased/*.yaml`), one file per change — never by hand-editing `CHANGELOG.md` (#858). `CHANGELOG.md` is regenerated at release time and must not be edited directly; doing so reintroduces the merge-conflict class file-per-change was adopted to remove.
+
+- For each user-facing change, add a fragment. `make changelog` prompts, so agents run `changie new ... --interactive=false` as below, or write the YAML file by hand (`kind`, `body`, `time`, `custom.Issue`). Validate with `make changelog-check`. Kinds: Added, Changed, Deprecated, Removed, Fixed, Security (Keep a Changelog order).
+- Every fragment MUST carry an issue/PR reference in its required `Issue` field — e.g. `#123` or `PR #456`. `changie new` refuses to create one without it.
+  - Single ref: `changie new -k Added -b "Subject — detail." -m Issue="#123" --interactive=false`
+  - Multi-ref (commas) must use the env var, since `-m` comma-splits: `CHANGIE_CUSTOM_Issue="#41, #775" changie new -k Added -b "..." --interactive=false`
+- A change that breaks archives, the schema, the spec format or a public CLI/`go-glx` interface also gets `-m Breaking=yes`; it renders as `**Breaking:**` under its kind (#390).
+- **Before adding a fragment, grep `.changes/unreleased/` for a sibling fragment about the same feature and edit that one instead of creating a duplicate.** changie does not consolidate `add X` + `fix X` + `refine X` — it emits three bullets. Folding follow-ups into the original fragment is the contributor's job (the release-time `/compact-changelog` pass is the backstop, not a substitute).
+- A PR with no fragment fails the `fragments` check. For a change that is not user-facing, ask a maintainer for the `no-changelog` label instead of writing a filler fragment.
+- A branch that predates fragments and still edits `CHANGELOG.md`: merge `main`, restore the file with `git checkout origin/main -- CHANGELOG.md`, and move the entry to a fragment.
+- Never run `changie batch` or `changie merge` on a feature branch: that is release work (the `prepare-release` workflow).
 
 ## Go Conventions
 
@@ -133,7 +141,7 @@ Person, Event, Relationship, Place, Source, Citation, Repository, Media, Asserti
 3. Add the command to the relevant category in the `/cli` sidebar of `website/.vitepress/config.js` (groupings are editorial, not auto-generated)
 4. If the command warrants a walkthrough, update `docs/guides/hands-on-cli-guide.md`
 5. If it's a user-visible feature, add a one-liner to `glx/README.md` "## Features"
-6. Update `CHANGELOG.md` with an issue/PR reference
+6. Add a changie fragment for the change (`make changelog`) with an issue/PR reference
 
 **Add new entity type**: follow the checklist in `specification/AGENTS.md` (Go type, `GLXFile`, serializer, vocabulary, JSON schema, spec page, changelog).
 
@@ -145,6 +153,5 @@ Person, Event, Relationship, Place, Source, Citation, Repository, Media, Asserti
 ## Known Merge Conflicts
 
 - `glx/cli_commands.go` conflicts frequently — keep both commands when merging
-- `CHANGELOG.md` is marked `merge=union` in `.gitattributes`, so local `git merge`/`git rebase` auto-resolve its conflicts by keeping both sides. `union` is a git built-in — no `git config` step (unlike the `merge=glx` driver, see `docs/merge-driver.md`). Still read the result: union keeps both sides blindly, so merging a `main` that has just cut a release can land a branch entry *inside* the released section — the "Feature branch hygiene" step above is the fix. Entry order and headings may also need a tidy-up
-- GitHub's "Update branch" button and the auto-update bot use the server-side merges API, which ignores `.gitattributes` merge drivers. A CHANGELOG-only conflict reported on GitHub is resolved by merging `main` locally and pushing
+- `CHANGELOG.md` no longer conflicts: changes are file-per-change changie fragments (#858), and `CHANGELOG.md` itself is regenerated, never hand-edited on a branch
 - For worktrees: use `/tmp/glx-<name>`, build with `go build -o bin/glx ./glx`

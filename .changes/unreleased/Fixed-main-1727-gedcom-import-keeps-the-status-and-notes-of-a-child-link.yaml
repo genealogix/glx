@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **GEDCOM import keeps the status and notes of a child's link to a family** — `FAMC.STAT` (`proven`, `challenged`, `disproven`), its `PHRASE` and `FAMC.NOTE` were dropped without a warning, so a parent the file called challenged or disproven was imported like any other. They are now notes on the parent-child relationships, and GEDCOM export writes a parent-child relationship's notes back as `NOTE`s under `FAMC`, naming the parent when a note is not about both, or warns when it cannot tell which family they are about. `glx import` prints a warning for a link marked disproven.
+time: 2027-01-01T23:27:12Z
+custom:
+  Issue: "#1727"

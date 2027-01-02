@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  **New records get 8-character hex IDs** — `glx import`, `glx add`, `glx census add`, `glx serve --edit` and the source `glx link --create-source` makes now share one ID generator, and give IDs such as `person-a3f8d2c1`. Import used to count (`person-1`), so any two imports used the same IDs for different people; the other commands built IDs from names. `--id` is still used as typed, and IDs already in an archive do not change. Import derives its IDs from the contents of the file: the same file with the same `--platform` gives the same IDs, which sort in file order, and a changed file gives all new ones, so import a newer export into a new folder. `glx import` stops before writing into a folder that has other people, including one imported by an older version, unless `--add-to-existing` is given. The other commands use random IDs, so scripts should capture the ID that `glx add` prints instead of predicting it. `glx census add --verbose` lists new persons with their names. In the library, `ImportOptions.IDs` and `CensusOptions.IDs` take any `IDGenerator`, which receives the entity the ID is for; the counter fields of `ConversionContext` are gone.
+time: 2026-12-28T15:05:33Z
+custom:
+  Issue: "#1692"

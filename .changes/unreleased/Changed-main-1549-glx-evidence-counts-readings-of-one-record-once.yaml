@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  **`glx evidence` counts readings of one record once** — Citations of the same source at the same locator (a register entry transcribed twice) are one report, shown as "1 report (3 readings)"; `proof` lists them as "(cit-1), 3 readings" instead of "+2 more".
+time: 2027-01-01T20:18:36Z
+custom:
+  Issue: "#1549"

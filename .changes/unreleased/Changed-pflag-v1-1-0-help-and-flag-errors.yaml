@@ -1,0 +1,5 @@
+kind: Changed
+body: '**CLI help and flag errors change with pflag v1.1.0** — `--help` output now shows every boolean flag with its explicit value syntax, e.g. `-q, --quiet[=true|false]` and `-h, --help[=true|false]`, on every command; the generated pages under `docs/cli/` are regenerated to match. A bad value for a typed flag now reads `invalid argument "abc" for "-g, --generations" flag: must be an integer` instead of a raw `strconv` parse error, and a deprecated flag is reported under the name that was typed. Flag parsing is otherwise unchanged.'
+time: '2026-12-02T00:00:01Z'
+custom:
+  Issue: 'PR #1596'

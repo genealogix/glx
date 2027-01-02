@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  **`glx proof` lists only the searches that serve the question** — a research log serves the questions named in its `question` property, else those its subject implies (a marriage: marriage only, and children only when its `question` names them, since a search for a couple's marriage record does not test for children; a parent-child relationship: parentage for the child, children for the parent; a `possibly_same_person` link or no question: identity; an event: the question of its type, for its principals only, never a witness or informant). Other logs about the person are counted on one "Other research on this person" line and returned as `other_searches`. A coverage gap whose source type the question's searches covered is marked with their results (`searched`) and no longer heads the next steps; a census gap counts only searches for its year, a marriage-record gap only a log about that marriage, and a `not_searched` entry counts for nothing. Children are concluded absent only when every search came back `not_found`. The person's own probate is no longer a high-priority parentage gap.
+time: 2027-01-01T20:18:42Z
+custom:
+  Issue: "#1368"

@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  **A recorded age is checked and counted** — `glx analyze` reports an `age_at_event` that cannot be squared with the person's birth or baptism, allowing for the age's own precision (a day for `80y 5m 14d`, a year for `80y`, a further year either way for `about 80`), for a few days' difference in how months and days were counted, for the days between birth and baptism, and for the days between a death and its burial. `vitals` and `summary` show a death worked out from an age at burial when no death date is recorded ("on or before July 14, 1774 (derived: aged 80y 5m 14d at burial on 1774-07-17, counted from baptism)"), and a birth worked out from an age when neither birth nor baptism is recorded (only "on or before" a day when the age is a lower bound such as `> 21y`). A Julian baptism is converted before the age is counted.
+time: 2027-01-01T20:18:31Z
+custom:
+  Issue: "#1589"

@@ -1,0 +1,5 @@
+kind: Fixed
+body: '**`website` dev dependency `minimatch` bumped 11.0.10 → 11.0.25 to clear the `npm audit` CI gate** — For [GHSA-p9q2-3w37-w9wr](https://github.com/advisories/GHSA-p9q2-3w37-w9wr), a moderate CPU denial of service reached only through ESLint, which was failing npm Audit (website) on every pull request. The `overrides` floor rises to match.'
+time: '2026-12-30T00:00:03Z'
+custom:
+  Issue: 'PR #1712'

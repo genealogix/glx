@@ -1,0 +1,5 @@
+kind: Changed
+body: '**Node.js 26 LTS, from one file** — CI reads the Node version from a new `.node-version` file instead of four workflow settings, and moves from 24 to 26.15.1. The dev container moves with it, to version 2 of the Node Feature.'
+time: '2027-01-02T08:00:00Z'
+custom:
+  Issue: '#1724'

@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  **CLI output snapshot tests** — `TestReadCommands_OutputSnapshots` in `glx/e2e` pins the complete stdout of 21 read commands against `basic-family`, in text form and, for the 9 that have one, JSON form, under `glx/e2e/testdata/snapshots/`. Any change to wording, layout, order or JSON shape fails the test until the snapshots are regenerated with `go test ./glx/e2e/ -run TestReadCommands_OutputSnapshots -update` and the diff reviewed.
+time: 2026-12-06T14:09:07Z
+custom:
+  Issue: "#301"

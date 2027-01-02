@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **`website` dev dependency `vite` bumped 8.3.5 → 8.3.8 to clear the `npm audit` CI gate** — Lockfile-only bump for [GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7), a critical advisory against a Vite development server exposed to the network, which was failing npm Audit (website) on `main`.
+time: 2026-12-24T02:44:08Z
+custom:
+  Issue: "PR #1680"

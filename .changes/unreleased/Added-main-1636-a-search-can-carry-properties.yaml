@@ -1,0 +1,5 @@
+kind: Added
+body: '**A search can carry `properties`** — Each search inside a research log now takes an optional `properties` map, the same vocabulary-extensible metadata the log itself carries, for facts about one attempt: how it was run, what it covered, who reviewed it. There is no search property vocabulary yet, so keys are not validated. `glx add search` and `glx add research-log` gain a repeatable `--property key=value`; a key given twice is refused.'
+time: '2026-12-30T00:00:00Z'
+custom:
+  Issue: '#1636'

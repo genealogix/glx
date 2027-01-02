@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  **`glx set research-log`** — Change an existing research log's status, conclusions, properties or notes in place, keeping its searches, leads and every other field. Only the log's file is rewritten, at the YAML level, so its comments, quoting and key order survive. `--status ""` and `--conclusions ""` remove the field, `--property key=value` sets one property, `--unset-property key` removes one (naming one the log lacks is an error), and `--note` appends. The first `glx set` subcommand: the rest of #1469 (participants, assertions, names) can follow the same pattern.
+time: '2027-01-01T00:00:01Z'
+custom:
+  Issue: '#1469'

@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  GEDCOM import keeps the date of each occupation, religion, education, nationality, caste and national ID entry, even when the same value appears more than once.
+time: 2027-01-01T21:34:07Z
+custom:
+  Issue: "#1711"

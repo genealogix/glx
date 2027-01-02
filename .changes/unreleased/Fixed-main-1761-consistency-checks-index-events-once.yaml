@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **`glx analyze --check consistency` no longer slows with the square of the archive** — The checks read every event again for each person, and two checks new in this release doubled the time. They now index events and assertions once: an archive of 2,000 people takes half a second instead of more than 20. Findings are unchanged.
+time: 2027-01-02T07:11:00Z
+custom:
+  Issue: '#1761'

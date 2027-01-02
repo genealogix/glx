@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  **`glx proof --question identity` weighs everything recorded about the person** — their own assertions of any property, the events they take part in, in any role, and their `possibly_same_person` links: a disproven one names the namesake they are distinguished from, an accepted one the same person, and an open one is a conflict. Besides open links, only a conflict in the person's own birth or death, or in a fact that holds one value, makes identity CONFLICTED: an event they only attended, their marriage, and descriptions, roles or occupations do not.
+time: 2027-01-01T20:18:43Z
+custom:
+  Issue: "#1508"
