@@ -427,9 +427,6 @@ type ConversionContext struct {
 	// Family structure mapping (FAM XRef -> parent IDs)
 	FamilyParentsMap map[string][]string
 
-	// placeLevels is the level each created place was typed from, by place ID.
-	placeLevels map[string]int
-
 	// ids hands out the IDs of the entities the import creates; idErr is the
 	// first failure to do so. See newID.
 	ids   *EntityIDAllocator
@@ -452,6 +449,9 @@ type ConversionContext struct {
 
 	// Statistics
 	Stats ImportStatistics
+
+	// placeLevels is the level each created place was typed from, by place ID.
+	placeLevels map[string]int
 }
 
 // ExtensionSchema represents a GEDCOM 7.0 extension schema
