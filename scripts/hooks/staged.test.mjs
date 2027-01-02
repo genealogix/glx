@@ -73,6 +73,19 @@ test('Go snapshot uses staged content and staged version pin', t => {
   assert.equal(existsSync(join(f.dir, '.git/glx-lint-snapshot')), false)
 })
 
+for (const [key, value] of [['core.autocrlf', 'true'], ['core.eol', 'crlf']]) {
+  test(`Go snapshot keeps staged line endings with ${key}=${value}`, t => {
+    const f = goFixture(t)
+    f.put('.gitattributes', '*.go text\n')
+    f.put('pkg/keep.go', 'package pkg\n// staged\n')
+    f.git('add', '.gitattributes', 'pkg/keep.go')
+    f.git('config', key, value)
+    const result = f.hook()
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(readFileSync(join(f.dir, 'source'), 'utf8'), 'package pkg\n// staged\n')
+  })
+}
+
 test('Go findings committed with hooks skipped remain in the branch diff', t => {
   const f = goFixture(t)
   f.put('pkg/keep.go', 'package pkg\n// branch change\n')
