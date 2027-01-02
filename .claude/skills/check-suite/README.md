@@ -17,17 +17,13 @@ No LLM runs in CI. Run a skill locally, and when one keeps finding the same kind
 - **`findings.schema.json`**: the shape of the `findings-json` block that ends every report. Nothing reads these blocks automatically yet; #796 proposes to.
 - **`severity-rubric.md`**: what `critical`, `major`, `minor` and `info` mean.
 
-Skills refer to these two files instead of repeating them. Two things are left to each skill:
-
-- `category` is a free-form string. Each `SKILL.md` lists its own categories and their default severity.
-- `location` (`go_line`/`schema_line`) is optional. Only `check-code-drift` uses it.
+Skills refer to these two files instead of repeating them. `category` is a free-form string: each `SKILL.md` lists its own categories and their default severity.
 
 ## Conventions
 
-- **`validator_caught` and `llm_only` are opposites.** Exactly one is `true`; the schema enforces it.
-- **A check that cannot run** (a missing tool or dependency) is one `validator_unavailable` finding with severity `info`, `validator_caught: false` and `llm_only: true`. No validator caught anything, and the schema has no third choice.
+- **A check that cannot run** (a missing tool or dependency) is one `validator_unavailable` finding with severity `info` and `validator_caught: false`.
 - **A clean check goes in `positive_notes`**, not in `findings`.
-- **Drift that an open issue already tracks is left out of `findings`** and counted in `suppressed_as_duplicate_of_known_issue`.
+- **Drift that an open issue already tracks is left out of `findings`** and its issue number is listed in `suppressed_issues`.
 
 ## Frontmatter
 

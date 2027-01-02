@@ -1,19 +1,14 @@
-# Shared severity rubric — `check-*` drift suite
+# Severity rubric
 
-Single source of truth for severity across **all five** `check-*` skills. Each skill references this file instead of defining its own scale, so `critical | major | minor | info` mean the same thing everywhere and the `findings-json` `severity` enum is consistent.
+What the four levels mean in the five `check-*` skills and in `tools/driftcheck`. Each `SKILL.md` has a table that gives its own categories a default level.
 
-## Levels
+| Level | Meaning | Examples |
+|-------|---------|----------|
+| **critical** | Valid data is rejected, or data is lost or corrupted. | The specification has a field that a schema with `additionalProperties: false` lacks. A schema requires a field that the specification says is optional. A GEDCOM export drops a value. |
+| **major** | Users or tools are misled, or a documented contract is broken, but no data is lost. | The docs describe a command that was removed. A CLI or YAML example does not work. Validation enforces a rule that the specification does not state. An optional Go field has no `omitempty`. |
+| **minor** | Worth fixing, safe to defer. | A broken link or heading anchor. A page missing from the website navigation. |
+| **info** | Nothing to fix yet: a harmless difference, a check that could not run, or a finding you could not confirm. | A Go comment worded differently from the schema description. |
 
-| Level | Meaning | Rule of thumb |
-|-------|---------|---------------|
-| **critical** | Drift that makes previously-valid data invalid, or makes the validator reject valid data. Silent data loss / corruption. | A field exists in spec but is missing from a schema with `additionalProperties: false`, **or** a schema marks a field `required` that the spec says is optional → either way the validator rejects archives the spec says are valid. Ship-blocker. |
-| **major** | Drift that misleads users or tools, or breaks a documented contract, but does not corrupt data. | Documentation describes a removed/renamed command; a CLI example that no longer runs. |
-| **minor** | Cosmetic or low-impact inconsistency. Correct to fix, safe to defer. | Description wording mismatch; an omitted `omitempty`; stale-but-harmless cross-reference. |
-| **info** | Not drift. An idiomatic/intentional difference, or a positive confirmation. Also the **default when uncertain**. | A field deliberately absent from a derived doc. Prefer `info` over guessing a higher level. |
-
-## Assignment principles
-
-1. **Severity is per finding *category*, not global.** Each skill's `SKILL.md` carries a small table mapping its categories → default severity, using only the four levels above.
-2. **Default to `info` when uncertain.** A false `critical` costs more reviewer trust than a missed `minor`. (#676 false-positive-reduction.)
-3. **`additionalProperties: false` raises the stakes.** Any field-presence drift on a schema with `additionalProperties: false` is at least **major**, and **critical** if it means valid data is rejected.
-4. **Deterministic-caught ≠ free.** If a deterministic check (`glx validate`, `validate-schemas.mjs`, CI) already flags it, set `validator_caught: true` — but keep the finding so the report is complete; severity is unchanged by who caught it.
+- **When uncertain, use `info`**, and say in `message` what would settle it. A false `critical` costs more trust than a missed `minor`.
+- **Who found it does not change the level.** Report what a deterministic check already caught at the same level, with `validator_caught: true`.
+- **`make check-code-drift` fails on `critical` and `major`.**

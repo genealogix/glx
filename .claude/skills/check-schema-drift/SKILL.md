@@ -49,7 +49,7 @@ make check-schemas
 ```
 
 - **Clean:** go on to step 3. A clean result never means a schema can be skipped.
-- **Failure:** report each one with `validator_caught: true` and `llm_only: false`, then go on.
+- **Failure:** report each one with `validator_caught: true`, then go on.
 - **Cannot run:** record one `validator_unavailable` finding as described in `.claude/skills/check-suite/README.md`, then go on. `make check-schemas` needs `make deps-spec` once per clone.
 
 ## Step 3 — Compare each schema with its page
@@ -105,7 +105,7 @@ Compare the findings with the open issues:
 gh issue list -R genealogix/glx --state open --limit 1000 --json number,title --jq '.[] | "#\(.number) \(.title)"'
 ```
 
-If an open issue already covers a finding, leave it out of `findings` and count it in `suppressed_as_duplicate_of_known_issue`.
+If an open issue already covers a finding, leave it out of `findings` and add the issue number to `suppressed_issues`.
 
 ## Categories
 
@@ -146,20 +146,13 @@ First a short human-readable report: the commit, the number of schemas checked, 
       "category": "field_presence",
       "message": "The specification documents `age` on a tally row; the schema lacks it and sets additionalProperties: false, so valid archives are rejected.",
       "fix": "Add `age` to the tally row's properties.",
-      "validator_caught": false,
-      "llm_only": true
+      "validator_caught": false
     }
   ],
   "positive_notes": [
     "citation.schema.json: types and constraints match the specification"
   ],
-  "summary": {
-    "critical": 1,
-    "major": 0,
-    "minor": 0,
-    "info": 0,
-    "suppressed_as_duplicate_of_known_issue": 0
-  }
+  "suppressed_issues": []
 }
 ```
 
