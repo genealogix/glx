@@ -1,5 +1,5 @@
 # GENEALOGIX Makefile
-.PHONY: help check build build-cli build-website install-deps install-hooks lint lint-fix lint-codeowners lint-workflows fix fix-diff test test-verbose test-race test-coverage bench mod-tidy mod-verify tidy-check ci-tools-tidy-check clean fmt check-schemas check-spec-schema-drift check-drift-allowlist check-code-drift check-memory-drift test-scripts check-links validate-examples docs-cli release-snapshot vulncheck gosec license-check changelog changelog-check
+.PHONY: help check build build-cli build-website install-deps install-hooks lint lint-fix lint-codeowners lint-workflows fix fix-diff test test-verbose test-race test-coverage bench mod-tidy mod-verify tidy-check ci-tools-tidy-check clean fmt check-schemas check-spec-schema-drift check-code-drift check-memory-drift test-scripts check-links validate-examples docs-cli release-snapshot vulncheck gosec license-check changelog changelog-check
 
 .DEFAULT_GOAL := help
 
@@ -44,7 +44,7 @@ install-hooks: ## Install lefthook git pre-commit hooks (run once per clone)
 	"$$LEFTHOOK" install
 
 ## Verification
-check: tidy-check ci-tools-tidy-check lint lint-codeowners test check-schemas check-spec-schema-drift check-drift-allowlist check-code-drift check-memory-drift test-scripts check-links validate-examples changelog-check ## Run all checks (mirrors CI)
+check: tidy-check ci-tools-tidy-check lint lint-codeowners test check-schemas check-spec-schema-drift check-code-drift check-memory-drift test-scripts check-links validate-examples changelog-check ## Run all checks (mirrors CI)
 	@echo "All checks passed."
 
 ## Build
@@ -199,9 +199,6 @@ check-schemas: ## Validate JSON schema files
 check-spec-schema-drift: export DRIFT_STRICT := 1
 check-spec-schema-drift: ## Fail on spec field-table vs JSON-schema drift (the CI gate)
 	@node scripts/drift-checks/spec-schema-drift.mjs
-
-check-drift-allowlist: ## Validate .claude/drift-allowlist.yaml against its schema
-	@node specification/validate-drift-allowlist.mjs
 
 check-code-drift: ## Deterministically detect go-glx type vs JSON-schema drift
 	@go run ./tools/driftcheck

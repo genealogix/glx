@@ -1,0 +1,5 @@
+kind: Removed
+body: '**`memcheck` no longer reads an allowlist** — `.claude/memory-drift-allowlist.yaml` never existed, so the code that read it is removed, with the `-allowlist` and `-v` flags.'
+time: '2027-01-02T06:37:56Z'
+custom:
+  Issue: 'PR #1750'

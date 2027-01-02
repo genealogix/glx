@@ -1,0 +1,5 @@
+kind: Removed
+body: '**The drift allowlist is gone** — `.claude/drift-allowlist.yaml`, its schema, its validator and `make check-drift-allowlist` are removed, with the `-allowlist` and `-v` flags of `tools/driftcheck`. Its only entry suppressed nothing.'
+time: '2027-01-02T06:37:55Z'
+custom:
+  Issue: 'PR #1749'

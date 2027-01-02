@@ -24,9 +24,6 @@ import (
 	glxlib "github.com/genealogix/glx/go-glx"
 )
 
-// participantContextEvent is the applies_to value of roles meant for events.
-const participantContextEvent = "event"
-
 type placeOptionDTO struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
@@ -66,12 +63,13 @@ func (s *viewerServer) placeLabel(id string) string {
 	return strings.Join(names, ", ")
 }
 
-// eventRoles returns the participant roles that fit an event. A role without
-// applies_to fits every context, as `glx validate` reads it.
-func eventRoles(roles map[string]*glxlib.VocabularyEntry) map[string]*glxlib.VocabularyEntry {
+// rolesFor returns the participant roles that fit a context, an event or a
+// relationship. A role without applies_to fits both, as `glx validate` reads
+// it.
+func rolesFor(context string, roles map[string]*glxlib.VocabularyEntry) map[string]*glxlib.VocabularyEntry {
 	out := make(map[string]*glxlib.VocabularyEntry, len(roles))
 	for key, entry := range roles {
-		if entry == nil || len(entry.AppliesTo) == 0 || slices.Contains(entry.AppliesTo, participantContextEvent) {
+		if entry == nil || len(entry.AppliesTo) == 0 || slices.Contains(entry.AppliesTo, context) {
 			out[key] = entry
 		}
 	}

@@ -50,7 +50,7 @@ func (s severity) fails() bool {
 	return s == severityMajor
 }
 
-// kind names the assertion that drifted, for grouping and allowlist matching.
+// kind names the assertion that drifted, for grouping.
 type kind string
 
 const (
@@ -63,8 +63,7 @@ const (
 // repository on disk.
 type finding struct {
 	// File is the memory file the reference lives in, repo-relative with forward
-	// slashes (e.g. "AGENTS.md", "go-glx/AGENTS.md"). Used for display and
-	// allowlist matching.
+	// slashes (e.g. "AGENTS.md", "go-glx/AGENTS.md"). Used for display.
 	File string
 	// Line is the 1-based line of the reference in File.
 	Line int
@@ -72,8 +71,8 @@ type finding struct {
 	Kind kind
 	// Severity gates the exit code; see severity.fails.
 	Severity severity
-	// Token is the offending reference, verbatim, used for display and allowlist
-	// matching (e.g. "testdata/gedcom/shakespeare.ged", "make frobnicate").
+	// Token is the offending reference, verbatim, used for display
+	// (e.g. "testdata/gedcom/shakespeare.ged", "make frobnicate").
 	Token string
 	// Message is a human-readable explanation of the drift.
 	Message string

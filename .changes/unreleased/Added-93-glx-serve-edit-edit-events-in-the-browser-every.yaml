@@ -1,0 +1,5 @@
+kind: Added
+body: '**`glx serve --edit`: edit events in the browser** — Every event on a profile gains an *Edit* link: title, type, date, place, notes, and the people who took part with their roles. Only the file that holds the event is rewritten, and only the fields that changed: comments, key order, other records in the file and what the form does not show (a participant''s age, a household tally) are kept. Removing a participant who has such details recorded asks first. An edit is refused with a conflict if the file changed since the form loaded. With `--commit` it is recorded with a message such as `Edit event: Jane Webb (birth)`. Assertions about the event are not changed, and the form says so when there are any.'
+time: '2027-01-02T06:37:54Z'
+custom:
+  Issue: '#93'

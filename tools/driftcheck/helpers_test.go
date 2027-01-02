@@ -80,15 +80,10 @@ func TestBuildReportDriftPath(t *testing.T) {
 		{Severity: severityMinor, Entity: "Gamma", Category: "X", Message: "m3"},
 		{Severity: severityInfo, Entity: "Gamma", Category: "Y", Message: "m4"},
 	}
-	supp := []suppression{{
-		finding: finding{Severity: severityMajor, Symbol: "A.b"},
-		entry:   allowlistEntry{Reason: "by design"},
-	}}
-	out := buildReport(findings, supp, 35, true)
+	out := buildReport(findings, 35)
 	for _, want := range []string{
 		"Drift detected: 4", "## Beta", "## Gamma", "m1", "m4",
 		"Summary: 1 critical, 1 major, 1 minor, 1 info",
-		"1 suppressed", "Suppressed by .claude/drift-allowlist.yaml", "by design",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("report missing %q:\n%s", want, out)
@@ -97,7 +92,7 @@ func TestBuildReportDriftPath(t *testing.T) {
 }
 
 func TestBuildReportCleanPath(t *testing.T) {
-	out := buildReport(nil, nil, 35, false)
+	out := buildReport(nil, 35)
 	if !strings.Contains(out, "No drift detected") {
 		t.Fatalf("expected clean report, got %s", out)
 	}

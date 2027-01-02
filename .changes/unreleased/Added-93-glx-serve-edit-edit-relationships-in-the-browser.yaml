@@ -1,0 +1,5 @@
+kind: Added
+body: '**`glx serve --edit`: edit relationships in the browser** — In edit mode every profile lists the relationships the person is in, each with an *Edit* link: type, the people and their roles, the events that started and ended it, and notes. As for events, only the file that holds the relationship is rewritten and only what changed in it, so comments and what the form does not show (`started_on`, a participant''s name as recorded) are kept, and the edit is refused with a conflict if the file changed since the form loaded. An edit is also refused if it would repeat another relationship, leave fewer than two people (one for a couple), or add someone already in it. With `--commit` it is recorded with a message such as `Edit relationship: Robert Webb, Mary Lane (marriage)`. In the event form, a recorded place that the archive does not define is now shown instead of being cleared on save.'
+time: '2027-01-02T06:37:53Z'
+custom:
+  Issue: '#93'
