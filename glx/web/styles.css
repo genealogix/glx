@@ -155,6 +155,8 @@ select { padding: 0.4rem 0.6rem; border: 1px solid var(--border); border-radius:
 /* Editing (glx serve --edit) */
 .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
 .btn.primary:hover { background: var(--accent); filter: brightness(1.1); }
+.btn.danger { color: #b42318; border-color: #fecdca; margin-left: auto; }
+.btn.danger:hover { background: #fef3f2; }
 .btn:disabled { opacity: 0.5; cursor: default; }
 .edit-form .error { margin-bottom: 1rem; }
 .field-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0.75rem 1rem; margin-bottom: 1rem; }
