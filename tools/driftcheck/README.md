@@ -39,33 +39,20 @@ It deliberately does **not** check value constraints (`minLength`, `pattern`,
 two-layer validator, and asserting on them here would produce false positives.
 Anything ambiguous is left to the LLM `check-code-drift` skill.
 
-## Allowlist
+## By-design differences
 
-Known, by-design drift is suppressed by reading
-[`.claude/drift-allowlist.yaml`](../../.claude/drift-allowlist.yaml). A finding
-is suppressed when its `file` matches and, within the same owning type, the
-entry's qualified `symbol` matches the finding exactly, or the entry's symbol
-leaf matches the finding's Go field name or yaml tag, or the entry's `yaml_tag`
-matches the finding's yaml tag.
-
-Note that Go-field-name ↔ yaml-tag aliasing is not automatic: a "missing Go
-field" finding (a schema property with no Go counterpart) carries only the yaml
-tag, so an entry whose Go-field name differs from the property name must set
-`yaml_tag` to suppress it — exactly what the `GLXFile.ImportMetadata` entry does
-with `yaml_tag: metadata`.
-
-Run `go run ./tools/driftcheck -v` to list which findings the allowlist
-suppressed.
+There is no suppression list. When Go and the schema differ on purpose, teach the
+comparison the rule, as `compare.go` does for `NoteList` and `EntityRef` and
+`bindings.go` does for `VocabularyEntry`, with a comment that says why and a test.
 
 ## Layout
 
 | File | Responsibility |
 |------|----------------|
-| `main.go` | I/O: locate repo root, read schemas + allowlist, write report, set exit code |
+| `main.go` | I/O: locate repo root, read schemas, write report, set exit code |
 | `schema.go` | JSON Schema model + cross-file / JSON-pointer `$ref` resolution |
 | `compare.go` | Pure reflection-based comparison engine (no I/O) |
 | `bindings.go` | Maps each `go-glx` type to its schema location; the `VocabularyEntry` union |
-| `allowlist.go` | Parse and match `.claude/drift-allowlist.yaml` |
 | `report.go` | Render the human-readable report |
 
 `TestRealTreeHasNoDrift` runs the full pipeline against the committed schemas

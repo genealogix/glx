@@ -99,7 +99,7 @@ The schemas use JSON Schema 2020-12: write fixes with `$defs` and `dependentRequ
 
 ## Step 4 — Drop findings already tracked
 
-Leave out a finding that matches an entry in `.claude/drift-allowlist.yaml` by file and symbol. Do not add entries yourself. Then compare the rest with the open issues:
+Compare the findings with the open issues:
 
 ```bash
 gh issue list -R genealogix/glx --state open --limit 1000 --json number,title --jq '.[] | "#\(.number) \(.title)"'
