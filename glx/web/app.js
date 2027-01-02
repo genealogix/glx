@@ -659,13 +659,32 @@ function assertionsNote(count, what) {
     `The archive has ${count === 1 ? "an assertion" : `${count} assertions`} about this ${what}. Saving here does not change ${count === 1 ? "it" : "them"}.`);
 }
 
+// removeRecordButton removes the event or relationship whose edit form it is in.
+function removeRecordButton(what, url, state, back) {
+  return h("button", {
+    class: "btn danger", type: "button",
+    onclick: async (e) => {
+      const button = e.currentTarget;
+      if (!window.confirm(`Remove this ${what} from the archive? Everything recorded in it is removed, including anything this form does not show. The people stay.`)) return;
+      button.disabled = true;
+      try {
+        await apiSend("DELETE", url, { version: state.version });
+        navigate(back);
+      } catch (err) {
+        formError(button.form).textContent = err.message || String(err);
+        button.disabled = false;
+      }
+    },
+  }, `Remove ${what}`);
+}
+
 // recordForm wraps an event's or relationship's fields with its buttons. body
 // builds the request; what it throws is shown in the form.
-function recordForm(contents, submitLabel, addButton, back, body, onSubmit) {
+function recordForm(contents, submitLabel, extraButtons, back, body, onSubmit) {
   const submit = h("button", { class: "btn primary", type: "submit" }, submitLabel);
   const form = h("form", { class: "panel edit-form" },
     contents,
-    h("div", { class: "toolbar" }, submit, addButton, h("a", { class: "btn", href: back }, "Cancel")));
+    h("div", { class: "toolbar" }, submit, h("a", { class: "btn", href: back }, "Cancel"), extraButtons));
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     submit.disabled = true;
@@ -683,7 +702,7 @@ function recordForm(contents, submitLabel, addButton, back, body, onSubmit) {
 // eventForm renders the event form shared by "add" and "edit". state is the
 // server's form state, or for a new event just the participant whose page it
 // was opened from.
-function eventForm(state, { options, persons, places }, submitLabel, back, onSubmit) {
+function eventForm(state, { options, persons, places }, submitLabel, back, onSubmit, removeButton) {
   const editing = state.id !== undefined;
   const title = editing ? h("input", { type: "text", value: state.title }) : null;
   const type = choice(options.eventTypes, state.type);
@@ -707,7 +726,7 @@ function eventForm(state, { options, persons, places }, submitLabel, back, onSub
       field("Place", place.input), place.list),
     people.box,
     noteFields(notes),
-  ], submitLabel, people.addButton, back, () => {
+  ], submitLabel, [people.addButton, removeButton], back, () => {
     const body = { type: type.value, date: date.value, placeId: place.value(), participants: people.values() };
     const texts = notes.map((box) => box.value);
     return editing ? { ...body, title: title.value, notes: texts } : { ...body, notes: texts[0] };
@@ -748,7 +767,8 @@ async function viewEditEvent(id, personId) {
     h("div", { class: "crumbs" }, h("a", { href: back }, person ? person.name : "People"), " / Edit event"),
     h("h1", null, "Edit event"),
     h("p", { class: "subtitle" }, `Saves to ${state.file}`),
-    eventForm(state, choices, "Save", back, (body) => apiSend("PUT", url, { version: state.version, ...body }))));
+    eventForm(state, choices, "Save", back, (body) => apiSend("PUT", url, { version: state.version, ...body }),
+      removeRecordButton("event", url, state, back))));
 }
 
 // viewEditRelationship edits a recorded relationship. personId is whose page it
@@ -786,7 +806,7 @@ async function viewEditRelationship(id, personId) {
         field("Ended with (event)", end.input), end.list),
       rows.box,
       noteFields(notes),
-    ], "Save", rows.addButton, back, () => ({
+    ], "Save", [rows.addButton, removeRecordButton("relationship", url, state, back)], back, () => ({
       version: state.version,
       type: type.value,
       startEventId: start.value(),
