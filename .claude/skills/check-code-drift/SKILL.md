@@ -169,7 +169,7 @@ Structural findings keep the severity `make check-code-drift` gave them, with ca
 | `gedcom_converter` | Renamed schema field still read/written under old name | critical |
 | `gedcom_converter` | Added schema field with zero `gedcom_*.go` references — verify intentionally not exported | info |
 | `validation` | Spec requires constraint neither JSON schema nor Go enforces | major |
-| `validation` | Go enforces constraint not documented in spec | minor |
+| `validation` | Go enforces constraint not documented in spec | major |
 | `documentation` | Go comment doesn't match schema description | info |
 
 When uncertain about category or severity, use `info`. A false `critical` costs more reviewer trust than a missed `minor`.
