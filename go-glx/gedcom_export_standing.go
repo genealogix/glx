@@ -401,6 +401,23 @@ type childLink struct {
 	parentsIn map[int][]string
 }
 
+// isPlaceable reports whether the link's notes have a certain place: it is in
+// some family, and in only one for each of its parents. Two step-parents named
+// together are each in their own.
+func (l *childLink) isPlaceable() bool {
+	seen := make(map[string]bool)
+	for _, parentIDs := range l.parentsIn {
+		for _, parentID := range parentIDs {
+			if seen[parentID] {
+				return false
+			}
+			seen[parentID] = true
+		}
+	}
+
+	return len(seen) > 0
+}
+
 // hasParent reports whether the link is to the given parent.
 func (l *childLink) hasParent(parentID string) bool {
 	for _, parentIDs := range l.parentsIn {
@@ -463,21 +480,33 @@ func addParentageNotes(childID string, families []*ExportFamily, relIDs []string
 	placed := make([][]*famcNote, len(families))
 	var unplaced []*childLink
 	for _, link := range links {
-		if len(link.parentsIn) != 1 {
+		if !link.isPlaceable() {
 			unplaced = append(unplaced, link)
 
 			continue
 		}
+		repeated := false
 		for i, parentIDs := range link.parentsIn {
-			if placeLinkNotes(&placed[i], link.notes, parentIDs) {
-				expCtx.addExportWarning(EntityTypeRelationships, link.relID,
-					"notes not exported separately: another link to the same parent has the same note under this FAMC")
-			}
+			repeated = placeLinkNotes(&placed[i], link.notes, parentIDs) || repeated
+		}
+		if repeated {
+			expCtx.addExportWarning(EntityTypeRelationships, link.relID,
+				"notes not exported separately: another link to the same parent has the same note under this FAMC")
 		}
 	}
 	lost := matchUnplacedNotes(placed, unplaced)
+	isStepFamily := make([]bool, len(families))
+	for i, family := range families {
+		isStepFamily[i] = familyHasStepParent(childID, family, expCtx)
+	}
 	for _, link := range unplaced {
-		if lost[link.relID] {
+		if len(lost[link.relID]) == 0 {
+			continue
+		}
+		if i, ok := familyBesideStepFamilies(link, links, isStepFamily); ok {
+			texts := slices.DeleteFunc(slices.Clone(link.notes), func(text string) bool { return !lost[link.relID][text] })
+			placeLinkNotes(&placed[i], texts, link.parentsIn[i])
+		} else {
 			expCtx.addExportWarning(EntityTypeRelationships, link.relID,
 				"notes not exported: they fit no single FAMC link of the child")
 		}
@@ -491,6 +520,34 @@ func addParentageNotes(childID string, families []*ExportFamily, relIDs []string
 			})
 		}
 	}
+}
+
+// familyBesideStepFamilies returns the one family of a link that the child did
+// not join through a step-parent: a birth mother's link is about the birth
+// family, though she is in the stepfather's too. It reports false when there is
+// no such family or several, or when a parent has another link, which could be
+// the one that belongs there.
+func familyBesideStepFamilies(link *childLink, links []*childLink, isStepFamily []bool) (int, bool) {
+	found := -1
+	for i := range link.parentsIn {
+		if isStepFamily[i] {
+			continue
+		}
+		if found >= 0 {
+			return 0, false
+		}
+		found = i
+	}
+	if found < 0 {
+		return 0, false
+	}
+	for _, other := range links {
+		if other != link && slices.ContainsFunc(link.parentsIn[found], other.hasParent) {
+			return 0, false
+		}
+	}
+
+	return found, true
 }
 
 // placeLinkNotes adds a link's notes to those of the one FAMC it belongs to. It
@@ -516,13 +573,21 @@ func placeLinkNotes(placed *[]*famcNote, texts, parentIDs []string) bool {
 // such as those of a mother with two husbands. Import puts a FAMC's notes on
 // both parents' links, so such a link belongs where the other parent's link has
 // placed the same text, provided there are enough links for all those families.
-// It returns the relationships that have a note it could not match.
-func matchUnplacedNotes(placed [][]*famcNote, unplaced []*childLink) map[string]bool {
-	lost := make(map[string]bool)
+// It returns the notes it could not match, by relationship ID and text.
+func matchUnplacedNotes(placed [][]*famcNote, unplaced []*childLink) map[string]map[string]bool {
+	lost := make(map[string]map[string]bool)
+	lose := func(link *childLink, texts ...string) {
+		if lost[link.relID] == nil {
+			lost[link.relID] = make(map[string]bool)
+		}
+		for _, text := range texts {
+			lost[link.relID][text] = true
+		}
+	}
 	waiting := make(map[parentNote][]*childLink)
 	for _, link := range unplaced {
-		if len(link.parentsIn) == 0 && len(link.notes) > 0 {
-			lost[link.relID] = true
+		if len(link.parentsIn) == 0 {
+			lose(link, link.notes...)
 		}
 		parentIDs := make(map[string]bool)
 		for _, inFamily := range link.parentsIn {
@@ -554,7 +619,7 @@ func matchUnplacedNotes(placed [][]*famcNote, unplaced []*childLink) map[string]
 			note.parents[key.parentID] = true
 		}
 		for _, link := range links[matched:] {
-			lost[link.relID] = true
+			lose(link, key.text)
 		}
 	}
 
@@ -646,7 +711,8 @@ func findFamcNote(notes []*famcNote, text string) *famcNote {
 // parentsLinkedInFamily returns the parents through whom a relationship places
 // the child in the family, or nil when it places the child elsewhere: a couple
 // who share only one parent with this family are the child's other FAMC. A FAM
-// holds two parents, so two matches are enough.
+// holds two parents, so two matches are enough. Step-parents named together are
+// no couple: each is filed beside the parent they married, so one is enough.
 func parentsLinkedInFamily(relID, childID string, family *ExportFamily, expCtx *ExportContext) []string {
 	parentIDs, _ := extractParentChildIDs(expCtx.GLX.Relationships[relID])
 	linked := 0
@@ -660,7 +726,11 @@ func parentsLinkedInFamily(relID, childID string, family *ExportFamily, expCtx *
 			inFamily = append(inFamily, parentID)
 		}
 	}
-	if len(inFamily) < min(linked, 2) {
+	needed := min(linked, 2)
+	if expCtx.GLX.Relationships[relID].Type == RelationshipTypeStepParent {
+		needed = min(linked, 1)
+	}
+	if len(inFamily) < needed {
 		return nil
 	}
 

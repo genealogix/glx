@@ -157,11 +157,10 @@ func reconstructFamilies(expCtx *ExportContext) {
 			)
 		}
 		for _, childID := range family.ChildIDs {
-			pedi := family.ChildPedigrees[childID]
 			expCtx.PersonChildFamilies[childID] = append(
 				expCtx.PersonChildFamilies[childID], childFamilyRef{
 					FamilyXRef: xref,
-					Pedigree:   pedi,
+					Pedigree:   familyPedigree(childID, family, expCtx),
 					Standing:   parentageStandingRecords(childID, family, parentRelsByChild[childID], expCtx),
 				},
 			)
@@ -205,8 +204,9 @@ func exportFamily(family *ExportFamily, expCtx *ExportContext) *GEDCOMRecord {
 	for _, childID := range family.ChildIDs {
 		if xref, ok := expCtx.PersonXRefMap[childID]; ok {
 			record.SubRecords = append(record.SubRecords, &GEDCOMRecord{
-				Tag:   GedcomTagChil,
-				Value: xref,
+				Tag:        GedcomTagChil,
+				Value:      xref,
+				SubRecords: exportParentLinkages(childID, family, expCtx),
 			})
 		}
 	}
@@ -611,7 +611,8 @@ func isParentChildType(relType string) bool {
 	case RelationshipTypeParentChild,
 		RelationshipTypeBiologicalParentChild,
 		RelationshipTypeAdoptiveParentChild,
-		RelationshipTypeFosterParentChild:
+		RelationshipTypeFosterParentChild,
+		RelationshipTypeStepParent:
 		return true
 	default:
 		return false
@@ -627,7 +628,16 @@ func extractParentChildIDs(rel *Relationship) (parentIDs, childIDs []string) {
 		if p.Person == "" {
 			continue
 		}
-		switch p.Role {
+		role := p.Role
+		if rel.Type == RelationshipTypeStepParent {
+			switch {
+			case strings.EqualFold(role, ParticipantRoleStepParent):
+				role = ParticipantRoleParent
+			case strings.EqualFold(role, ParticipantRoleStepChild):
+				role = ParticipantRoleChild
+			}
+		}
+		switch role {
 		case ParticipantRoleParent:
 			if !slices.Contains(parentIDs, p.Person) {
 				parentIDs = append(parentIDs, p.Person)
@@ -709,11 +719,18 @@ func collectChildParentSets(expCtx *ExportContext, relIDs []string) (map[string]
 			if len(disproven) > 0 {
 				disprovenParents[childID] = append(disprovenParents[childID], disproven...)
 			}
+			for _, parentID := range parents {
+				recordExportLinkage(relID, childID, parentID, rel.Type, expCtx)
+			}
 			if len(parents) == 0 {
 				continue
 			}
-			if len(parents) == 1 {
-				addSingleParent(singleSets, childID, parents[0], pedi)
+			// Step-parents never form a couple of parents by themselves: each
+			// is placed beside the child's other parents.
+			if len(parents) == 1 || rel.Type == RelationshipTypeStepParent {
+				for _, parentID := range parents {
+					addSingleParent(singleSets, childID, parentID, pedi)
+				}
 
 				continue
 			}
@@ -801,14 +818,26 @@ func attachChildrenToFamilies(expCtx *ExportContext, relIDs []string,
 
 	// Pre-scan: families that will hold pair-matched children. A one-parent
 	// child is not merged into such a family, because it belongs to a
-	// different family unit.
+	// different family unit. Step-parents are paired apart from the others, so
+	// that having one does not hide the couple the child was born to.
 	familiesWithPairedChildren := make(map[int]bool)
 	for _, childID := range childIDs {
 		for _, set := range childSets[childID] {
-			if !set.explicit && len(set.parents) != 2 {
-				continue
+			parents := set.parents
+			if !set.explicit {
+				var steps []string
+				steps, parents = splitStepParents(childID, set, expCtx)
+				for _, stepID := range steps {
+					matched, _ := stepParentFamilies(childID, stepID, expCtx, parentPairToFamily)
+					for _, idx := range matched {
+						familiesWithPairedChildren[idx] = true
+					}
+				}
+				if len(parents) != 2 {
+					continue
+				}
 			}
-			for _, idx := range pairedFamilies(set.parents, parentPairToFamily) {
+			for _, idx := range pairedFamilies(parents, parentPairToFamily) {
 				familiesWithPairedChildren[idx] = true
 			}
 		}
@@ -816,6 +845,12 @@ func attachChildrenToFamilies(expCtx *ExportContext, relIDs []string,
 
 	for _, childID := range childIDs {
 		for _, set := range childSets[childID] {
+			if !set.explicit {
+				set = placeStepParents(childID, set, expCtx, parentToFamilies, parentPairToFamily)
+				if len(set.parents) == 0 {
+					continue
+				}
+			}
 			matched := pairedFamilies(set.parents, parentPairToFamily)
 			switch {
 			case len(matched) > 0:
@@ -842,14 +877,101 @@ func attachChildrenToFamilies(expCtx *ExportContext, relIDs []string,
 	}
 }
 
+// placeStepParents puts the child in a FAM for each of its step-parents: every
+// FAM the step-parent shares with another parent of the child, else one of the
+// step-parent's own. A step-parent's other marriages are left alone, because
+// they would give the child a parent the archive does not name.
+//
+// It returns the one-parent set without the step-parents, and without the
+// parents whose only FAM with a parent of the child is one of these, so that
+// the fallback does not file the child under an unrelated marriage of theirs.
+func placeStepParents(childID string, single *childParentSet, expCtx *ExportContext,
+	parentToFamilies map[string][]int, parentPairToFamily map[string]int,
+) *childParentSet {
+	steps, others := splitStepParents(childID, single, expCtx)
+	if len(steps) == 0 {
+		return single
+	}
+	rest := &childParentSet{parents: others, parentPedigrees: single.parentPedigrees}
+
+	covered := make(map[string]bool)
+	for _, stepID := range steps {
+		matched, spouses := stepParentFamilies(childID, stepID, expCtx, parentPairToFamily)
+		for _, spouseID := range spouses {
+			covered[spouseID] = true
+		}
+		if len(matched) == 0 {
+			matched = []int{ownFamily(stepID, expCtx, parentToFamilies)}
+		}
+		assignChildToFamilies(childID, single, matched, expCtx)
+	}
+	if len(pairedFamilies(rest.parents, parentPairToFamily)) == 0 {
+		rest.parents = slices.DeleteFunc(rest.parents, func(id string) bool { return covered[id] })
+	}
+
+	return rest
+}
+
+// splitStepParents separates the parents of a one-parent set who are only
+// step-parents of the child from its other parents.
+func splitStepParents(childID string, single *childParentSet, expCtx *ExportContext) (steps, others []string) {
+	_, stepOnly := linkedParents(childID, expCtx)
+	for _, parentID := range single.parents {
+		if stepOnly[parentID] {
+			steps = append(steps, parentID)
+		} else {
+			others = append(others, parentID)
+		}
+	}
+
+	return steps, others
+}
+
+// stepParentFamilies returns the FAMs a step-parent shares with another parent
+// of the child, and those other parents.
+func stepParentFamilies(childID, stepID string, expCtx *ExportContext,
+	parentPairToFamily map[string]int,
+) (matched []int, spouses []string) {
+	parentIDs, _ := linkedParents(childID, expCtx)
+	for _, otherID := range parentIDs {
+		if idx, ok := parentPairToFamily[makeParentPairKey(stepID, otherID)]; ok && otherID != stepID {
+			matched = append(matched, idx)
+			spouses = append(spouses, otherID)
+		}
+	}
+
+	return matched, spouses
+}
+
+// ownFamily returns the FAM that has parentID as its only spouse, creating it
+// when there is none.
+func ownFamily(parentID string, expCtx *ExportContext, parentToFamilies map[string][]int) int {
+	for _, idx := range parentToFamilies[parentID] {
+		if family := expCtx.Families[idx]; family.HusbandID == "" || family.WifeID == "" {
+			return idx
+		}
+	}
+
+	return createSyntheticFamily(parentID, expCtx, parentToFamilies)
+}
+
 func assignChildToFamilies(childID string, set *childParentSet, matched []int, expCtx *ExportContext) {
 	for _, familyIdx := range matched {
 		family := expCtx.Families[familyIdx]
 		if !containsString(family.ChildIDs, childID) {
 			family.ChildIDs = append(family.ChildIDs, childID)
 		}
-		if set.pedi != "" && (set.explicit || family.ChildPedigrees[childID] == "") {
-			family.ChildPedigrees[childID] = set.pedi
+		pedi := set.pedi
+		if set.parentPedigrees != nil {
+			// A one-parent set can span a birth and an adoptive family: each
+			// FAM takes the pedigree of its own spouses.
+			pedi = set.parentPedigrees[family.HusbandID]
+			if pedi == "" {
+				pedi = set.parentPedigrees[family.WifeID]
+			}
+		}
+		if pedi != "" && (set.explicit || family.ChildPedigrees[childID] == "") {
+			family.ChildPedigrees[childID] = pedi
 		}
 	}
 }
