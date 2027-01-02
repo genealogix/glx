@@ -79,6 +79,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ### Changed
 
+- **Node.js 26 LTS, from one file** — CI reads the Node version from a new `.node-version` file instead of four workflow settings, and moves from 24 to 26.15.1. The dev container moves with it, to version 2 of the Node Feature. (Closes #1724)
 - **Julian dates read like Gregorian ones** — `vitals`, `timeline`, `summary` and `publish` show `JULIAN 1689-12-27` as "December 27, 1689 (Julian)" (other calendars likewise), and the timeline's date column widens to fit. Ordering already used each date's Gregorian equivalent. ([#1374](https://github.com/genealogix/glx/issues/1374))
 - **`glx evidence` counts readings of one record once** — Citations of the same source at the same locator (a register entry transcribed twice) are one report, shown as "1 report (3 readings)"; `proof` lists them as "(cit-1), 3 readings" instead of "+2 more". ([#1549](https://github.com/genealogix/glx/issues/1549))
 - **`glx evidence` lists disproven claims** — They are shown in their own "Disproven" section, with citations and notes, after the supported values; when every claim is disproven the report says "No supported value" and lists them, instead of "No assertions found". JSON gains `disproven`. ([#1502](https://github.com/genealogix/glx/issues/1502))
