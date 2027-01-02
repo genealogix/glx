@@ -71,6 +71,8 @@ func (s *viewerServer) editRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/persons/{id}", s.writeLocked(s.handleUpdatePerson))
 	mux.HandleFunc("POST /api/relationships", s.writeLocked(s.handleCreateRelationship))
 	mux.HandleFunc("POST /api/events", s.writeLocked(s.handleCreateEvent))
+	mux.HandleFunc("GET /api/events/{id}/edit", s.readLocked(s.handleEventEditForm))
+	mux.HandleFunc("PUT /api/events/{id}", s.writeLocked(s.handleUpdateEvent))
 }
 
 // writeLocked guards a write handler: it accepts only a same-origin JSON
@@ -412,7 +414,7 @@ func (s *viewerServer) handleUpdatePerson(w http.ResponseWriter, r *http.Request
 
 		return
 	}
-	s.finishWrite(w, http.StatusOK, glxlib.EntityTypePersons, id, "Edit")
+	s.finishWrite(w, http.StatusOK, glxlib.EntityTypePersons, id, "", "Edit")
 }
 
 // savedDTO answers a successful write. HistoryError is set when the change is
@@ -424,9 +426,10 @@ type savedDTO struct {
 }
 
 // finishWrite reloads the snapshot after entity id was written, commits its
-// file when history is on, and answers the request.
+// file when history is on, and answers the request. relPath is that file, ""
+// for the one named after the entity.
 func (s *viewerServer) finishWrite(
-	w http.ResponseWriter, status int, entityType glxlib.EntityType, id, verb string,
+	w http.ResponseWriter, status int, entityType glxlib.EntityType, id, relPath, verb string,
 ) {
 	if err := s.reloadArchive(); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
@@ -436,20 +439,23 @@ func (s *viewerServer) finishWrite(
 
 	saved := savedDTO{ID: id}
 	if s.history != nil {
-		if err := s.commitEntity(entityType, id, verb); err != nil {
+		if err := s.commitEntity(entityType, id, relPath, verb); err != nil {
 			saved.HistoryError = err.Error()
 		}
 	}
 	writeJSON(w, status, saved)
 }
 
-func (s *viewerServer) commitEntity(entityType glxlib.EntityType, id, verb string) error {
-	name, err := glxlib.EntityIDToFilename(id)
-	if err != nil {
-		return fmt.Errorf("%w: %s", ErrAddInvalidID, id)
+func (s *viewerServer) commitEntity(entityType glxlib.EntityType, id, relPath, verb string) error {
+	if relPath == "" {
+		name, err := glxlib.EntityIDToFilename(id)
+		if err != nil {
+			return fmt.Errorf("%w: %s", ErrAddInvalidID, id)
+		}
+		relPath = entityType.String() + "/" + name
 	}
 
-	return s.history.commitFile(entityType.String()+"/"+name, s.commitMessage(entityType, id, verb))
+	return s.history.commitFile(relPath, s.commitMessage(entityType, id, verb))
 }
 
 // commitMessage describes a change in the archive's own terms, e.g.
@@ -489,7 +495,7 @@ func (s *viewerServer) updatePerson(id string, req *personUpdateRequest) error {
 		return err
 	}
 	if req.Version != stored.version {
-		return ErrServePersonChangedOnDisk
+		return ErrServeChangedOnDisk
 	}
 
 	// Validation needs the whole archive as it is on disk now, with its
@@ -737,7 +743,7 @@ func (s *viewerServer) finishCreate(w http.ResponseWriter, entityType glxlib.Ent
 
 		return
 	}
-	s.finishWrite(w, http.StatusCreated, entityType, strings.TrimSpace(machine.String()), "Add")
+	s.finishWrite(w, http.StatusCreated, entityType, strings.TrimSpace(machine.String()), "", "Add")
 }
 
 // ============================================================================
@@ -748,11 +754,12 @@ func (s *viewerServer) finishCreate(w http.ResponseWriter, entityType glxlib.Ent
 // request: the client cannot fix them by changing the form.
 var editConflictErrors = []error{
 	ErrServePersonNotStandalone,
-	ErrServePersonChangedOnDisk,
+	ErrServeChangedOnDisk,
 	ErrServeTemporalName,
 	ErrServePropertyNotSimple,
 	ErrAddRelationshipDuplicate,
 	ErrServeEventDuplicate,
+	ErrSetEntityAmbiguous,
 }
 
 // editInputErrors are refusals of the request itself, from the editor or from
@@ -771,6 +778,10 @@ var editInputErrors = []error{
 	ErrAddRelationshipTypeRequired,
 	ErrAddRelationshipParticipantsRequired,
 	ErrServeParticipantEmpty,
+	ErrServeParticipantUnknown,
+	ErrServeParticipantRepeated,
+	ErrServeEventNoParticipants,
+	ErrServeEventTypeRequired,
 	ErrAddEventTypeRequired,
 	ErrAddEventParticipantsRequired,
 	ErrAddDateInvalid,
