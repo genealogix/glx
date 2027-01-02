@@ -245,12 +245,13 @@ A sequence of Unicode characters. Strings are the default type when no specific 
 **Example:**
 
 ```yaml
-name:
-  value: "John Smith"
-  fields:
-    given: "John"
-    surname: "Smith"
-occupation: "blacksmith"
+properties:
+  name:
+    value: "John Smith"
+    fields:
+      given: "John"
+      surname: "Smith"
+  occupation: "blacksmith"
 ```
 
 #### Integer
@@ -260,7 +261,8 @@ A whole number (positive, negative, or zero). Used for numeric values like popul
 **Example:**
 
 ```yaml
-population: 5000
+properties:
+  population: 5000
 ```
 
 #### Boolean
@@ -272,7 +274,8 @@ A true/false value.
 ```yaml
 # Inside a property definition (vocabulary), value_type: boolean drives the
 # allowed shapes; on an entity, the value is a literal true / false.
-living: true
+properties:
+  living: true
 ```
 
 #### Date
@@ -652,12 +655,13 @@ assertions:
 
 ```yaml
 # The property "occupation" must be defined in person-properties.glx
-assertion-john-occupation:
-  subject:
-    person: person-john-smith
-  property: occupation  # Validated against person_properties vocabulary
-  value: "blacksmith"
-  citations: [citation-trade-directory]
+assertions:
+  assertion-john-occupation:
+    subject:
+      person: person-john-smith
+    property: occupation  # Validated against person_properties vocabulary
+    value: "blacksmith"
+    citations: [citation-trade-directory]
 ```
 
 The validator checks that `occupation` is defined in `person-properties.glx`. This ensures consistency between properties and assertions.

@@ -100,7 +100,8 @@ metadata:
 
 persons:
   person-abc12345:
-    ...
+    properties:
+      name: "John Smith"
 ```
 
 ## Validation Levels
