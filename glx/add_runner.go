@@ -701,6 +701,9 @@ type addPlaceOptions struct {
 	Parent    string
 	Latitude  *float64
 	Longitude *float64
+	// RefuseSimilar refuses a place the archive seems to have already. The
+	// browser form sets it; the CLI does not, and adds the place again.
+	RefuseSimilar bool
 }
 
 // addPlace mints a Place entity from the supplied flags.
@@ -747,6 +750,12 @@ func addPlace(io *IOStreams, opts *addPlaceOptions) error {
 	}
 	if len(opts.Notes) > 0 {
 		place.Notes = glxlib.NoteList(opts.Notes)
+	}
+
+	if opts.RefuseSimilar {
+		if existing := similarPlace(ctx.archive, place); existing != "" {
+			return fmt.Errorf("%w: %s", ErrServePlaceDuplicate, existing)
+		}
 	}
 
 	id, err := newEntityID(ctx, glxlib.EntityTypePlaces, place, &opts.addCommonOptions)

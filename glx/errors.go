@@ -156,6 +156,8 @@ var (
 	ErrServeRelationshipTypeRequired = errors.New("a relationship type is required")
 	ErrServeRelationshipTooFew       = errors.New("this type of relationship needs at least two people; only a couple may be recorded with one")
 	ErrServeRelationshipDuplicate    = errors.New("the archive already records this relationship")
+	ErrServePlaceNameRequired        = errors.New("a place name is required")
+	ErrServePlaceDuplicate           = errors.New("the archive already has this place")
 	ErrServeRecordReferenced         = errors.New("other records still refer to this one; change or remove them first")
 	ErrServePropertyNotSimple        = errors.New("property is not a single value; edit it in a text editor")
 	ErrServeSerializePerson          = errors.New("serializing person")

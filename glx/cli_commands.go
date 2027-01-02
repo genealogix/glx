@@ -2623,10 +2623,12 @@ edits made by the CLI or a text editor.
 With --edit, the viewer can also add people, edit a person's name, sex and
 gender, add parent, child and spouse relationships, edit or remove any
 relationship, and add, edit and remove events such as a birth, marriage or census.
-Additions go through the same checks as 'glx add person', 'glx add relationship'
-and 'glx add event' and write the same files. An edit or removal changes only the
-file that holds the record, and is refused if that file changed since the page
-loaded; a removal is also refused while another record refers to the one removed.
+A place the archive does not have yet can be added from the event form.
+Additions go through the same checks as 'glx add person', 'glx add relationship',
+'glx add event' and 'glx add place' and write the same files. An edit or removal
+changes only the file that holds the record, and is refused if that file changed
+since the page loaded; a removal is also refused while another record refers to
+the one removed.
 Editing needs a multi-file directory.
 
 With --edit --commit, each of those changes is also recorded as one Git commit
@@ -2662,7 +2664,7 @@ If no path is given, the current directory is used.`,
 func init() {
 	serveCmd.Flags().StringVar(&serveHost, "host", serveDefaultHost, "Host/interface to bind (use 127.0.0.1 to keep the viewer local)")
 	serveCmd.Flags().IntVarP(&servePort, "port", "p", serveDefaultPort, "Port to listen on (0 picks any free port)")
-	serveCmd.Flags().BoolVar(&serveEdit, "edit", false, "Allow adding and editing people, relationships and events, and removing relationships and events (directory archives only)")
+	serveCmd.Flags().BoolVar(&serveEdit, "edit", false, "Allow adding and editing people, relationships and events, removing relationships and events, and adding places (directory archives only)")
 	serveCmd.Flags().BoolVar(&serveCommit, "commit", false, "Record each change made with --edit as a Git commit")
 }
 

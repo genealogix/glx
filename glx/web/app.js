@@ -444,7 +444,7 @@ function vocabSelect(name, options, value, disabled) {
 }
 
 function formError(form) {
-  let box = form.querySelector(".error");
+  let box = form.querySelector(":scope > .error");
   if (!box) {
     box = h("div", { class: "error", role: "alert" });
     form.prepend(box);
@@ -543,6 +543,12 @@ function picker(what, items, required, selectedId) {
     input,
     list,
     value: () => pickedID(what, items, input.value),
+    // choose adds an item made since the picker was built and selects it.
+    choose(item) {
+      items = [...items, item];
+      list.append(h("option", { value: suggestion(item) }));
+      input.value = suggestion(item);
+    },
   };
 }
 
@@ -699,6 +705,80 @@ function recordForm(contents, submitLabel, extraButtons, back, body, onSubmit) {
   return form;
 }
 
+// placePicker is a picker with a button to record a place the archive does not
+// have yet. It saves the place by itself, so the form around it keeps what was
+// typed there. panel holds the new place's fields while they are open.
+function placePicker(places, placeTypes, selectedId) {
+  const place = picker("place", places, false, selectedId);
+  const panel = h("div");
+  const openButton = h("button", { class: "btn", type: "button", onclick: open }, "+ New place");
+  let started = () => false;
+
+  function close() {
+    panel.replaceChildren();
+    started = () => false;
+    openButton.disabled = false;
+    place.input.focus();
+  }
+
+  function open() {
+    // Text that matches no place is most likely the name of the missing one.
+    let typed = "";
+    try { place.value(); } catch (_) { typed = place.input.value.trim(); }
+    const name = h("input", { type: "text", value: typed });
+    const type = choice(placeTypes, "", false);
+    const parent = picker("place", places, false);
+    const add = h("button", { class: "btn", type: "button", onclick: save }, "Add place");
+    const box = h("div", {
+      class: "panel new-place", role: "group", "aria-label": "New place",
+      // Enter here must not submit the event form around it.
+      onkeydown: (e) => {
+        if (e.key !== "Enter" || e.target.tagName !== "INPUT") return;
+        e.preventDefault();
+        if (e.target === name) add.click();
+      },
+    },
+      h("div", { class: "field-grid" },
+        field("Name of the new place", name),
+        field("Type of place", type),
+        field("Within (place)", parent.input), parent.list),
+      h("p", { class: "muted" }, "The place is saved as soon as you add it, even if you then cancel the event."),
+      h("div", { class: "toolbar" }, add, h("button", { class: "btn", type: "button", onclick: close }, "Cancel new place")));
+
+    async function save() {
+      add.disabled = true;
+      try {
+        const body = { name: name.value.trim(), type: type.value, parentId: parent.value() };
+        const saved = await apiSend("POST", "/api/places", body);
+        const within = places.find((p) => p.id === body.parentId);
+        const item = { id: saved.id, name: body.name, label: within ? `${body.name}, ${within.label}` : body.name };
+        places = [...places, item];
+        place.choose(item);
+        close();
+      } catch (err) {
+        formError(box).textContent = err.message || String(err);
+        add.disabled = false;
+      }
+    }
+
+    started = () => Boolean(name.value.trim() || type.value || parent.input.value.trim());
+    openButton.disabled = true;
+    panel.replaceChildren(box);
+    name.focus();
+  }
+
+  return {
+    input: place.input,
+    list: place.list,
+    openButton,
+    panel,
+    value() {
+      if (started()) throw new Error("The new place is not added yet. Add it or cancel it first.");
+      return place.value();
+    },
+  };
+}
+
 // eventForm renders the event form shared by "add" and "edit". state is the
 // server's form state, or for a new event just the participant whose page it
 // was opened from.
@@ -707,7 +787,7 @@ function eventForm(state, { options, persons, places }, submitLabel, back, onSub
   const title = editing ? h("input", { type: "text", value: state.title }) : null;
   const type = choice(options.eventTypes, state.type);
   const date = h("input", { type: "text", value: state.date || "", placeholder: "1850-03-15 or ABT 1850" });
-  const place = picker("place", places, false, state.placeId);
+  const place = placePicker(places, options.placeTypes, state.placeId);
   const notes = noteBoxes(state.notes);
   // Someone already taking part can be chosen again only on a recorded event,
   // where they may hold a second role.
@@ -723,7 +803,9 @@ function eventForm(state, { options, persons, places }, submitLabel, back, onSub
       title ? field("Title", title) : null,
       field("Event type", type),
       field("Date", date),
-      field("Place", place.input), place.list),
+      field("Place", place.input), place.list,
+      h("div", { class: "field-action" }, place.openButton)),
+    place.panel,
     people.box,
     noteFields(notes),
   ], submitLabel, [people.addButton, removeButton], back, () => {
