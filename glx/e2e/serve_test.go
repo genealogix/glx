@@ -269,6 +269,19 @@ func TestServe_EditWritesOnlyTheTouchedFiles(t *testing.T) {
 	})
 	require.Equal(t, http.StatusOK, status, body)
 
+	// An event added by mistake and removed again leaves nothing behind.
+	status, body = v.sendJSON(t, http.MethodPost, "/api/events", map[string]any{
+		"type": "death", "date": "1900",
+		"participants": []any{map[string]any{"personId": newID, "role": "principal"}},
+	})
+	require.Equal(t, http.StatusCreated, status, body)
+	mistakeID, _ := body["id"].(string)
+	_, form = v.getJSON(t, "/api/events/"+mistakeID+"/edit")
+	status, body = v.sendJSON(t, http.MethodDelete, "/api/events/"+mistakeID, map[string]any{
+		"version": form.(map[string]any)["version"],
+	})
+	require.Equal(t, http.StatusOK, status, body)
+
 	// snapshotTree keys are slash-separated on every OS.
 	diff := diffTrees(before, snapshotTree(t, archive))
 	assert.Equal(t, []string{"persons/person-robert-thompson.glx"}, diff.changed)

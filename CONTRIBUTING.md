@@ -63,7 +63,7 @@ What to expect when you pick one up:
 
 - **Go** ([install](https://golang.org/doc/install)) — use the version in `go.mod`.
 - **Git** ([install](https://git-scm.com/downloads))
-- **Node.js 24** — matches CI for the website, browser converter, and schema validation.
+- **Node.js** — use the version in `.node-version`; it matches CI for the website, browser converter, and schema validation.
 
 ### Dev Container
 
@@ -76,7 +76,7 @@ The easiest way to get started is with the included [Dev Container](https://cont
 # GitHub Codespaces: Click "Code" → "Codespaces" → "Create codespace on main"
 ```
 
-The container provides Go 1.27, Node.js 24, GitHub CLI, and the version of golangci-lint pinned by the repo. Go can download the toolchain required by `go.mod` if it is newer than the base image. Setup downloads the Go modules for the root module and `ci-tools/go.mod` and installs the website and schema dependencies from their lockfiles. It installs the Git hooks with lefthook once the workspace is ready.
+The container provides Go 1.27, Node.js 26, GitHub CLI, and the version of golangci-lint pinned by the repo. Go can download the toolchain required by `go.mod` if it is newer than the base image. Setup downloads the Go modules for the root module and `ci-tools/go.mod` and installs the website and schema dependencies from their lockfiles. It installs the Git hooks with lefthook once the workspace is ready.
 
 ```bash
 make build && make test
@@ -546,9 +546,9 @@ point it at these rather than writing your own:
 - **`make check-memory-drift`** (run in CI) fails when an `AGENTS.md` names a file,
   `make` target, or module path that no longer exists. Run it when you rename or move
   something an agent file mentions.
-- **`.claude/`** holds Claude Code settings, the `PreToolUse` hooks in
-  `scripts/claude-hooks/` (golangci-lint before commit, a gate on `gh api` writes),
-  and the LLM-based `check-*` drift skills. The hooks are restrictive by design; don't
+- **`.claude/`** holds Claude Code settings, the `PreToolUse` hook in
+  `scripts/claude-hooks/` (a gate on `gh api` writes),
+  and the LLM-based `check-*` drift skills. The hook is restrictive by design; don't
   bypass them.
 
 ### Tool Attribution and Private Links

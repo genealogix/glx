@@ -41,3 +41,4 @@ go.sum text eol=lf linguist-generated
 # CRLF would corrupt the version string when interpolated into a download URL
 .golangci-lint-version text eol=lf
 .gosec-version text eol=lf
+.node-version text eol=lf

@@ -147,7 +147,7 @@ Person, Event, Relationship, Place, Source, Citation, Repository, Media, Asserti
 
 ## Claude Code Specifics
 
-- `.claude/settings.json` allows `Bash` and `Edit` broadly; `PreToolUse` hooks in `scripts/claude-hooks/` run golangci-lint before `git commit` and gate `gh api` writes. See `scripts/claude-hooks/README.md`
+- `.claude/settings.json` allows `Bash` and `Edit` broadly; a `PreToolUse` hook in `scripts/claude-hooks/` gates `gh api` writes. Linting before a commit is lefthook's job (`make install-hooks`). See `scripts/claude-hooks/README.md`
 - `.claude/skills/` holds the LLM-based `check-*` drift suite (spec, schema, code, docs, examples); `make check-memory-drift` is its deterministic counterpart for these memory files
 
 ## Known Merge Conflicts
