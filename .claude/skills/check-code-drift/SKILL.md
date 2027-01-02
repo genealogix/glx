@@ -11,7 +11,6 @@ allowed-tools:
   - Bash(grep:*)
   - Bash(rg:*)
   - Bash(make check-code-drift:*)
-  - Bash(make check-drift-allowlist:*)
 model: claude-opus-5-6
 ---
 
@@ -21,7 +20,7 @@ Identify drift between the GLX Go implementation and JSON schemas/specification.
 
 ## Relationship to the deterministic checker
 
-`make check-code-drift` (`tools/driftcheck`, #673) runs in CI and compares every entity, nested type and vocabulary type against its schema: missing/extra fields, yaml-tag mismatches, `omitempty`-vs-`required` mismatches, and type-family mismatches. Do not redo that comparison by hand. This skill covers what the tool does not decide: reference tags (section 1), special cases (section 2), validation drift (section 3), GEDCOM converter drift (section 4), and comments that contradict the schema. Both read the same allowlist.
+`make check-code-drift` (`tools/driftcheck`, #673) runs in CI and compares every entity, nested type and vocabulary type against its schema: missing/extra fields, yaml-tag mismatches, `omitempty`-vs-`required` mismatches, and type-family mismatches. Do not redo that comparison by hand. This skill covers what the tool does not decide: reference tags (section 1), special cases (section 2), validation drift (section 3), GEDCOM converter drift (section 4), and comments that contradict the schema.
 
 ## Step 0 — Capture run context
 
@@ -43,39 +42,29 @@ git diff --name-only origin/main...HEAD -- 'go-glx/*.go' 'glx/validator.go' 'spe
 
 Check only the entities/vocabularies touched by the changed files. If nothing is returned (clean branch or no relevant changes), fall back to full scope. With `--full`, always check every entity and vocabulary.
 
-## Step 2 — Read allowlist
-
-Read `.claude/drift-allowlist.yaml` (validated by `.claude/drift-allowlist.schema.json`). It is the single source of truth for known, per-symbol drift already triaged.
-
-- If a finding's `file` and Go symbol match an allowlist entry, suppress it. Match on symbol identity, not exact string: an entry written as `GLXFile.ImportMetadata` matches a finding naming the field bare (`ImportMetadata`) or by yaml tag (`metadata`).
-- `permanent: true` entries are by-design — treat them as not drift.
-- Entries with `tracking_issue` are temporary deferrals — don't re-report; note the tracking issue.
-- Do not invent allowlist entries. If a new exception seems warranted, report the drift and recommend adding an entry.
-
-## Step 3 — Discover entity and vocabulary types dynamically
+## Step 2 — Discover entity and vocabulary types dynamically
 
 Read `go-glx/types.go`. Find the `GLXFile` struct. For every field of type `map[string]*X` where X is any struct, treat that as one type-to-check. The yaml tag on the `GLXFile` field is the schema property name; the pointee struct is the Go side. Do not use a hard-coded entity list — this auto-tracks every type added in the future.
 
 The fields fall into three groups: entity maps (one struct each), vocabulary maps (all `*VocabularyEntry`), and property maps (all `*PropertyDefinition`).
 
-## Step 4 — Run the deterministic checker
+## Step 3 — Run the deterministic checker
 
 ```bash
 make check-code-drift
 ```
 
-- **Clean:** structure is settled for every entity. Go on to step 5 for every entity in scope. A clean result never means an entity can be skipped: the drift this skill looks for is invisible to the tool.
-- **Drift reported:** copy each finding into `findings-json` with its severity and line, `validator_caught: true` and `llm_only: false`. Then go on to step 5.
-- **Cannot run:** record one `validator_unavailable` finding as described in `.claude/skills/check-suite/README.md`, then go on to step 5.
+- **Clean:** structure is settled for every entity. Go on to step 4 for every entity in scope. A clean result never means an entity can be skipped: the drift this skill looks for is invisible to the tool.
+- **Drift reported:** copy each finding into `findings-json` with its severity and line, `validator_caught: true` and `llm_only: false`. Then go on to step 4.
+- **Cannot run:** record one `validator_unavailable` finding as described in `.claude/skills/check-suite/README.md`, then go on to step 4.
 
-## Step 5 — Per-entity analysis
+## Step 4 — Per-entity analysis
 
 For each entity in scope, run the checks below against:
 - The Go struct in `go-glx/types.go`
 - The JSON schema (`specification/schema/v1/<entity>.schema.json`)
 - The specification page (`specification/4-entity-types/<entity>.md`)
 - The matching parts of `go-glx/validation*.go`
-- The allowlist (from step 2)
 
 With many entities in scope, use one read-only subagent per entity if the `Agent` tool is available, then merge and deduplicate their findings.
 
@@ -137,7 +126,7 @@ Search all `go-glx/gedcom_*.go` (including helpers and `_test.go` goldens), case
 - Removed field: search for field name — active read/write is drift; an `assert.NotEqual` or "should be skipped" guard assertion is the post-cleanup state, not drift.
 - Added field: zero matches means the GEDCOM layer ignores the field. Some GLX fields legitimately have no GEDCOM tag — ask "is this intentionally not exported?"
 
-## Step 6 — Drop findings already tracked
+## Step 5 — Drop findings already tracked
 
 ```bash
 gh issue list -R genealogix/glx --state open --limit 1000 --json number,title --jq '.[] | "#\(.number) \(.title)"'
@@ -151,7 +140,7 @@ If an open issue already covers a finding, leave it out of `findings` and count 
 
 **True positive — major:** The spec page says a value MUST satisfy a constraint that neither the JSON schema nor `go-glx/validation*.go` checks. Report it, citing the spec line.
 
-**True negative — suppress:** `GLXFile.ImportMetadata` has Go name `ImportMetadata` but yaml tag `metadata`. This is in the allowlist as a permanent by-design difference. Do not report it.
+**True negative — suppress:** `GLXFile.ImportMetadata` has Go name `ImportMetadata` but yaml tag `metadata`. The tag matches the schema and the Go name is intentional. Do not report it.
 
 **True negative — suppress:** `PropertyDefinition.Temporal` is `*bool` while the schema type is `boolean`. This is intentional tri-state semantics (see section 2). Do not report it as a type mismatch.
 

@@ -22,7 +22,7 @@ import (
 )
 
 // TestRealTreeHasNoDrift is the regression guard: the committed go-glx types
-// must match the committed schemas (modulo the allowlist). It runs the full
+// must match the committed schemas. It runs the full
 // pipeline against the real repository, so any future schema/type change that
 // introduces drift fails here under `make test` / CI, not just under the
 // dedicated `make check-code-drift` target.
@@ -74,9 +74,8 @@ func TestResolveUnderRoot(t *testing.T) {
 
 func defaultOptions() options {
 	return options{
-		schemaDir:     "specification/schema/v1",
-		typesFile:     "go-glx/types.go",
-		allowlistFile: ".claude/drift-allowlist.yaml",
+		schemaDir: "specification/schema/v1",
+		typesFile: "go-glx/types.go",
 	}
 }
 

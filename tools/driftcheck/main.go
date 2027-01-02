@@ -22,7 +22,8 @@
 //
 // Source-of-truth flow: specification (*.md) -> schema (*.schema.json) -> Go
 // code. A finding therefore means the Go code needs to change to match the
-// schema. Known, by-design exceptions live in .claude/drift-allowlist.yaml.
+// schema. A by-design difference is taught to the comparison itself (compare.go,
+// bindings.go), not suppressed from a list.
 package main
 
 import (
@@ -58,20 +59,16 @@ func realMain() int {
 }
 
 type options struct {
-	root          string
-	schemaDir     string
-	typesFile     string
-	allowlistFile string
-	verbose       bool
+	root      string
+	schemaDir string
+	typesFile string
 }
 
 func parseFlags() options {
 	var o options
 	flag.StringVar(&o.root, "root", "", "repo root (default: auto-detect by walking up to go.mod)")
 	flag.StringVar(&o.schemaDir, "schema-dir", "specification/schema/v1", "schema directory, relative to root")
-	flag.StringVar(&o.typesFile, "types-file", "go-glx/types.go", "Go types file (used for allowlist attribution)")
-	flag.StringVar(&o.allowlistFile, "allowlist", ".claude/drift-allowlist.yaml", "drift allowlist, relative to root")
-	flag.BoolVar(&o.verbose, "v", false, "list allowlist-suppressed findings")
+	flag.StringVar(&o.typesFile, "types-file", "go-glx/types.go", "Go types file findings are attributed to")
 	flag.Parse()
 
 	o.typesFile = filepath.ToSlash(filepath.Clean(o.typesFile))
@@ -105,24 +102,19 @@ func run(opts options, out io.Writer) (int, error) {
 		return 2, err
 	}
 
-	allow, err := loadAllowlist(resolveUnderRoot(root, opts.allowlistFile))
-	if err != nil {
-		return 2, err
-	}
-
 	c := newChecker(schemas, filepath.ToSlash(opts.typesFile))
 	c.run()
 
-	surviving, suppressed := allow.partition(dedupeFindings(c.findings))
+	findings := dedupeFindings(c.findings)
 	// Best-effort: attach go-glx/types.go source lines via the AST extractor.
-	_ = attachLines(surviving, resolveUnderRoot(root, opts.typesFile))
-	byEntityThenSeverity(surviving)
+	_ = attachLines(findings, resolveUnderRoot(root, opts.typesFile))
+	byEntityThenSeverity(findings)
 
-	if _, writeErr := io.WriteString(out, buildReport(surviving, suppressed, len(files), opts.verbose)); writeErr != nil {
+	if _, writeErr := io.WriteString(out, buildReport(findings, len(files))); writeErr != nil {
 		return 2, writeErr
 	}
 
-	if hasFailures(surviving) {
+	if hasFailures(findings) {
 		return 1, nil
 	}
 
@@ -130,7 +122,7 @@ func run(opts options, out io.Writer) (int, error) {
 }
 
 // resolveUnderRoot interprets p relative to root, but honors an absolute p as-is
-// so callers can point -schema-dir / -allowlist anywhere.
+// so callers can point -schema-dir / -types-file anywhere.
 func resolveUnderRoot(root, p string) string {
 	local := filepath.FromSlash(p)
 	if filepath.IsAbs(local) {
@@ -187,20 +179,4 @@ func readSchemaFiles(dir string) (map[string][]byte, error) {
 	})
 
 	return files, err
-}
-
-// loadAllowlist reads and parses the allowlist; a missing file is treated as an
-// empty allowlist so the tool still runs in a checkout without one.
-func loadAllowlist(path string) (*allowlist, error) {
-	// #nosec G304 -- path is the repo-relative drift allowlist, not user input.
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return &allowlist{}, nil
-		}
-
-		return nil, fmt.Errorf("reading allowlist %s: %w", path, err)
-	}
-
-	return parseAllowlist(data)
 }

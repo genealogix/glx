@@ -17,4 +17,3 @@ Single source of truth for severity across **all five** `check-*` skills. Each s
 2. **Default to `info` when uncertain.** A false `critical` costs more reviewer trust than a missed `minor`. (#676 false-positive-reduction.)
 3. **`additionalProperties: false` raises the stakes.** Any field-presence drift on a schema with `additionalProperties: false` is at least **major**, and **critical** if it means valid data is rejected.
 4. **Deterministic-caught ≠ free.** If a deterministic check (`glx validate`, `validate-schemas.mjs`, CI) already flags it, set `validator_caught: true` — but keep the finding so the report is complete; severity is unchanged by who caught it.
-5. **Allow-listed differences are not findings.** Entries in `.claude/drift-allowlist.yaml` are already triaged: `permanent: true` entries are by design, and entries with a `tracking_issue` are temporary deferrals. Leave both out of `findings`.

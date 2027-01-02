@@ -28,7 +28,7 @@ import (
 // to compare, via reflect) and feed them in.
 type checker struct {
 	schemas   *schemaSet
-	typesFile string // source file findings are attributed to, for the allowlist
+	typesFile string // source file findings are attributed to
 	findings  []finding
 }
 
@@ -44,11 +44,10 @@ func (c *checker) add(f *finding) {
 // field/property presence (both directions), omitempty vs required, and (when
 // recurse is true) the type of every matched field.
 //
-// The label argument seeds the owning-type name for report grouping and
-// per-symbol allowlist identity, but the actual Go type name takes precedence
-// whenever it is available. That distinction matters during recursion: a nested
-// type (Participant, EntityRef, Submitter, Search, …) is reported and
-// allowlisted under its own Go type (e.g. "Participant.role"), not the parent
+// The label argument seeds the owning-type name for report grouping, but the
+// actual Go type name takes precedence whenever it is available. That distinction matters during recursion: a nested
+// type (Participant, EntityRef, Submitter, Search, …) is reported under its own
+// Go type (e.g. "Participant.role"), not the parent
 // entity it was reached through. For a top-level binding the label already
 // equals the type name, so behavior there is unchanged.
 func (c *checker) compareStruct(label string, goType reflect.Type, node *schemaNode, loc ref, recurse bool) {
