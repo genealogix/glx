@@ -21,29 +21,13 @@ import (
 
 // buildReport renders the human-readable memory-drift report. It is pure
 // (returns a string) so callers do a single write and tests can assert on text.
-// findings are expected pre-sorted by byFileLineToken. allowlistPath is the
-// effective allowlist file (the -allowlist value, default
-// .claude/memory-drift-allowlist.yaml) so the report points at the file actually
-// in use rather than a hard-coded default.
-func buildReport(memFiles int, allowlistPath string, findings []finding, suppressed []suppression, verbose bool) string {
+// findings are expected pre-sorted by byFileLineToken.
+func buildReport(memFiles int, findings []finding) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "memcheck: checked %d memory file(s) (AGENTS.md/CLAUDE.md) against the repository\n", memFiles)
 
-	if verbose && len(suppressed) > 0 {
-		fmt.Fprintf(&b, "\nSuppressed by %s (%d):\n", allowlistPath, len(suppressed))
-		for i := range suppressed {
-			s := &suppressed[i]
-			fmt.Fprintf(&b, "  - %s:%d [%s] %s — %s\n",
-				s.finding.File, s.finding.Line, s.finding.Kind, s.finding.Token, s.entry.Reason)
-		}
-	}
-
 	if len(findings) == 0 {
-		suffix := ""
-		if len(suppressed) > 0 {
-			suffix = fmt.Sprintf(" (%d finding(s) suppressed by allowlist)", len(suppressed))
-		}
-		fmt.Fprintf(&b, "\n✅ No memory drift detected%s.\n", suffix)
+		b.WriteString("\n✅ No memory drift detected.\n")
 
 		return b.String()
 	}
@@ -64,12 +48,7 @@ func buildReport(memFiles int, allowlistPath string, findings []finding, suppres
 
 	fmt.Fprintf(&b, "\nSummary: %d major, %d minor, %d info",
 		counts[severityMajor], counts[severityMinor], counts[severityInfo])
-	if len(suppressed) > 0 {
-		fmt.Fprintf(&b, " (%d suppressed by allowlist)", len(suppressed))
-	}
-	fmt.Fprintf(&b, "\n\nThe repository is the source of truth — update the memory file to match,\n"+
-		"or add a triaged entry to %s if the\n"+
-		"reference is an intentional, non-existent example.\n", allowlistPath)
+	b.WriteString("\n\nThe repository is the source of truth — update the memory file to match.\n")
 
 	return b.String()
 }
