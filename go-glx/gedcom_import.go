@@ -569,7 +569,7 @@ func ImportGEDCOMWithOptions(reader io.Reader, logWriter io.Writer, opts ImportO
 
 	// Build result
 	result := &ImportResult{
-		Statistics: conv.Stats,
+		Statistics:       conv.Stats,
 		Version:          versionString,
 		MediaFiles:       conv.MediaFileSources,
 		Platform:         adapter.Name(),

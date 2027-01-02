@@ -21,7 +21,6 @@ import (
 	"syscall"
 )
 
-
 func openMCPWatchSingleFile(path string) (*os.File, os.FileInfo, error) {
 	// Go forwards this flag to CreateFile, opening the reparse point itself.
 	// The shared descriptor check rejects it before reading any bytes.

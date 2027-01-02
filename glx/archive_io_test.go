@@ -1105,7 +1105,6 @@ func TestWriteArchiveInPlace(t *testing.T) {
 			}
 		}
 	})
-
 }
 
 // A failure part way must not leave a citation without the source it cites.

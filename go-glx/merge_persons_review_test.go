@@ -132,7 +132,7 @@ func TestMergePersonsAssertionValueKeepsSubjectVocabulary(t *testing.T) {
 	archive.EventProperties["linked"] = &PropertyDefinition{Label: "Linked source", ReferenceType: "sources"}
 	archive.Sources = map[string]*Source{"source": {Title: "Unrelated record"}}
 	archive.Assertions = map[string]*Assertion{
-		"value":       {Subject: EntityRef{Relationship: "other"}, Property: "linked", Value: "person-drop"},
+		"value": {Subject: EntityRef{Relationship: "other"}, Property: "linked", Value: "person-drop"},
 		// Participant properties follow the subject too (#1225): under a
 		// relationship subject "linked" is a person reference and is
 		// rewritten; under an event subject it names a source and is kept.

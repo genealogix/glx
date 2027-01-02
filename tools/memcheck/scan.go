@@ -189,7 +189,8 @@ func pathFindings(file, memDir string, line int, span string, r repo) []finding 
 		Token:    token,
 		Message: fmt.Sprintf(
 			"references %s `%s`, which does not exist (checked relative to %s)",
-			noun, token, checkedAgainst),
+			noun, token, checkedAgainst,
+		),
 	}}
 }
 

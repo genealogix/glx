@@ -44,7 +44,8 @@ func migrateStripStaleEventTitles(archive *glxlib.GLXFile) *MigrateReport {
 			continue
 		}
 		cleaned := glxlib.StripStaleEventTitleYear(
-			event.Title, event.Type, eventTitleParticipantNames(archive, event))
+			event.Title, event.Type, eventTitleParticipantNames(archive, event),
+		)
 		if cleaned != event.Title {
 			event.Title = cleaned
 			report.EventTitleYearsStripped++
