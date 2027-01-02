@@ -165,19 +165,19 @@ func (conv *ConversionContext) Convert(records []*GEDCOMRecord) error {
 				))
 			}
 
-			// Determine relationship type based on PEDI
-			relType := mapPedigreeToRelationshipType(link.PedigreeType)
+			// _FREL and _MREL speak for one parent, PEDI for the whole family
+			linkages := resolveParentLinkages(link, parents, conv)
 
 			// Create relationship for each parent
-			for _, parentID := range parents {
+			for i, parentID := range parents {
 				relationship := &Relationship{
-					Type: relType,
+					Type: linkages[i].relType,
 					Participants: []Participant{
 						{Person: parentID, Role: ParticipantRoleParent},
 						{Person: link.PersonID, Role: ParticipantRoleChild},
 					},
 					Properties: make(map[string]any),
-					Notes:      slices.Clone(link.Notes),
+					Notes:      append(slices.Clone(link.Notes), linkages[i].notes...),
 				}
 
 				relationshipID := conv.newID(EntityTypeRelationships, relationship)

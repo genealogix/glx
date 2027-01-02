@@ -42,6 +42,7 @@ func convertFamily(famRecord *GEDCOMRecord, conv *ConversionContext) error {
 	var extensionRecords []*GEDCOMRecord
 	var noteTexts []string
 	var nchiRecord *GEDCOMRecord
+	var childRecords []*GEDCOMRecord
 
 	for _, sub := range famRecord.SubRecords {
 		switch sub.Tag {
@@ -66,6 +67,8 @@ func convertFamily(famRecord *GEDCOMRecord, conv *ConversionContext) error {
 			childID := conv.PersonIDMap[sub.Value]
 			if childID == "" {
 				conv.Logger.LogWarning(famRecord.Line, GedcomTagChil, sub.Value, "Referenced person not found")
+			} else {
+				childRecords = append(childRecords, sub)
 			}
 
 		case GedcomTagMarr:
@@ -205,6 +208,7 @@ func convertFamily(famRecord *GEDCOMRecord, conv *ConversionContext) error {
 
 	// Store family parents for later lookup
 	conv.FamilyParentsMap[famRecord.XRef] = parents
+	recordParentLinkages(famRecord.XRef, husbandID, wifeID, childRecords, conv)
 
 	return nil
 }
