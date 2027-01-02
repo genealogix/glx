@@ -16,6 +16,7 @@ package glx
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -141,29 +142,15 @@ func convertIndividual(indiRecord *GEDCOMRecord, conv *ConversionContext) error 
 			}
 
 		case GedcomTagSour:
-			// Source citation - handled in property/event conversions
-			// Citations are extracted when creating assertions
+			// Citations of the person as a whole are read below; those under a
+			// name, property or event are read with it.
 
 		case GedcomTagObje:
 			handleOBJE(sub, person.Properties, conv)
 
 		case GedcomTagFamc:
 			// Family as child - defer for family processing
-			// Extract PEDI (pedigree linkage) if present
-			pedigreeType := ""
-			for _, pediSub := range sub.SubRecords {
-				if pediSub.Tag == GedcomTagPedi {
-					pedigreeType = strings.ToLower(pediSub.Value)
-
-					break
-				}
-			}
-			conv.DeferredFamilyLinks = append(conv.DeferredFamilyLinks, &FamilyLink{
-				PersonID:     personID,
-				FamilyRef:    sub.Value,
-				LinkType:     ParticipantRoleChild,
-				PedigreeType: pedigreeType,
-			})
+			conv.DeferredFamilyLinks = append(conv.DeferredFamilyLinks, childFamilyLink(personID, sub, conv))
 
 		case GedcomTagAsso:
 			// INDI associations are resolved after families.
@@ -198,11 +185,131 @@ func convertIndividual(indiRecord *GEDCOMRecord, conv *ConversionContext) error 
 		}
 	}
 
+	createExistentialAssertions(personID, indiRecord, conv)
+
 	// Store person
 	conv.GLX.Persons[personID] = person
 	conv.Stats.PersonsCreated++
 
 	return nil
+}
+
+// childFamilyLink reads a FAMC record: the pedigree linkage (PEDI), and the
+// status (STAT) and notes that say how certain the link is. FAMC takes no SOUR
+// and an assertion needs evidence, so the status is kept as a note, as an
+// unreadable QUAY is.
+func childFamilyLink(personID string, famc *GEDCOMRecord, conv *ConversionContext) *FamilyLink {
+	link := &FamilyLink{PersonID: personID, FamilyRef: famc.Value, LinkType: ParticipantRoleChild, Line: famc.Line}
+	for _, sub := range famc.SubRecords {
+		switch sub.Tag {
+		case GedcomTagPedi:
+			if link.PedigreeType == "" {
+				link.PedigreeType = strings.ToLower(sub.Value)
+			}
+		case GedcomTagStat:
+			if sub.Value == "" {
+				continue
+			}
+			note := "GEDCOM STAT: " + sub.Value
+			phraseAt := slices.IndexFunc(sub.SubRecords, func(r *GEDCOMRecord) bool { return r.Tag == GedcomTagPhrase })
+			if phraseAt >= 0 {
+				note += ". " + extractTextWithContinuation(sub.SubRecords[phraseAt])
+			}
+			link.Notes = append(link.Notes, note)
+			link.Status = sub.Value
+		case GedcomTagNote:
+			if text := extractNoteText(sub, conv); text != "" {
+				link.Notes = append(link.Notes, text)
+			}
+		case GedcomTagSnote:
+			if text := conv.SharedNotes[sub.Value]; text != "" {
+				link.Notes = append(link.Notes, text)
+			}
+		}
+	}
+
+	return link
+}
+
+// createExistentialAssertions records the citations on the INDI itself. Each says
+// no more than that the source documents the person, which is an existential
+// assertion. Citations with no standing of their own share one assertion. Those
+// with a NOTE that export wrote for an existential assertion get back the
+// assertion it describes, so a source that disproves the person does not return
+// as support.
+func createExistentialAssertions(personID string, indiRecord *GEDCOMRecord, conv *ConversionContext) {
+	type group struct {
+		assertion *Assertion
+		record    *GEDCOMRecord
+	}
+	var groups []*group
+	byNote := make(map[string]*group)
+	for _, sub := range indiRecord.SubRecords {
+		if sub.Tag != GedcomTagSour {
+			continue
+		}
+		sour, assertion, note := splitExistentialNote(sub, conv)
+		g := byNote[note]
+		if g == nil {
+			assertion.Subject = EntityRef{Person: personID}
+			keepKnownConfidence(assertion, sub, conv)
+			g = &group{assertion: assertion, record: &GEDCOMRecord{Tag: indiRecord.Tag, Line: indiRecord.Line}}
+			byNote[note] = g
+			groups = append(groups, g)
+		}
+		g.record.SubRecords = append(g.record.SubRecords, sour)
+	}
+
+	for _, g := range groups {
+		refs := extractEvidence(g.record, conv)
+		if !refs.hasEvidence() {
+			continue
+		}
+		g.assertion.Sources, g.assertion.Citations = refs.SourceIDs, refs.CitationIDs
+		conv.GLX.Assertions[conv.newID(EntityTypeAssertions, g.assertion)] = g.assertion
+		conv.Stats.AssertionsCreated++
+	}
+}
+
+// keepKnownConfidence moves a confidence level that the imported archive does not
+// define, such as a custom level of the exporting archive, into the assertion's
+// notes, because an undefined level makes the archive invalid. When the level was
+// all that kept the assertion from counting as support, it becomes low.
+func keepKnownConfidence(a *Assertion, sour *GEDCOMRecord, conv *ConversionContext) {
+	if a.Confidence == "" || conv.GLX.ConfidenceLevels[a.Confidence] != nil {
+		return
+	}
+	level := a.Confidence
+	wasRival := assertionIsRivalClaim(a)
+	a.Confidence = ""
+	kept := "kept in the assertion's notes"
+	if wasRival && !assertionIsRivalClaim(a) {
+		a.Confidence = ConfidenceLevelLow
+		kept += " and imported as " + ConfidenceLevelLow
+	}
+	a.Notes = append(a.Notes, standingConfidence+level)
+	conv.addWarning(sour.Line, GedcomTagNote, fmt.Sprintf("Confidence level %q is not in the vocabulary; %s", level, kept))
+}
+
+// splitExistentialNote separates a SOUR from the NOTE that export wrote for its
+// existential assertion. It returns the SOUR without that NOTE, the assertion it
+// describes and its text, or the SOUR unchanged, an empty assertion and "" when
+// there is none. Export writes the NOTE last, so the last match is the one.
+func splitExistentialNote(sour *GEDCOMRecord, conv *ConversionContext) (*GEDCOMRecord, *Assertion, string) {
+	for i, sub := range slices.Backward(sour.SubRecords) {
+		if sub.Tag != GedcomTagNote {
+			continue
+		}
+		text := extractNoteText(sub, conv)
+		if assertion, ok := parseExistentialNote(text); ok {
+			rest := *sour
+			rest.SubRecords = slices.Delete(slices.Clone(sour.SubRecords), i, i+1)
+
+			return &rest, assertion, text
+		}
+	}
+
+	return sour, &Assertion{}, ""
 }
 
 // extractNameSubstructure extracts NAME substructure fields

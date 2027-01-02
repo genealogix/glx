@@ -243,9 +243,10 @@ For `OCCU`, `RELI`, `EDUC`, `NATI`, `CAST` and `SSN`, each entry keeps its own `
 | GEDCOM Tag | GLX Mapping | Notes |
 |------------|-------------|-------|
 | `CENS` | Temporal properties + synthetic source | Census records create residence properties and synthetic sources/citations — not events |
-| `FAMC` | Parent-child relationship | Deferred until all individuals are processed; uses PEDI for relationship type |
+| `FAMC` | Parent-child relationship | Deferred until all individuals are processed; uses PEDI for relationship type; STAT and NOTE are kept in the relationship's notes |
 | `FAMS` | Spouse link | Used during family processing |
 | `NO` | Negative assertion | GEDCOM 7.0 only; creates assertion with `no_` prefix |
+| `SOUR` | [Existential assertion](../../specification/4-entity-types/assertion.md#existential-assertions) | A source cited by the `INDI` itself documents the person rather than one fact. A `NOTE` that `glx export` wrote for such an assertion is read back as its status, confidence, date and notes. A confidence level outside the standard vocabulary is kept in the notes, with a warning |
 
 ### Family Records (FAM)
 
@@ -492,6 +493,8 @@ GEDCOM `FAMC.PEDI` tags specify the nature of parent-child relationships. The im
 | `foster` | `foster_parent_child` |
 | (empty or `unknown`) | `parent_child` |
 | Any other value | `parent_child` |
+
+`FAMC.STAT` and its `PHRASE` become a relationship note such as `GEDCOM STAT: CHALLENGED. Baptism names another father`, beside any `FAMC.NOTE`. Import does not turn the status into an assertion, because `FAMC` carries no citation and an assertion needs one. Export writes the note back as a `NOTE` under `FAMC`, not as `STAT`. `FAMC` covers both parents, and export merges a family with only one of them into the couple's, so a note that is not about every link there says whose it is: `For the link to Abel Example: GEDCOM STAT: DISPROVEN`, or `For one of the links to Abel Example: ...` when the child has another link to that parent without the note. Each parent is worded separately, and one without a name is called `the unnamed parent (HUSB)` or `(WIFE)`, after the tag in the exported `FAM`. Export warns about a note it cannot place in one family, and about a link whose note it writes only once together with another link's. A link marked `DISPROVEN` is still imported as a parent, and `glx import` prints a warning.
 
 ### Address Handling
 

@@ -462,8 +462,11 @@ type ExtensionSchema struct {
 type FamilyLink struct {
 	PersonID     string
 	FamilyRef    string
-	LinkType     string // ParticipantRoleChild or ParticipantRoleSpouse
-	PedigreeType string // PEDI value: birth, adopted, foster, sealed, unknown (empty = unspecified)
+	LinkType     string   // ParticipantRoleChild or ParticipantRoleSpouse
+	PedigreeType string   // PEDI value: birth, adopted, foster, sealed, unknown (empty = unspecified)
+	Status       string   // FAMC STAT value: proven, challenged, disproven (empty = unspecified)
+	Notes        []string // FAMC STAT and NOTE text, kept on the parent-child relationships
+	Line         int      // line of the FAMC record, for warnings
 }
 
 // ImportGEDCOM imports a GEDCOM file and returns a GLX archive.

@@ -17,6 +17,7 @@ package glx
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1234,6 +1235,283 @@ func TestRoundtrip_PersonPropertyDates(t *testing.T) {
 	}
 }
 
+// TestRoundtrip_ChildLinkStatusAndNotes checks that FAMC STAT and NOTE, which
+// say how certain a child's link to a family is, survive import and export
+// under the family they were written for.
+func TestRoundtrip_ChildLinkStatusAndNotes(t *testing.T) {
+	gedcom := `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @I1@ INDI
+1 NAME Abel /Example/
+1 FAMS @F1@
+0 @I2@ INDI
+1 NAME Beth /Sample/
+1 FAMS @F1@
+1 FAMS @F2@
+0 @I3@ INDI
+1 NAME Carl /Specimen/
+1 FAMS @F2@
+0 @I4@ INDI
+1 NAME Dora /Example/
+1 FAMC @F1@
+2 PEDI BIRTH
+2 STAT CHALLENGED
+3 PHRASE Baptism names another father
+2 NOTE Parents inferred from a land deed
+1 FAMC @F2@
+2 STAT DISPROVEN
+2 NOTE Stepfather only
+0 @F1@ FAM
+1 HUSB @I1@
+1 WIFE @I2@
+1 CHIL @I4@
+0 @F2@ FAM
+1 HUSB @I3@
+1 WIFE @I2@
+1 CHIL @I4@
+0 TRLR
+`
+	archive, result, err := ImportGEDCOM(strings.NewReader(gedcom), nil)
+	require.NoError(t, err)
+
+	firstFamily := NoteList{"GEDCOM STAT: CHALLENGED. Baptism names another father", "Parents inferred from a land deed"}
+	secondFamily := NoteList{"GEDCOM STAT: DISPROVEN", "Stepfather only"}
+	var notes []NoteList
+	for _, rel := range archive.Relationships {
+		if isParentChildType(rel.Type) {
+			notes = append(notes, rel.Notes)
+		}
+	}
+	assert.ElementsMatch(t, []NoteList{firstFamily, firstFamily, secondFamily, secondFamily}, notes)
+
+	var warned int
+	for _, w := range result.Statistics.Warnings {
+		if w.Tag == GedcomTagStat {
+			warned++
+		}
+	}
+	assert.Equal(t, 1, warned, "only the disproven link needs a warning")
+
+	exported, _, err := ExportGEDCOM(archive, GEDCOM70, nil)
+	require.NoError(t, err)
+	for _, text := range append(slices.Clone(firstFamily), secondFamily...) {
+		assert.Equal(t, 1, strings.Count(string(exported), "\n2 NOTE "+text+"\n"), "%q is written once", text)
+	}
+	for _, link := range strings.Split(string(exported), "\n1 FAMC ")[1:] {
+		link, _, _ = strings.Cut(link, "\n1 ")
+		assert.NotEqual(t, strings.Contains(link, firstFamily[1]), strings.Contains(link, secondFamily[1]),
+			"each family keeps only its own notes:\n%s", link)
+	}
+}
+
+// TestRoundtrip_ChildLinkNotesStayWithTheirFamily checks that a note never
+// reads as if it were about another family or parent. Export merges a child's
+// one-parent families into the couple's, so a note that is not about the whole
+// FAMC names the parent, and a note that cannot be placed is reported.
+func TestRoundtrip_ChildLinkNotesStayWithTheirFamily(t *testing.T) {
+	const (
+		abel, beth, carl = "1 HUSB @I1@\n", "1 WIFE @I2@\n", "1 HUSB @I3@\n"
+		unnamed          = "1 HUSB @I5@\n"
+		disproven        = "2 STAT DISPROVEN\n"
+	)
+	type famc struct{ parents, details string }
+	for name, tc := range map[string]struct {
+		links   []famc
+		couple  string   // a married couple whose FAM does not list the child
+		want    []string // the NOTEs of each exported FAMC, joined with "|"
+		warning string   // what the only export warning says, or "" for none
+	}{
+		"mother alone, beside a couple": {
+			links: []famc{{carl + beth, ""}, {beth, disproven}},
+			want:  []string{"For one of the links to Beth Sample: GEDCOM STAT: DISPROVEN"},
+		},
+		"each parent alone, beside the couple": {
+			links: []famc{{abel + beth, ""}, {beth, disproven}, {abel, disproven}},
+			want:  []string{"For one of the links to Abel Example and Beth Sample: GEDCOM STAT: DISPROVEN"},
+		},
+		"couple, beside the mother alone": {
+			links: []famc{{abel + beth, disproven}, {beth, ""}},
+			want:  []string{"For the link to Abel Example and one of the links to Beth Sample: GEDCOM STAT: DISPROVEN"},
+		},
+		"couple, beside the father alone": {
+			links: []famc{{abel + beth, disproven}, {abel, ""}},
+			want:  []string{"For one of the links to Abel Example and the link to Beth Sample: GEDCOM STAT: DISPROVEN"},
+		},
+		"unnamed father of a married couple": {
+			links:  []famc{{unnamed, disproven}, {beth, ""}},
+			couple: unnamed + beth,
+			want:   []string{"For the link to the unnamed parent (HUSB): GEDCOM STAT: DISPROVEN"},
+		},
+		"stepfather married to the mother": {
+			links:  []famc{{abel + beth, "2 STAT PROVEN\n2 NOTE only F0\n"}, {carl, "2 NOTE only F1\n"}},
+			couple: carl + beth,
+			want:   []string{"GEDCOM STAT: PROVEN|only F0", "For the link to Carl Specimen: only F1"},
+		},
+		"one-parent families of a married couple": {
+			links:  []famc{{abel, disproven}, {beth, ""}},
+			couple: abel + beth,
+			want:   []string{"For the link to Abel Example: GEDCOM STAT: DISPROVEN"},
+		},
+		"same status on a merged family": {
+			links:   []famc{{abel + beth, disproven}, {beth, disproven}},
+			want:    []string{"GEDCOM STAT: DISPROVEN"},
+			warning: "notes not exported separately",
+		},
+		"same status on two couples": {
+			links: []famc{{abel + beth, disproven}, {carl + beth, disproven}},
+			want:  []string{"GEDCOM STAT: DISPROVEN", "GEDCOM STAT: DISPROVEN"},
+		},
+		"same status on two couples and a merged family": {
+			links:   []famc{{abel + beth, disproven}, {carl + beth, disproven}, {beth, disproven}},
+			want:    []string{"GEDCOM STAT: DISPROVEN", "GEDCOM STAT: DISPROVEN"},
+			warning: "fit no single FAMC",
+		},
+		"mother's link fits two families": {
+			links:  []famc{{abel + beth, disproven}, {carl, disproven}},
+			couple: carl + beth,
+			want: []string{
+				"For the link to Abel Example: GEDCOM STAT: DISPROVEN",
+				"For the link to Carl Specimen: GEDCOM STAT: DISPROVEN",
+			},
+			warning: "fit no single FAMC",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var child, families strings.Builder
+			for i, link := range tc.links {
+				fmt.Fprintf(&child, "1 FAMC @F%d@\n%s", i, link.details)
+				fmt.Fprintf(&families, "0 @F%d@ FAM\n%s1 CHIL @I4@\n", i, link.parents)
+			}
+			if tc.couple != "" {
+				families.WriteString("0 @F9@ FAM\n" + tc.couple + "1 MARR Y\n")
+			}
+			notes, warnings := exportedChildLinkNotes(t, child.String(), families.String())
+			assert.ElementsMatch(t, tc.want, notes)
+			if tc.warning == "" {
+				assert.Empty(t, warnings)
+
+				return
+			}
+			require.Len(t, warnings, 1)
+			assert.Contains(t, warnings[0], tc.warning)
+		})
+	}
+}
+
+// TestRoundtrip_ChildLinkNotesFamilyListedTwice checks that a note is kept when
+// the child lists one family twice and only one of the links has the note.
+func TestRoundtrip_ChildLinkNotesFamilyListedTwice(t *testing.T) {
+	notes, warnings := exportedChildLinkNotes(t, "1 FAMC @F1@\n1 FAMC @F1@\n2 NOTE From the will\n",
+		"0 @F1@ FAM\n1 HUSB @I1@\n1 WIFE @I2@\n1 CHIL @I4@\n")
+	assert.Equal(t, []string{"For one of the links to Abel Example and Beth Sample: From the will"}, notes)
+	assert.Empty(t, warnings)
+}
+
+// exportedChildLinkNotes imports a child (Dora, @I4@) with the given FAMC and
+// FAM records, exports the archive, and returns the NOTEs of each FAMC, joined
+// with "|", and the export warnings. Abel, Beth and Carl are @I1@ to @I3@, and
+// @I5@ is a man without a name.
+func exportedChildLinkNotes(t *testing.T, famc, families string) (notes, warnings []string) {
+	t.Helper()
+	archive, _, err := ImportGEDCOM(strings.NewReader("0 HEAD\n1 GEDC\n2 VERS 7.0\n"+
+		"0 @I1@ INDI\n1 NAME Abel /Example/\n1 SEX M\n0 @I2@ INDI\n1 NAME Beth /Sample/\n1 SEX F\n"+
+		"0 @I3@ INDI\n1 NAME Carl /Specimen/\n1 SEX M\n0 @I4@ INDI\n1 NAME Dora /Example/\n"+
+		famc+"0 @I5@ INDI\n1 SEX M\n"+families+"0 TRLR\n"), nil)
+	require.NoError(t, err)
+	exported, result, err := ExportGEDCOM(archive, GEDCOM70, nil)
+	require.NoError(t, err)
+
+	for _, link := range strings.Split(string(exported), "\n1 FAMC ")[1:] {
+		link, _, _ = strings.Cut(link, "\n1 ")
+		link, _, _ = strings.Cut(link, "\n0 ")
+		var texts []string
+		for line := range strings.SplitSeq(link, "\n") {
+			if text, ok := strings.CutPrefix(line, "2 NOTE "); ok {
+				texts = append(texts, text)
+			}
+		}
+		notes = append(notes, strings.Join(texts, "|"))
+	}
+	for _, warning := range result.Statistics.Warnings {
+		warnings = append(warnings, warning.Message)
+	}
+
+	return notes, warnings
+}
+
+// TestImportGEDCOM_ChildLinkSharedNoteAndNoParents checks that a shared note
+// under FAMC is kept, and that losing a link's status is reported.
+func TestImportGEDCOM_ChildLinkSharedNoteAndNoParents(t *testing.T) {
+	archive, result, err := ImportGEDCOM(strings.NewReader(`0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @N1@ SNOTE Shared by two records
+0 @I1@ INDI
+1 NAME Abel /Example/
+0 @I2@ INDI
+1 NAME Dora /Example/
+1 FAMC @F1@
+2 SNOTE @N1@
+2 SNOTE @VOID@
+1 FAMC @F2@
+2 STAT DISPROVEN
+0 @F1@ FAM
+1 HUSB @I1@
+1 CHIL @I2@
+0 @F2@ FAM
+1 CHIL @I2@
+0 TRLR
+`), nil)
+	require.NoError(t, err)
+
+	var notes []NoteList
+	for _, rel := range archive.Relationships {
+		if isParentChildType(rel.Type) {
+			notes = append(notes, rel.Notes)
+		}
+	}
+	assert.Equal(t, []NoteList{{"Shared by two records"}}, notes)
+	require.Len(t, result.Statistics.Warnings, 1)
+	assert.Equal(t, GedcomTagFamc, result.Statistics.Warnings[0].Tag)
+	assert.Contains(t, result.Statistics.Warnings[0].Message, "dropped")
+}
+
+// TestImportGEDCOM_ChildLinkWarningsUnnamedChild checks that the warnings about a
+// child's link identify a child without a name by ID alone.
+func TestImportGEDCOM_ChildLinkWarningsUnnamedChild(t *testing.T) {
+	archive, result, err := ImportGEDCOM(strings.NewReader(`0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @I1@ INDI
+1 NAME Abel /Example/
+0 @I2@ INDI
+1 FAMC @F1@
+2 STAT DISPROVEN
+1 FAMC @F2@
+2 STAT CHALLENGED
+0 @F1@ FAM
+1 HUSB @I1@
+1 CHIL @I2@
+0 @F2@ FAM
+1 CHIL @I2@
+0 TRLR
+`), nil)
+	require.NoError(t, err)
+
+	var childID string
+	for id, person := range archive.Persons {
+		if PersonDisplayName(person) == "" {
+			childID = id
+		}
+	}
+	require.NotEmpty(t, childID)
+	require.Len(t, result.Statistics.Warnings, 2)
+	assert.True(t, strings.HasPrefix(result.Statistics.Warnings[0].Message, childID+" is marked DISPROVEN"),
+		result.Statistics.Warnings[0].Message)
+	assert.Contains(t, result.Statistics.Warnings[1].Message, "Status and notes of "+childID+" as a child")
+}
+
 // TestRoundtrip_ResidenceEventNoPlace tests that a RESI record without a PLAC
 // sub-record survives the full import → export → re-import cycle as a residence event.
 // Verifies: event count, DATE, TYPE, notes, SOUR citations, and no double-export
@@ -1400,6 +1678,252 @@ func TestRoundtrip_MultiplePersonNotes(t *testing.T) {
 	assert.Equal(t, "First note about Jane", person2.Notes[0])
 	assert.Equal(t, "Second note about Jane", person2.Notes[1])
 	assert.Equal(t, "Third note about Jane", person2.Notes[2])
+}
+
+// TestRoundtrip_PersonCitations checks that a SOUR on the INDI itself, which
+// documents the person rather than one fact, survives import and export.
+func TestRoundtrip_PersonCitations(t *testing.T) {
+	gedcom := `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @I1@ INDI
+1 NAME Jane /Doe/
+1 SOUR @S1@
+2 PAGE folio 12
+1 SOUR @S2@
+0 @S1@ SOUR
+1 TITL Parish register
+0 @S2@ SOUR
+1 TITL Family letters
+0 TRLR
+`
+	archive, _, err := ImportGEDCOM(strings.NewReader(gedcom), nil)
+	require.NoError(t, err)
+	require.Len(t, archive.Assertions, 1)
+	for _, a := range archive.Assertions {
+		assert.NotEmpty(t, a.Subject.Person)
+		assert.Empty(t, a.Property, "the citation attests the person, not a property")
+		assert.Len(t, a.Citations, 1)
+		assert.Len(t, a.Sources, 1)
+	}
+
+	exported, _, err := ExportGEDCOM(archive, GEDCOM70, nil)
+	require.NoError(t, err)
+	_, indi, _ := strings.Cut(string(exported), " INDI\n")
+	indi, _, _ = strings.Cut(indi, "\n0 ")
+	assert.Equal(t, 2, strings.Count(indi, "\n1 SOUR @"), indi)
+	assert.Contains(t, indi, "\n2 PAGE folio 12")
+}
+
+// TestExportGEDCOM_PersonSourceAlsoAsserted checks that evidence listed on a
+// person is not written again for an existential assertion that cites it, and is
+// written only with the NOTE when that assertion is disproven, dated or has notes.
+func TestExportGEDCOM_PersonSourceAlsoAsserted(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status string
+		date   DateString
+		notes  NoteList
+		note   string
+	}{
+		"proven":          {status: "proven"},
+		"proven dated":    {status: "proven", date: "1900", note: "Supports existence of this person, date 1900"},
+		"proven notes":    {status: "proven", notes: NoteList{"In the index"}, note: "Supports existence of this person. In the index"},
+		"no status dated": {date: "ABT 1900", note: "Supports existence of this person, date ABT 1900"},
+		"disproven":       {status: "disproven", note: "Disproven: existence of this person"},
+		"disproven dated": {status: "disproven", date: "1900", note: "Disproven: existence of this person, date 1900"},
+		"disproven abbreviated date": {
+			status: "disproven", date: "c. 1900", notes: NoteList{"Wrong Jane"},
+			note: `Disproven: existence of this person, date "c. 1900". Wrong Jane`,
+		},
+		"speculative": {
+			status: "speculative", date: "1900", notes: NoteList{"Age fits"},
+			note: "Speculative: existence of this person, date 1900. Age fits",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			noteLine := ""
+			if tc.note != "" {
+				noteLine = "\n2 NOTE " + tc.note
+			}
+			want := "1 SOUR @S1@" + noteLine + "\n1 SOUR @S1@\n2 PAGE folio 12" + noteLine
+			archive := &GLXFile{
+				Persons: map[string]*Person{"person-jane": {Properties: map[string]any{
+					PropertySources:   []string{"source-register"},
+					PropertyCitations: []string{"citation-folio"},
+				}}},
+				Sources: map[string]*Source{"source-register": {Title: "Parish register"}},
+				Citations: map[string]*Citation{"citation-folio": {
+					SourceID: "source-register", Properties: map[string]any{"locator": "folio 12"},
+				}},
+				Assertions: map[string]*Assertion{"assertion-jane": {
+					Subject: EntityRef{Person: "person-jane"}, Status: tc.status,
+					Date: tc.date, Notes: tc.notes,
+					Sources: []string{"source-register"}, Citations: []string{"citation-folio"},
+				}},
+			}
+			exported, _, err := ExportGEDCOM(archive, GEDCOM70, nil)
+			require.NoError(t, err)
+			_, indi, _ := strings.Cut(string(exported), " INDI\n")
+			indi, _, _ = strings.Cut(indi, "\n0 ")
+			assert.Equal(t, want, indi)
+		})
+	}
+}
+
+// TestRoundtrip_ExistentialAssertionStanding checks that the standing export
+// writes as a NOTE is read back, so rejected evidence does not return as support.
+func TestRoundtrip_ExistentialAssertionStanding(t *testing.T) {
+	for name, want := range map[string]Assertion{
+		"disproven":       {Status: "disproven"},
+		"disproven dated": {Status: "disproven", Date: "ABT 1900", Notes: NoteList{"Wrong Jane. See the will"}},
+		"speculative":     {Status: "speculative", Confidence: "medium", Date: "1900"},
+		"low confidence":  {Confidence: "low", Notes: NoteList{"Age fits"}},
+		"supported dated": {Date: "1900"},
+		"interpreted":     {Status: "disproven", Date: "INT 1900 (ca. 1900)"},
+		"interpreted with notes": {
+			Status: "disproven", Date: "INT 1900 (ca. 1900, acc. to Jane)", Notes: NoteList{"Wrong Jane. See the will (p. 2)"},
+		},
+		"invalid date":                {Status: "disproven", Date: "unknown", Notes: NoteList{"Wrong Jane. See the will"}},
+		"abbreviated date":            {Status: "disproven", Date: "c. 1900"},
+		"abbreviated date with notes": {Status: "disproven", Date: "Abt. 1900", Notes: NoteList{"Wrong Jane. See the will"}},
+		"date ending in a period":     {Status: "disproven", Date: "1900 ca.", Notes: NoteList{"Wrong Jane"}},
+		"quoted date": {
+			Status: "disproven", Date: `"c. 1900" \ or "later"`, Notes: NoteList{`Wrong "Jane". See the will`},
+		},
+		"long notes": {Status: "disproven", Notes: NoteList{strings.Repeat("A long argument ", 40) + "ends\nhere"}},
+	} {
+		for _, version := range []GEDCOMVersion{GEDCOM551, GEDCOM70} {
+			t.Run(fmt.Sprint(name, " ", version), func(t *testing.T) {
+				rival := want
+				rival.Subject = EntityRef{Person: "person-jane"}
+				rival.Sources = []string{"source-letters"}
+				rival.Citations = []string{"citation-folio"}
+				archive := &GLXFile{
+					Persons: map[string]*Person{"person-jane": {}},
+					Sources: map[string]*Source{
+						"source-letters":  {Title: "Family letters"},
+						"source-register": {Title: "Parish register"},
+					},
+					Citations: map[string]*Citation{"citation-folio": {
+						SourceID: "source-letters", Properties: map[string]any{"locator": "folio 12"},
+						Notes: NoteList{"Torn page"},
+					}},
+					Assertions: map[string]*Assertion{
+						"assertion-rival": &rival,
+						"assertion-plain": {Subject: EntityRef{Person: "person-jane"}, Sources: []string{"source-register"}},
+					},
+				}
+				exported, _, err := ExportGEDCOM(archive, version, nil)
+				require.NoError(t, err)
+				imported, _, err := ImportGEDCOM(strings.NewReader(string(exported)), nil)
+				require.NoError(t, err)
+
+				require.Len(t, imported.Assertions, 2)
+				for _, a := range imported.Assertions {
+					require.Len(t, a.Sources, 1, "the source stays bare, without a citation for the NOTE")
+					if imported.Sources[a.Sources[0]].Title == "Parish register" {
+						assert.Equal(t, Assertion{Subject: a.Subject, Sources: a.Sources}, *a)
+
+						continue
+					}
+					require.Len(t, a.Citations, 1)
+					assert.Equal(t, NoteList{"Torn page"}, imported.Citations[a.Citations[0]].Notes)
+					got := *a
+					got.Subject, got.Sources, got.Citations = EntityRef{}, nil, nil
+					assert.Equal(t, want, got)
+				}
+			})
+		}
+	}
+}
+
+// TestRoundtrip_ExistentialAssertionBlankNotes checks that notes without text
+// leave no trace in the NOTE, so rejected evidence does not return as support.
+func TestRoundtrip_ExistentialAssertionBlankNotes(t *testing.T) {
+	for _, notes := range []NoteList{{""}, {" "}, {"", "\n"}} {
+		t.Run(fmt.Sprintf("%q", notes), func(t *testing.T) {
+			exported, got, _ := roundtripExistential(t, &Assertion{Status: "disproven", Notes: notes})
+			assert.Contains(t, exported, "\n2 NOTE Disproven: existence of this person\n")
+			assert.Equal(t, Assertion{Status: "disproven"}, got)
+
+			exported, _, _ = roundtripExistential(t, &Assertion{Status: "proven", Notes: notes})
+			assert.NotContains(t, exported, "NOTE")
+		})
+	}
+}
+
+// TestRoundtrip_ExistentialAssertionCustomConfidence checks that a confidence
+// level the imported archive does not define is kept as a note, so the archive
+// stays valid and a hypothesis does not return as support.
+func TestRoundtrip_ExistentialAssertionCustomConfidence(t *testing.T) {
+	for name, tc := range map[string]struct {
+		in, want Assertion
+	}{
+		"only confidence": {
+			in:   Assertion{Confidence: "tentative"},
+			want: Assertion{Confidence: "low", Notes: NoteList{"Confidence: tentative"}},
+		},
+		"with status": {
+			in:   Assertion{Status: "disproven", Confidence: "very_high", Notes: NoteList{"Wrong Jane"}},
+			want: Assertion{Status: "disproven", Notes: NoteList{"Wrong Jane", "Confidence: very_high"}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, got, warnings := roundtripExistential(t, &tc.in)
+			assert.Equal(t, tc.want, got)
+			require.Len(t, warnings, 1)
+			assert.Contains(t, warnings[0].Message, tc.in.Confidence)
+		})
+	}
+}
+
+// roundtripExistential exports an existential assertion about a person and
+// imports it again. It returns the GEDCOM text, the imported assertion without
+// its subject and source, and the import warnings.
+func roundtripExistential(t *testing.T, in *Assertion) (string, Assertion, []ImportWarning) {
+	t.Helper()
+	a := *in
+	a.Subject = EntityRef{Person: "person-jane"}
+	a.Sources = []string{"source-letters"}
+	exported, _, err := ExportGEDCOM(&GLXFile{
+		Persons:    map[string]*Person{"person-jane": {}},
+		Sources:    map[string]*Source{"source-letters": {Title: "Family letters"}},
+		Assertions: map[string]*Assertion{"assertion-jane": &a},
+	}, GEDCOM70, nil)
+	require.NoError(t, err)
+	imported, result, err := ImportGEDCOM(strings.NewReader(string(exported)), nil)
+	require.NoError(t, err)
+	assert.Empty(t, imported.Validate().Errors)
+	require.Len(t, imported.Assertions, 1)
+	var got Assertion
+	for _, imp := range imported.Assertions {
+		got = *imp
+	}
+	got.Subject, got.Sources = EntityRef{}, nil
+
+	return string(exported), got, result.Statistics.Warnings
+}
+
+// TestParseExistentialNote_OtherText checks that only the wording export writes
+// is taken for an assertion's standing.
+func TestParseExistentialNote_OtherText(t *testing.T) {
+	for _, text := range []string{
+		"",
+		"Proves the existence of this person",
+		"existence of this person",
+		"Supports existence of this person",
+		"Note: existence of this person",
+		"Proven: existence of this person",
+		"Disproven: existence of this person, perhaps",
+		"Disproven: existence of this personage",
+		"Disproven: existence of this person, date \"1900\"",
+		"Disproven: existence of this person, date \"c. 1900",
+		"Disproven: existence of this person, date \"c. 1900\" or later",
+		"Disproven: gives name Jane",
+	} {
+		_, ok := parseExistentialNote(text)
+		assert.False(t, ok, text)
+	}
 }
 
 // TestRoundtrip_ExtensionTags asserts that GEDCOM 7.0 vendor extension tags
@@ -1657,7 +2181,7 @@ func TestCitationQUAYAmbiguousMappings(t *testing.T) {
 }
 
 // Person-attached citations use the same serializer as event/assertion citations.
-// Direct INDI.SOUR import is not currently supported; build this attachment explicitly.
+// Import keeps INDI.SOUR as an existential assertion; build this attachment explicitly.
 func TestCitationQUAYPersonLevel(t *testing.T) {
 	for _, version := range []GEDCOMVersion{GEDCOM551, GEDCOM70} {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {

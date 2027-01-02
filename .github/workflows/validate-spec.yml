@@ -167,7 +167,7 @@ jobs:
       - name: Detect memory-file drift
         run: make check-memory-drift
 
-  # Runs one Go test that test-conformance also runs, because that job is
+  # Runs two Go tests that test-conformance also runs, because that job is
   # skipped on the docs-only PRs this one is for.
   check-docs-snippets:
     name: Docs YAML examples validate
@@ -184,7 +184,7 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Validate YAML examples in docs/
+      - name: Validate YAML examples in docs/ and specification/
         run: make check-docs-snippets
 
   validate-schemas:

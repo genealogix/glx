@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  **The specification's account of assertion checks matches `glx validate`** — It still said an unknown assertion `property` is accepted silently, which #1224 changed to a warning, and left `type`, `latitude` and `longitude` out of the structural fields an assertion can name. It now says what is still unchecked: an assertion's `value`. Eight YAML examples that were not valid as written are corrected.
+time: 2027-01-02T02:12:55Z
+custom:
+  Issue: "#1717"

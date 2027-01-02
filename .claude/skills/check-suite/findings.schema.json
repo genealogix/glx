@@ -51,18 +51,6 @@
         }
       },
       "required": ["critical", "major", "minor", "info", "suppressed_as_duplicate_of_known_issue"]
-    },
-    "telemetry": {
-      "type": "object",
-      "description": "Injected by the runner (Claude Code), NOT self-reported by the model — an LLM cannot measure its own token use or wall-clock. Optional; present when run via the eval harness.",
-      "additionalProperties": false,
-      "properties": {
-        "model": { "type": "string" },
-        "prompt_tokens": { "type": "integer", "minimum": 0 },
-        "completion_tokens": { "type": "integer", "minimum": 0 },
-        "wall_clock_ms": { "type": "integer", "minimum": 0 },
-        "ran_at": { "type": "string", "format": "date-time", "description": "RFC 3339 timestamp, runner-supplied." }
-      }
     }
   },
   "$defs": {

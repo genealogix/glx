@@ -94,12 +94,7 @@ func importGEDZIPWithPlatform(gedzipPath, outputPath, format, platform string, v
 		reportImportPlatform(output, result)
 	}
 
-	// Surface any non-standard GEDCOM entry or other import warnings
-	for _, w := range result.Statistics.Warnings {
-		if w.Tag == glxlib.WarningTagGEDZIP {
-			_, _ = fmt.Fprintf(output, "Warning: %s\n", w.Message)
-		}
-	}
+	reportImportWarnings(output, result)
 	if importMediaSourcePaths {
 		recordMediaSourcePaths(glx, result.MediaFiles)
 	}

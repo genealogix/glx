@@ -16,6 +16,7 @@ package glx
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"sort"
@@ -137,6 +138,7 @@ func reconstructFamilies(expCtx *ExportContext) {
 			parentRelsByChild[childID] = append(parentRelsByChild[childID], relID)
 		}
 	}
+	familiesByChild := make(map[string][]*ExportFamily) // parallel to PersonChildFamilies
 	for i, family := range expCtx.Families {
 		order.Sort(family.ChildIDs)
 		xref := fmt.Sprintf("@F%d@", i+1)
@@ -163,7 +165,11 @@ func reconstructFamilies(expCtx *ExportContext) {
 					Standing:   parentageStandingRecords(childID, family, parentRelsByChild[childID], expCtx),
 				},
 			)
+			familiesByChild[childID] = append(familiesByChild[childID], family)
 		}
+	}
+	for _, childID := range slices.Sorted(maps.Keys(parentRelsByChild)) {
+		addParentageNotes(childID, familiesByChild[childID], parentRelsByChild[childID], expCtx)
 	}
 }
 
@@ -237,7 +243,7 @@ func exportFamily(family *ExportFamily, expCtx *ExportContext) *GEDCOMRecord {
 			// FAM-level relationship properties mapped to GEDCOM tags (e.g. NCHI)
 			record.SubRecords = append(record.SubRecords, exportMappedRelationshipProperties(rel, expCtx)...)
 
-			exportEntitySourceRefs(EntityTypeRelationships, family.RelationshipID, rel.Properties, expCtx, record)
+			exportEntitySourceRefs(EntityTypeRelationships, family.RelationshipID, rel.Properties, nil, expCtx, record)
 
 			// NOTE from relationship
 			for _, note := range rel.Notes {

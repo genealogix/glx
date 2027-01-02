@@ -209,8 +209,8 @@ check-code-drift: ## Deterministically detect go-glx type vs JSON-schema drift
 check-memory-drift: ## Deterministically detect AGENTS.md/CLAUDE.md drift vs the repo
 	@go run ./tools/memcheck
 
-check-docs-snippets: ## Validate the YAML examples in docs/ with the glx validator
-	@go test ./glx -run '^TestDocsYAMLSnippets$$' -count=1
+check-docs-snippets: ## Validate the YAML examples in docs/ and specification/ with the glx validator
+	@go test ./glx -run '^Test(Docs|Spec)YAMLSnippets$$' -count=1
 
 test-scripts: ## Unit-test the Node drift-check scripts, npm audit gate and serve viewer
 	@node --test scripts/drift-checks/spec-schema-drift.test.mjs specification/schema-compat.test.mjs glx/web_test/app.test.mjs scripts/hooks/staged.test.mjs scripts/npm-audit-gate.test.mjs scripts/check-mcp-license-exception.test.mjs
