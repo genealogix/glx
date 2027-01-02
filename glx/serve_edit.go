@@ -239,13 +239,25 @@ type personEditDTO struct {
 	SexEditable    bool          `json:"sexEditable"`
 	Gender         string        `json:"gender"`
 	GenderEditable bool          `json:"genderEditable"`
+
+	Occupation datedValuesDTO `json:"occupation"`
+	Residence  datedValuesDTO `json:"residence"`
+	Notes      []string       `json:"notes"`
+	// Assertions counts the claims made about the person, which an edit does
+	// not change.
+	Assertions int `json:"assertions"`
 }
 
+// personUpdateRequest is the person form as submitted. A nil Occupation,
+// Residence or Notes leaves that field as stored.
 type personUpdateRequest struct {
-	Version string        `json:"version"`
-	Name    personNameDTO `json:"name"`
-	Sex     string        `json:"sex"`
-	Gender  string        `json:"gender"`
+	Version    string            `json:"version"`
+	Name       personNameDTO     `json:"name"`
+	Sex        string            `json:"sex"`
+	Gender     string            `json:"gender"`
+	Occupation *[]datedValueEdit `json:"occupation"`
+	Residence  *[]datedValueEdit `json:"residence"`
+	Notes      *[]string         `json:"notes"`
 }
 
 func (s *viewerServer) handlePersonEditForm(w http.ResponseWriter, r *http.Request) {
@@ -263,7 +275,13 @@ func (s *viewerServer) handlePersonEditForm(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	writeJSON(w, http.StatusOK, personEditForm(id, stored))
+	form := personEditForm(id, stored)
+	for _, assertion := range s.archive.Assertions {
+		if assertion != nil && assertion.Subject.Person == id {
+			form.Assertions++
+		}
+	}
+	writeJSON(w, http.StatusOK, form)
 }
 
 // personEditForm builds the form state from the person as stored on disk.
@@ -284,6 +302,9 @@ func personEditForm(id string, stored *storedPerson) personEditDTO {
 		SexEditable:    sexEditable,
 		Gender:         gender,
 		GenderEditable: genderEditable,
+		Occupation:     datedValuesForm(props[glxlib.PersonPropertyOccupation]),
+		Residence:      datedValuesForm(props[glxlib.PersonPropertyResidence]),
+		Notes:          notesToStrings(stored.person.Notes),
 	}
 }
 
@@ -525,7 +546,7 @@ func (s *viewerServer) updatePerson(id string, req *personUpdateRequest) error {
 	}
 	req.Sex = strings.TrimSpace(req.Sex)
 	req.Gender = strings.TrimSpace(req.Gender)
-	updated, err := applyPersonEdit(stored.person, req)
+	updated, err := applyPersonEdit(archive, stored.person, req)
 	if err != nil {
 		return err
 	}
@@ -565,13 +586,15 @@ func (s *viewerServer) updatePerson(id string, req *personUpdateRequest) error {
 // A field the form did not change is left exactly as stored, so editing the
 // sex never rewrites a name the form could only approximate (a plain string
 // name it split into given and surname, say).
-func applyPersonEdit(person *glxlib.Person, req *personUpdateRequest) (*glxlib.Person, error) {
+func applyPersonEdit(
+	archive *glxlib.GLXFile, person *glxlib.Person, req *personUpdateRequest,
+) (*glxlib.Person, error) {
 	updated := *person
-	updated.Properties = maps.Clone(person.Properties)
-	if updated.Properties == nil {
-		updated.Properties = map[string]any{}
+	props := make(map[string]any, len(person.Properties))
+	for key, value := range person.Properties {
+		props[key] = withDaysAsText(value)
 	}
-	props := updated.Properties
+	updated.Properties = props
 
 	req.Name = trimName(&req.Name)
 	currentName, nameEditable := currentNameFields(props[glxlib.PersonPropertyName])
@@ -601,6 +624,13 @@ func applyPersonEdit(person *glxlib.Person, req *personUpdateRequest) (*glxlib.P
 		} else {
 			props[field.key] = field.value
 		}
+	}
+
+	if err := applyDatedValueEdits(archive, props, req); err != nil {
+		return nil, err
+	}
+	if req.Notes != nil {
+		updated.Notes = editedNotes(person.Notes, *req.Notes)
 	}
 
 	if len(props) == 0 {
@@ -776,6 +806,7 @@ var editConflictErrors = []error{
 	ErrServeChangedOnDisk,
 	ErrServeTemporalName,
 	ErrServePropertyNotSimple,
+	ErrServeValuesNotEditable,
 	ErrAddRelationshipDuplicate,
 	ErrServeEventDuplicate,
 	ErrServePlaceDuplicate,
@@ -805,6 +836,8 @@ var editInputErrors = []error{
 	ErrServeEventNoParticipants,
 	ErrServeEventTypeRequired,
 	ErrServePlaceNameRequired,
+	ErrServeValueRequired,
+	ErrServeValueUnknown,
 	ErrServeRelationshipTypeRequired,
 	ErrServeRelationshipTooFew,
 	ErrAddEventTypeRequired,

@@ -499,6 +499,8 @@ type personDetailDTO struct {
 	Family  familyDTO      `json:"family"`
 	Asserts []assertionDTO `json:"assertions"`
 	Notes   []string       `json:"notes,omitempty"`
+
+	Facts []personFactDTO `json:"facts"`
 }
 
 type eventDTO struct {
@@ -564,6 +566,7 @@ func (s *viewerServer) handlePerson(w http.ResponseWriter, r *http.Request) {
 		Family:  s.personFamily(id),
 		Asserts: s.personAssertions(id),
 		Notes:   notesToStrings(person.Notes),
+		Facts:   s.personFacts(person),
 	}
 	if len(detail.Names) == 0 {
 		detail.Names = []string{extractPersonName(person)}
