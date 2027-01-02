@@ -35,7 +35,7 @@ permissions:
 # Match the repo's other pull_request-triggered workflows: cancel superseded
 # in-flight runs on rapid pushes to the same PR (#950).
 concurrency:
-  group: issue-templates-drift-${{ github.event.pull_request.number || github.ref }}
+  group: issue-templates-drift-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:

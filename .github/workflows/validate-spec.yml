@@ -20,8 +20,10 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the old run. A push to main gets its own
+# group, so one merge never cancels the checks of the merge before it (#1774).
 concurrency:
-  group: validate-spec-${{ github.event.pull_request.number || github.ref }}
+  group: validate-spec-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 # Job-naming rule (#1042): every job gets a human-readable name: EXCEPT
