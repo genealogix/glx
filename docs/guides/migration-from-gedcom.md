@@ -407,7 +407,7 @@ places:
     parent: place-5b7d02f3
 ```
 
-Place types are inferred from the position in the hierarchy, smallest place first (city, county, state, country), and from keywords (cemetery, church, hospital, etc.). In a line of more than four places, the last four get those types and the smaller ones are `locality`. A place that several lines name takes its type from the longest. Coordinates from `MAP`/`LATI`/`LONG` subrecords are preserved.
+Place types are inferred from the position in the hierarchy, smallest place first (city, county, state, country), and from keywords (cemetery, church, hospital, etc.). A blank slot keeps its position, so in `, Cedar, Iowa, USA` Cedar is a county. A cemetery, church or other site at the start of a line does not count as a position. In a line of more than four other places, the last four get those types and the smaller ones are `locality`. The United States and Canada are always a country, and the place before them is a state when the line also has a smaller place. When several lines name a place, the one that ranks it highest decides its type. Coordinates from `MAP`/`LATI`/`LONG` subrecords are preserved.
 
 Places are deduplicated by name and parent, so "Leeds, Yorkshire, England" appearing in multiple records creates only one set of place entities.
 
