@@ -16,6 +16,7 @@ package glx
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -26,6 +27,11 @@ type PlaceHierarchy struct {
 	Components []string // From specific to general
 	Latitude   *float64 // Latitude coordinate (if provided)
 	Longitude  *float64 // Longitude coordinate (if provided)
+
+	// positions is the comma-separated slot each component was read from, which
+	// differs from its index when the line leaves slots blank. Nil means that
+	// no slot was blank.
+	positions []int
 }
 
 // nonGeographicPLACSentinels keys trimmed, lower-cased PLAC sentinel
@@ -112,11 +118,13 @@ func parseGEDCOMPlace(placeValue string) *PlaceHierarchy {
 	// Split by comma
 	parts := strings.Split(placeValue, ",")
 	var components []string
+	var positions []int
 
-	for _, part := range parts {
+	for i, part := range parts {
 		trimmed := strings.TrimSpace(part)
 		if trimmed != "" {
 			components = append(components, trimmed)
+			positions = append(positions, i)
 		}
 	}
 
@@ -126,7 +134,58 @@ func parseGEDCOMPlace(placeValue string) *PlaceHierarchy {
 
 	return &PlaceHierarchy{
 		Components: components,
+		positions:  positions,
 	}
+}
+
+// levels returns the level of each component, as inferPlaceType reads them:
+// 0 for a town up to 3 for a country, and negative for anything smaller.
+//
+// Levels count slots from the smallest place, so a blank slot still holds its
+// level. Sites at the front of the line (a church, a cemetery) are below the
+// town and take no level from it. In a line of more than four other slots the
+// last four get the levels. A country known to be divided into states is
+// always a country, and the place before it a state when a smaller slot
+// precedes that.
+func (h *PlaceHierarchy) levels() []int {
+	n := len(h.Components)
+	if n == 0 {
+		return nil
+	}
+	position := func(i int) int {
+		if h.positions == nil {
+			return i
+		}
+
+		return h.positions[i]
+	}
+
+	sites := 0
+	for sites < n-1 && sitePlaceTypes[placeTypeFromKeyword(h.Components[sites])] {
+		sites++
+	}
+	base := 0
+	if sites > 0 {
+		base = position(sites-1) + 1
+	}
+
+	slots := position(n-1) - base + 1
+	base += max(0, slots-placeTypeLevels)
+
+	levels := make([]int, n)
+	for i := range levels {
+		levels[i] = position(i) - base
+	}
+
+	switch canonicalCountry(h.Components[n-1]) {
+	case CensusCountryUnitedStates, CensusCountryCanada:
+		levels[n-1] = placeLevelCountry
+		if slots > 2 && n > 1 && position(n-2) == position(n-1)-1 {
+			levels[n-2] = placeLevelState
+		}
+	}
+
+	return levels
 }
 
 // buildPlaceHierarchy creates GLX Place entities for a place hierarchy
@@ -140,11 +199,8 @@ func buildPlaceHierarchy(hierarchy *PlaceHierarchy, conv *ConversionContext) str
 	var leafID string
 
 	// Build from general to specific (reverse order)
-	totalLevels := len(hierarchy.Components)
-	for i := totalLevels - 1; i >= 0; i-- {
-		name := hierarchy.Components[i]
-		level := totalLevels - i - 1
-
+	levels := hierarchy.levels()
+	for i, name := range slices.Backward(hierarchy.Components) {
 		// Only the most specific place gets coordinates
 		var lat, lon *float64
 		if i == 0 {
@@ -153,7 +209,7 @@ func buildPlaceHierarchy(hierarchy *PlaceHierarchy, conv *ConversionContext) str
 		}
 
 		// Check if place already exists
-		placeID := createOrGetPlace(name, parentID, level, lat, lon, conv)
+		placeID := createOrGetPlace(name, parentID, levels[i], lat, lon, conv)
 
 		if i == 0 {
 			// This is the most specific place (leaf)
@@ -177,6 +233,13 @@ func createOrGetPlace(name, parentID string, level int, latitude, longitude *flo
 
 	// Check if place already exists
 	if existingID, ok := conv.PlaceIDMap[key]; ok {
+		// A shorter PLAC line ranks the same place lower: Iowa is the smallest
+		// place of "Iowa, USA". The line that ranks it highest says most.
+		if place := conv.GLX.Places[existingID]; place != nil && level > conv.placeLevels[existingID] {
+			conv.placeLevels[existingID] = level
+			place.Type = inferPlaceType(name, level)
+		}
+
 		// If we have new coordinates and the existing place doesn't, update it
 		if (latitude != nil || longitude != nil) && conv.GLX.Places[existingID] != nil {
 			existingPlace := conv.GLX.Places[existingID]
@@ -207,6 +270,10 @@ func createOrGetPlace(name, parentID string, level int, latitude, longitude *flo
 	placeID := conv.newID(EntityTypePlaces, place)
 	conv.GLX.Places[placeID] = place
 	conv.PlaceIDMap[key] = placeID
+	if conv.placeLevels == nil {
+		conv.placeLevels = make(map[string]int)
+	}
+	conv.placeLevels[placeID] = level
 	conv.Stats.PlacesCreated++
 
 	return placeID
@@ -288,11 +355,37 @@ func containsPlaceKeyword(nameLower, keyword string) bool {
 	return false
 }
 
-// inferPlaceType infers the place type from name and position in hierarchy
-func inferPlaceType(name string, level int) string {
-	nameLower := strings.ToLower(name)
+// The levels of a place hierarchy that inferPlaceType can name.
+const (
+	placeLevelCity = iota
+	placeLevelCounty
+	placeLevelState
+	placeLevelCountry
 
-	// Check for keywords
+	placeTypeLevels // how many there are
+)
+
+// sitePlaceTypes are the keyword types that name a building or a piece of
+// land inside a town, rather than a town or anything larger.
+var sitePlaceTypes = map[string]bool{
+	PlaceTypeCemetery:     true,
+	PlaceTypeAsylum:       true,
+	PlaceTypeWorkhouse:    true,
+	PlaceTypePoorhouse:    true,
+	PlaceTypeHospital:     true,
+	PlaceTypeChurch:       true,
+	PlaceTypePrison:       true,
+	PlaceTypeSchool:       true,
+	PlaceTypeMilitaryBase: true,
+	PlaceTypePlantation:   true,
+	PlaceTypeEstate:       true,
+	PlaceTypeFarm:         true,
+}
+
+// placeTypeFromKeyword returns the type a place name states by keyword, or the
+// empty string when it states none.
+func placeTypeFromKeyword(name string) string {
+	nameLower := strings.ToLower(name)
 	for _, entry := range placeTypeKeywords {
 		for _, keyword := range entry.keywords {
 			if containsPlaceKeyword(nameLower, keyword) {
@@ -301,19 +394,29 @@ func inferPlaceType(name string, level int) string {
 		}
 	}
 
+	return ""
+}
+
+// inferPlaceType infers the place type from name and position in hierarchy.
+// Level 0 is the smallest place, and a negative level is one below it.
+func inferPlaceType(name string, level int) string {
+	if placeType := placeTypeFromKeyword(name); placeType != "" {
+		return placeType
+	}
+
 	// Infer from position in hierarchy
 	// Typical order: City, County, State, Country
 	switch level {
-	case 0:
+	case placeLevelCity:
 		// Most specific - likely city or town
 		return PlaceTypeCity
-	case 1:
+	case placeLevelCounty:
 		// Second level - likely county
 		return PlaceTypeCounty
-	case 2:
+	case placeLevelState:
 		// Third level - likely state/province
 		return PlaceTypeState
-	case 3:
+	case placeLevelCountry:
 		// Fourth level - likely country
 		return PlaceTypeCountry
 	default:

@@ -453,6 +453,9 @@ type ConversionContext struct {
 
 	// Statistics
 	Stats ImportStatistics
+
+	// placeLevels is the level each created place was typed from, by place ID.
+	placeLevels map[string]int
 }
 
 // ExtensionSchema represents a GEDCOM 7.0 extension schema
