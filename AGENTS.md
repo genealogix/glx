@@ -47,7 +47,7 @@ make check-schemas   # Validate JSON schema files
 make check-spec-schema-drift  # Spec field tables vs JSON schemas (required CI gate)
 make check-links     # Validate internal markdown links
 make check-memory-drift  # AGENTS.md/CLAUDE.md vs reality (paths, make targets, module path)
-make check-docs-snippets  # YAML examples in docs/ vs the glx validator
+make check-docs-snippets  # YAML examples in docs/ and specification/ vs the glx validator
 make clean           # Remove build artifacts
 ```
 

@@ -49,6 +49,38 @@ func TestImportGEDCOM_SingleFileFormat(t *testing.T) {
 	require.NotEmpty(t, glxFile.Persons, "should have imported persons")
 }
 
+// A parent the file marks disproven is still imported, and a family without
+// parents gives nothing to keep a status on, so the user must be told of both.
+func TestImportGEDCOM_WarnsAboutChildLinkStatus(t *testing.T) {
+	tmpDir := t.TempDir()
+	gedcomPath := filepath.Join(tmpDir, "input.ged")
+	require.NoError(t, os.WriteFile(gedcomPath, []byte(`0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @I1@ INDI
+1 NAME Abel /Example/
+0 @I2@ INDI
+1 NAME Dora /Example/
+1 FAMC @F1@
+2 STAT DISPROVEN
+1 FAMC @F2@
+2 STAT CHALLENGED
+0 @F1@ FAM
+1 HUSB @I1@
+1 CHIL @I2@
+0 @F2@ FAM
+1 CHIL @I2@
+0 TRLR
+`), 0o600))
+
+	var out strings.Builder
+	err := importGEDCOM(gedcomPath, filepath.Join(tmpDir, "output.glx"), "single", true, false, defaultShowFirstErrors, &out)
+	require.NoError(t, err)
+	require.Equal(t, 2, strings.Count(out.String(), "Warning: "), out.String())
+	require.Contains(t, out.String(), "is marked DISPROVEN as a child of family @F1@")
+	require.Contains(t, out.String(), "as a child of family @F2@ dropped")
+}
+
 func TestImportGEDCOM_SingleFileFormat_AddsExtension(t *testing.T) {
 	tmpDir := t.TempDir()
 	outputPath := filepath.Join(tmpDir, "output") // No .glx extension

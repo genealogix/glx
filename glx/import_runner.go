@@ -89,6 +89,7 @@ func importGEDCOMWithPlatform(gedcomPath, outputPath, format, platform string, v
 	if verbose {
 		reportImportPlatform(output, result)
 	}
+	reportImportWarnings(output, result)
 
 	// Determine GEDCOM source directory for resolving relative media file paths
 	gedcomDir := filepath.Dir(gedcomPath)
@@ -153,6 +154,18 @@ func reportImportPlatform(out io.Writer, result *glxlib.ImportResult) {
 	sort.Strings(tags)
 	for _, tag := range tags {
 		_, _ = fmt.Fprintf(out, "  %s: %d rewritten\n", tag, result.PlatformRewrites[tag])
+	}
+}
+
+// reportImportWarnings prints the warnings that matter to whoever reads the new
+// archive: a non-standard GEDZIP entry, a parent the file marks disproven, and a
+// child's link whose status and notes were lost.
+func reportImportWarnings(out io.Writer, result *glxlib.ImportResult) {
+	for _, w := range result.Statistics.Warnings {
+		switch w.Tag {
+		case glxlib.WarningTagGEDZIP, glxlib.GedcomTagStat, glxlib.GedcomTagFamc:
+			_, _ = fmt.Fprintf(out, "Warning: %s\n", w.Message)
+		}
 	}
 }
 

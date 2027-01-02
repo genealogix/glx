@@ -10,8 +10,8 @@ name: OpenSSF Scorecard
 #   permissions and an allowlisted step set. Adding a build or custom step to
 #   this job will fail publishing at runtime — keep this workflow minimal.
 # - This coexists with CodeQL: the SARIF upload below uses category:
-#   scorecard, a distinct tool identity, so it does not collide with CodeQL's
-#   default-setup SARIF handling.
+#   scorecard, a distinct tool identity, so it does not collide with the
+#   results codeql.yml uploads.
 on:
   push:
     branches: [main]
@@ -68,6 +68,6 @@ jobs:
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: scorecard-results.sarif
-          # A distinct tool category — does not collide with CodeQL default
-          # setup; compare security.yml's govulncheck/gosec categories.
+          # A distinct tool category — does not collide with codeql.yml's;
+          # compare security.yml's govulncheck/gosec categories.
           category: scorecard
