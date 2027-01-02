@@ -475,6 +475,11 @@ const (
 	GedcomTagNo   = "NO"   // Negative assertion
 	GedcomTagExid = "EXID" // External ID
 	GedcomTagPedi = "PEDI" // Pedigree linkage type
+
+	// Vendor tags under FAM.CHIL (Ancestry, Family Tree Maker and others):
+	// how the child belongs to the father (HUSB) and to the mother (WIFE).
+	GedcomTagFrel = "_FREL"
+	GedcomTagMrel = "_MREL"
 	GedcomTagStat = "STAT" // Status of a child-to-family link
 	GedcomTagCaln = "CALN" // Call number
 	GedcomTagTag  = "TAG"  // Extension tag name
