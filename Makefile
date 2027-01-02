@@ -26,7 +26,7 @@ deps-website:
 	npm ci --prefix website
 
 # lefthook version pin — bump alongside any hook-compatibility changes
-LEFTHOOK_VERSION ?= v2.1.8
+LEFTHOOK_VERSION ?= v2.3.3
 
 # Name the install destination and invoke the binary by absolute path (the
 # ensure_changie pattern from #1015) instead of deriving a bin dir from

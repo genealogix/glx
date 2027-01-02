@@ -1,0 +1,5 @@
+kind: Changed
+body: '**golangci-lint v2.16.0 and lefthook v2.3.3** — Both pins move to the latest release. The deprecated gofumpt `extra-rules` option is replaced by the three rules it turned on, so formatting does not change.'
+time: '2027-01-02T07:46:52Z'
+custom:
+  Issue: 'Refs #1061'

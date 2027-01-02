@@ -19,7 +19,10 @@ formatters:
       simplify: true
 
     gofumpt:
-      extra-rules: true
+      extra:
+        group-params: true
+        clothe-returns: true
+        balance-calls: true
 
     goimports:
       local-prefixes:
