@@ -23,7 +23,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: lint-${{ github.event.pull_request.number || github.ref }}
+  group: lint-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
