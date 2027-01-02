@@ -11,6 +11,7 @@ on:
       - 'go.sum'
       - 'public/_headers'
       - 'scripts/hooks/**'
+      - '.node-version'
       - '.github/workflows/lint-website.yml'
   pull_request:
     paths:
@@ -21,6 +22,7 @@ on:
       - 'go.sum'
       - 'public/_headers'
       - 'scripts/hooks/**'
+      - '.node-version'
       - '.github/workflows/lint-website.yml'
 
 permissions:
@@ -45,7 +47,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version-file: .node-version
           cache: 'npm'
           cache-dependency-path: website/package-lock.json
 

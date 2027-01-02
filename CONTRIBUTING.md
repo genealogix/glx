@@ -63,7 +63,7 @@ What to expect when you pick one up:
 
 - **Go** ([install](https://golang.org/doc/install)) — use the version in `go.mod`.
 - **Git** ([install](https://git-scm.com/downloads))
-- **Node.js 24** — matches CI for the website, browser converter, and schema validation.
+- **Node.js** — use the version in `.node-version`; it matches CI for the website, browser converter, and schema validation.
 
 ### Dev Container
 
@@ -76,7 +76,7 @@ The easiest way to get started is with the included [Dev Container](https://cont
 # GitHub Codespaces: Click "Code" → "Codespaces" → "Create codespace on main"
 ```
 
-The container provides Go 1.27, Node.js 24, GitHub CLI, and the version of golangci-lint pinned by the repo. Go can download the toolchain required by `go.mod` if it is newer than the base image. Setup downloads the Go modules for the root module and `ci-tools/go.mod` and installs the website and schema dependencies from their lockfiles. It installs the Git hooks with lefthook once the workspace is ready.
+The container provides Go 1.27, Node.js 26, GitHub CLI, and the version of golangci-lint pinned by the repo. Go can download the toolchain required by `go.mod` if it is newer than the base image. Setup downloads the Go modules for the root module and `ci-tools/go.mod` and installs the website and schema dependencies from their lockfiles. It installs the Git hooks with lefthook once the workspace is ready.
 
 ```bash
 make build && make test
