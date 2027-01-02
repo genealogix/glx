@@ -240,7 +240,7 @@ func (h *editHistory) describe() string {
 
 // commitFile commits archive file relPath (slash-separated, relative to the
 // archive) as it is on disk now. A file that already matches HEAD makes no
-// commit.
+// commit. A file that is gone is committed as removed.
 func (h *editHistory) commitFile(relPath, message string) (err error) {
 	lock, err := h.lockIndex()
 	if err != nil {
@@ -281,6 +281,10 @@ func (h *editHistory) commitFile(relPath, message string) (err error) {
 	if err := h.requireRealDirs(path); err != nil {
 		return err
 	}
+	absPath := filepath.Join(h.worktree, filepath.FromSlash(path))
+	if _, statErr := os.Lstat(absPath); errors.Is(statErr, os.ErrNotExist) {
+		return h.commitRemoval(lock, head, root, idx, path, message)
+	}
 	mode := filemode.Regular
 	if entry, findErr := root.FindEntry(path); findErr == nil {
 		// Saving replaced a symlink with a regular file.
@@ -291,7 +295,6 @@ func (h *editHistory) commitFile(relPath, message string) (err error) {
 		return fmt.Errorf("%w: %s", ErrServeCommitIgnored, path)
 	}
 
-	absPath := filepath.Join(h.worktree, filepath.FromSlash(path))
 	blob, err := h.storeBlob(absPath)
 	if err != nil {
 		return err
@@ -313,6 +316,37 @@ func (h *editHistory) commitFile(relPath, message string) (err error) {
 	}
 	if err := h.advanceBranch(head, tree, message); err != nil {
 		return err
+	}
+
+	return lock.commit()
+}
+
+// commitRemoval is the rest of commitFile for a file that no longer exists. One
+// that was staged but never committed only leaves the index.
+func (h *editHistory) commitRemoval(
+	lock *indexLock, head *plumbing.Reference, root *object.Tree, idx *index.Index, path, message string,
+) error {
+	_, indexErr := idx.Remove(path)
+	_, headErr := root.FindEntry(path)
+	inIndex, inHead := indexErr == nil, headErr == nil
+	if !inIndex && !inHead {
+		return nil
+	}
+	if err := lock.write(idx); err != nil {
+		return err
+	}
+	if inHead {
+		entries, err := h.entriesWithoutFile(root, strings.Split(path, "/"))
+		if err != nil {
+			return err
+		}
+		tree, err := h.storeObject((&object.Tree{Entries: entries}).Encode)
+		if err != nil {
+			return err
+		}
+		if err := h.advanceBranch(head, tree, message); err != nil {
+			return err
+		}
 	}
 
 	return lock.commit()
@@ -491,6 +525,30 @@ func (h *editHistory) treeWithFile(base *object.Tree, parts []string, entry obje
 	sort.Sort(object.TreeEntrySorter(entries))
 
 	return h.storeObject((&object.Tree{Entries: entries}).Encode)
+}
+
+// entriesWithoutFile returns base's entries without the file at parts, which
+// must be in it. A directory left empty goes too, as Git does not record one.
+func (h *editHistory) entriesWithoutFile(base *object.Tree, parts []string) ([]object.TreeEntry, error) {
+	entries := slices.Clone(base.Entries)
+	at := slices.IndexFunc(entries, func(e object.TreeEntry) bool { return e.Name == parts[0] })
+	if len(parts) > 1 {
+		child, err := h.repo.TreeObject(entries[at].Hash)
+		if err != nil {
+			return nil, fmt.Errorf("reading the last commit: %w", err)
+		}
+		left, err := h.entriesWithoutFile(child, parts[1:])
+		if err != nil {
+			return nil, err
+		}
+		if len(left) > 0 {
+			entries[at].Hash, err = h.storeObject((&object.Tree{Entries: left}).Encode)
+
+			return entries, err
+		}
+	}
+
+	return slices.Delete(entries, at, at+1), nil
 }
 
 // storeObject writes the object encode produces and returns its hash.
