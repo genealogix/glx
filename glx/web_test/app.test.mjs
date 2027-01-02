@@ -90,3 +90,10 @@ test("a picker refuses a shared name and text that matches nothing", () => {
   assert.throws(() => pickedID("place", towns, "Springfield"), /matches more than one place/);
   assert.throws(() => pickedID("place", towns, "Bost"), /does not match any place/);
 });
+
+test("nested lists of elements are appended as elements, not as text", () => {
+  const appended = [];
+  const label = new SvgElement("label");
+  runInContext("appendChildren", viewer)({ append: (child) => appended.push(child) }, [[["Notes", [label]], null], false]);
+  assert.deepEqual(appended, ["Notes", label]);
+});

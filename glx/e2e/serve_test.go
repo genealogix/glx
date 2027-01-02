@@ -243,6 +243,17 @@ func TestServe_EditWritesOnlyTheTouchedFiles(t *testing.T) {
 	require.Equal(t, http.StatusCreated, status, body)
 	relID, _ := body["id"].(string)
 
+	_, form = v.getJSON(t, "/api/relationships/"+relID+"/edit")
+	status, body = v.sendJSON(t, http.MethodPut, "/api/relationships/"+relID, map[string]any{
+		"version": form.(map[string]any)["version"],
+		"type":    "adoptive_parent_child",
+		"participants": []any{
+			map[string]any{"index": 0, "role": "adoptive_parent"}, map[string]any{"index": 1, "role": "adopted_child"},
+		},
+		"notes": []any{"Adopted in infancy."},
+	})
+	require.Equal(t, http.StatusOK, status, body)
+
 	status, body = v.sendJSON(t, http.MethodPost, "/api/events", map[string]any{
 		"type": "birth", "date": "ABT 1880", "placeId": "place-springfield",
 		"participants": []any{map[string]any{"personId": newID, "role": "principal"}},

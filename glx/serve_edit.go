@@ -73,6 +73,10 @@ func (s *viewerServer) editRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/events", s.writeLocked(s.handleCreateEvent))
 	mux.HandleFunc("GET /api/events/{id}/edit", s.readLocked(s.handleEventEditForm))
 	mux.HandleFunc("PUT /api/events/{id}", s.writeLocked(s.handleUpdateEvent))
+	mux.HandleFunc("GET /api/edit/events", s.readLocked(s.handleEditEvents))
+	mux.HandleFunc("GET /api/persons/{id}/relationships", s.readLocked(s.handlePersonRelationships))
+	mux.HandleFunc("GET /api/relationships/{id}/edit", s.readLocked(s.handleRelationshipEditForm))
+	mux.HandleFunc("PUT /api/relationships/{id}", s.writeLocked(s.handleUpdateRelationship))
 }
 
 // writeLocked guards a write handler: it accepts only a same-origin JSON
@@ -172,6 +176,7 @@ type editOptionsDTO struct {
 	RelationshipTypes []vocabOptionDTO `json:"relationshipTypes"`
 	EventTypes        []vocabOptionDTO `json:"eventTypes"`
 	EventRoles        []vocabOptionDTO `json:"eventRoles"`
+	RelationshipRoles []vocabOptionDTO `json:"relationshipRoles"`
 }
 
 func (s *viewerServer) handleEditOptions(w http.ResponseWriter, _ *http.Request) {
@@ -180,7 +185,8 @@ func (s *viewerServer) handleEditOptions(w http.ResponseWriter, _ *http.Request)
 		Gender:            vocabOptions(s.archive.GenderTypes),
 		RelationshipTypes: vocabOptions(s.archive.RelationshipTypes),
 		EventTypes:        vocabOptions(s.archive.EventTypes),
-		EventRoles:        vocabOptions(eventRoles(s.archive.ParticipantRoles)),
+		EventRoles:        vocabOptions(rolesFor(glxlib.RoleContextEvent, s.archive.ParticipantRoles)),
+		RelationshipRoles: vocabOptions(rolesFor(glxlib.RoleContextRelationship, s.archive.ParticipantRoles)),
 	})
 }
 
@@ -759,6 +765,7 @@ var editConflictErrors = []error{
 	ErrServePropertyNotSimple,
 	ErrAddRelationshipDuplicate,
 	ErrServeEventDuplicate,
+	ErrServeRelationshipDuplicate,
 	ErrSetEntityAmbiguous,
 }
 
@@ -782,6 +789,8 @@ var editInputErrors = []error{
 	ErrServeParticipantRepeated,
 	ErrServeEventNoParticipants,
 	ErrServeEventTypeRequired,
+	ErrServeRelationshipTypeRequired,
+	ErrServeRelationshipTooFew,
 	ErrAddEventTypeRequired,
 	ErrAddEventParticipantsRequired,
 	ErrAddDateInvalid,

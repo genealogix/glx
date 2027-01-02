@@ -2621,10 +2621,10 @@ The archive is loaded once at startup; restart the server to pick up external
 edits made by the CLI or a text editor.
 
 With --edit, the viewer can also add people, edit a person's name, sex and
-gender, add parent, child and spouse relationships, and add and edit events such
-as a birth, marriage or census. Additions go through the same checks as
-'glx add person', 'glx add relationship' and 'glx add event' and write the same
-files; an edit rewrites only the file that holds the person or event, and is
+gender, add parent, child and spouse relationships, edit any relationship, and
+add and edit events such as a birth, marriage or census. Additions go through the
+same checks as 'glx add person', 'glx add relationship' and 'glx add event' and
+write the same files; an edit rewrites only the file that holds the record, and is
 refused if that file changed since the page loaded. Editing needs a multi-file directory.
 
 With --edit --commit, each of those changes is also recorded as one Git commit
@@ -2660,7 +2660,7 @@ If no path is given, the current directory is used.`,
 func init() {
 	serveCmd.Flags().StringVar(&serveHost, "host", serveDefaultHost, "Host/interface to bind (use 127.0.0.1 to keep the viewer local)")
 	serveCmd.Flags().IntVarP(&servePort, "port", "p", serveDefaultPort, "Port to listen on (0 picks any free port)")
-	serveCmd.Flags().BoolVar(&serveEdit, "edit", false, "Allow adding people, relationships and events, and editing people and events (directory archives only)")
+	serveCmd.Flags().BoolVar(&serveEdit, "edit", false, "Allow adding and editing people, relationships and events (directory archives only)")
 	serveCmd.Flags().BoolVar(&serveCommit, "commit", false, "Record each change made with --edit as a Git commit")
 }
 

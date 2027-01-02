@@ -85,7 +85,7 @@ func unchangedEdit(form *eventEditDTO) eventUpdateRequest {
 		PlaceID: form.PlaceID, Notes: form.Notes,
 	}
 	for i, p := range form.Participants {
-		req.Participants = append(req.Participants, eventParticipantEdit{Index: &i, Role: p.Role})
+		req.Participants = append(req.Participants, participantEdit{Index: &i, Role: p.Role})
 	}
 
 	return req
@@ -102,7 +102,7 @@ func TestServeEventEditForm(t *testing.T) {
 	assert.Equal(t, "place-town", form.PlaceID)
 	assert.Equal(t, []string{"Line one.\nLine two."}, form.Notes)
 	assert.Equal(t, 1, form.Assertions)
-	assert.Equal(t, []eventParticipantDTO{
+	assert.Equal(t, []participantDTO{
 		{PersonID: "person-self", Name: "Jane Webb", HasDetails: true},
 		{PersonID: "person-dad", Name: "Robert Webb", Role: "principal"},
 	}, form.Participants)
@@ -130,7 +130,7 @@ func TestServeUpdateEventChangesOnlyWhatWasEdited(t *testing.T) {
 	req.PlaceID = ""
 	req.Title = "1860 census"
 	req.Participants[0].Role = "subject"
-	req.Participants = append(req.Participants, eventParticipantEdit{PersonID: "person-mom", Role: "principal"})
+	req.Participants = append(req.Participants, participantEdit{PersonID: "person-mom", Role: "principal"})
 	req.Notes = append(req.Notes, "Page 12.", " ")
 	rec := doEditRequest(t, srv, http.MethodPut, censusEventURL, req)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -236,14 +236,14 @@ func TestServeUpdateEventRejectsInput(t *testing.T) {
 		"row used twice":  func(r *eventUpdateRequest) { r.Participants[0].Index = r.Participants[1].Index },
 		"row and person":  func(r *eventUpdateRequest) { r.Participants[0].PersonID = "person-mom" },
 		"new person without role": func(r *eventUpdateRequest) {
-			r.Participants = append(r.Participants, eventParticipantEdit{PersonID: "person-mom"})
+			r.Participants = append(r.Participants, participantEdit{PersonID: "person-mom"})
 		},
 		"unknown person": func(r *eventUpdateRequest) {
-			r.Participants = append(r.Participants, eventParticipantEdit{PersonID: "person-nobody", Role: "principal"})
+			r.Participants = append(r.Participants, participantEdit{PersonID: "person-nobody", Role: "principal"})
 		},
 		"repeated person": func(r *eventUpdateRequest) {
 			r.Participants[0].Role = "principal"
-			r.Participants = append(r.Participants, eventParticipantEdit{PersonID: "person-self", Role: "principal"})
+			r.Participants = append(r.Participants, participantEdit{PersonID: "person-self", Role: "principal"})
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
