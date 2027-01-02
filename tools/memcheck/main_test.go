@@ -30,7 +30,7 @@ import (
 // not only under the dedicated `make check-memory-drift` target.
 func TestRealTreeHasNoDrift(t *testing.T) {
 	var buf bytes.Buffer
-	code, err := run(options{allowlistFile: ".claude/memory-drift-allowlist.yaml"}, &buf)
+	code, err := run(options{}, &buf)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -125,17 +125,6 @@ func TestDiscoverMemoryFiles(t *testing.T) {
 	}
 }
 
-func TestResolveUnderRoot(t *testing.T) {
-	root := filepath.FromSlash("/repo")
-	if got := resolveUnderRoot(root, ".claude/x.yaml"); got != filepath.Join(root, ".claude", "x.yaml") {
-		t.Errorf("relative not joined: %q", got)
-	}
-	abs := filepath.Join(t.TempDir(), "a.yaml")
-	if got := resolveUnderRoot(root, abs); got != abs {
-		t.Errorf("absolute should pass through: %q", got)
-	}
-}
-
 // TestRunExitCodes drives the full pipeline against a synthetic repo: drift -> 1,
 // then clean -> 0 once the referenced file exists.
 func TestRunExitCodes(t *testing.T) {
@@ -144,7 +133,7 @@ func TestRunExitCodes(t *testing.T) {
 	mustWrite(t, filepath.Join(root, "Makefile"), "build:\n\tgo build ./...\n")
 	mustWrite(t, filepath.Join(root, "AGENTS.md"), "see `data/fixture.ged` and run `make build`\n")
 
-	opts := options{root: root, allowlistFile: ".claude/memory-drift-allowlist.yaml"}
+	opts := options{root: root}
 
 	var buf bytes.Buffer
 	code, err := run(opts, &buf)
@@ -161,31 +150,14 @@ func TestRunExitCodes(t *testing.T) {
 	}
 }
 
-// TestRunAllowlistSuppression confirms an allowlist entry clears an otherwise
-// gating finding.
-func TestRunAllowlistSuppression(t *testing.T) {
-	root := t.TempDir()
-	mustWrite(t, filepath.Join(root, "go.mod"), "module github.com/genealogix/glx\n")
-	mustWrite(t, filepath.Join(root, "Makefile"), "build:\n\tgo build ./...\n")
-	mustWrite(t, filepath.Join(root, "AGENTS.md"), "illustrative `path/to/example.go`\n")
-	mustWrite(t, filepath.Join(root, ".claude", "memory-drift-allowlist.yaml"),
-		"- token: path/to/example.go\n  reason: documentation example\n")
-
-	var buf bytes.Buffer
-	code, err := run(options{root: root, allowlistFile: ".claude/memory-drift-allowlist.yaml"}, &buf)
-	if err != nil || code != 0 {
-		t.Fatalf("allowlisted reference should pass, got %d (err=%v)\n%s", code, err, buf.String())
-	}
-}
-
 func TestParseFlags(t *testing.T) {
 	oldArgs, oldCL := os.Args, flag.CommandLine
 	defer func() { os.Args, flag.CommandLine = oldArgs, oldCL }()
 	flag.CommandLine = flag.NewFlagSet("memcheck", flag.ContinueOnError)
-	os.Args = []string{"memcheck", "-v", "-root", "/somewhere", "-allowlist", "a.yaml"}
+	os.Args = []string{"memcheck", "-root", "/somewhere"}
 
 	o := parseFlags()
-	if !o.verbose || o.root != "/somewhere" || o.allowlistFile != "a.yaml" {
+	if o.root != "/somewhere" {
 		t.Errorf("flags not parsed: %+v", o)
 	}
 }
