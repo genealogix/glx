@@ -62,8 +62,9 @@ func fillDerivedVitals(vitals []vitalRecord, personID string, archive *glxlib.GL
 // person's birth or baptism, allowing for the age's own precision (#1589).
 func checkAgeAtEvent(archive *glxlib.GLXFile) []AnalysisIssue {
 	var issues []AnalysisIssue
+	vitals := glxlib.NewPersonVitalsIndex(archive)
 	for _, id := range sortedPersonIDs(archive.Persons) {
-		for _, c := range glxlib.AgeAtEventConflicts(archive, id) {
+		for _, c := range vitals.AgeAtEventConflicts(id) {
 			issues = append(issues, AnalysisIssue{
 				Category: analysisConsistencyCategory, Severity: severityHigh, Person: id, Property: glxlib.ParticipantPropertyAgeAtEvent,
 				Message: fmt.Sprintf("%s — age %s at %s [%s] (%s) implies birth %s, but %s is %s",
