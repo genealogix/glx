@@ -88,12 +88,14 @@ type migrationMovement struct {
 // populated on the top-level report when --family is set; Relation is only
 // set on the nested family reports.
 type migrationReport struct {
-	Person     string              `json:"person"`
-	PersonName string              `json:"person_name"`
-	Relation   string              `json:"relation,omitempty"`
-	Entries    []migrationEntry    `json:"entries"`
-	Movements  []migrationMovement `json:"movements,omitempty"`
-	Family     []migrationReport   `json:"family,omitempty"`
+	Person     string `json:"person"`
+	PersonName string `json:"person_name"`
+	Relation   string `json:"relation,omitempty"`
+	// Hypothetical is true when that relationship is known only as a hypothesis.
+	Hypothetical bool                `json:"hypothetical,omitempty"`
+	Entries      []migrationEntry    `json:"entries"`
+	Movements    []migrationMovement `json:"movements,omitempty"`
+	Family       []migrationReport   `json:"family,omitempty"`
 }
 
 // migrationStop is one stop in a person's region sequence, used for
@@ -157,10 +159,13 @@ func showMigrations(io *IOStreams, archivePath, personQuery, pattern string, inc
 		return err
 	}
 
-	report := buildMigrationReport(archive, personID, "")
+	evidence := glxlib.NewEventEvidenceIndex(archive)
+	report := buildMigrationReport(evidence, archive, personID, "")
 	if includeFamily {
 		for _, rel := range findRelatedPersons(personID, archive) {
-			report.Family = append(report.Family, buildMigrationReport(archive, rel.PersonID, rel.Relation))
+			relative := buildMigrationReport(evidence, archive, rel.PersonID, rel.Relation)
+			relative.Hypothetical = rel.Hypothetical
+			report.Family = append(report.Family, relative)
 		}
 	}
 
@@ -177,8 +182,8 @@ func showMigrations(io *IOStreams, archivePath, personQuery, pattern string, inc
 
 // buildMigrationReport collects and orders all place observations for one
 // person and derives the region movements between them.
-func buildMigrationReport(archive *glxlib.GLXFile, personID, relation string) migrationReport {
-	entries := collectMigrationEntries(personID, archive)
+func buildMigrationReport(evidence *glxlib.EventEvidenceIndex, archive *glxlib.GLXFile, personID, relation string) migrationReport {
+	entries := collectMigrationEntries(evidence, personID, archive)
 
 	return migrationReport{
 		Person:     personID,
@@ -193,16 +198,23 @@ func buildMigrationReport(archive *glxlib.GLXFile, personID, relation string) mi
 // events they participated in, their children's birth events (a child's
 // birthplace is evidence of the parent's residence), and residence property
 // values. Entries are deduplicated and sorted chronologically, undated last.
-func collectMigrationEntries(personID string, archive *glxlib.GLXFile) []migrationEntry {
+//
+// A place in an event, or a child, that the archive holds only as a hypothesis
+// is shown but is no evidence of where the person lived (#1457, #1619).
+func collectMigrationEntries(evidence *glxlib.EventEvidenceIndex, personID string, archive *glxlib.GLXFile) []migrationEntry {
 	var entries []migrationEntry
 
-	// childID -> display name, for recognizing and labeling child births
-	children := make(map[string]string)
+	eventIDs := evidence.PersonEvents(personID)
+
+	// childID -> child, for recognizing and labeling child births
+	children := make(map[string]relatedPerson)
 	for _, rel := range findRelatedPersons(personID, archive) {
 		if rel.Relation == migrationsRelationChild {
-			children[rel.PersonID] = rel.Name
+			children[rel.PersonID] = rel
+			eventIDs = append(eventIDs, evidence.PersonEvents(rel.PersonID)...)
 		}
 	}
+	slices.Sort(eventIDs)
 
 	// Single pass over events: direct participation, plus children's births
 	// the person isn't a participant in. A birth where one of the person's
@@ -210,39 +222,10 @@ func collectMigrationEntries(personID string, archive *glxlib.GLXFile) []migrati
 	// it's labeled "Birth of child (...)" even on direct participation (e.g.
 	// a `parent` role) — a bare event-type label would read as the person's
 	// own birth.
-	for _, id := range sortedKeys(archive.Events) {
-		event := archive.Events[id]
-		if event == nil || event.PlaceID == "" {
-			continue
+	for _, id := range slices.Compact(eventIDs) {
+		if entry, ok := eventMigrationEntry(evidence, id, personID, children, archive); ok {
+			entries = append(entries, entry)
 		}
-		childName, isChildBirth := childBirthOf(event, personID, children)
-
-		participation, role, ok := glxlib.EventParticipation(event, personID, archive.ParticipantRoles)
-		if !ok && !isChildBirth {
-			continue
-		}
-		label := migrationEventLabel(event)
-		if isChildBirth {
-			label = fmt.Sprintf("Birth of child (%s)", childName)
-		}
-		entry := newMigrationEntry(string(event.Date), event.PlaceID, label, archive)
-		entry.Role = role
-		switch {
-		case ok && !participation.Present:
-			entry.Excluded = true
-			entry.Note = fmt.Sprintf("role %q does not imply presence", role)
-		case ok && !participation.OwnRecord && isParentAtDeathRecord(event, personID):
-			// A child's death or burial places the child, not the parent's
-			// household: an infant buried in a war refuge or the mother's home
-			// parish says nothing of where the father lived (#1370).
-			entry.Excluded = true
-			entry.Note = fmt.Sprintf("role %q on a %s places the deceased, not this person", role, strings.ToLower(formatEventTypeLabel(event.Type)))
-		case ok && !participation.OwnRecord && !participation.DeclaredPresent && !migrationParentAtBirth(event, personID):
-			// Excluded after residence periods are applied, so a dated
-			// residence that already explains the appearance keeps its note.
-			entry.visit = true
-		}
-		entries = append(entries, entry)
 	}
 
 	// Residence property values (plain string, structured map, or temporal list)
@@ -265,23 +248,85 @@ func collectMigrationEntries(personID string, archive *glxlib.GLXFile) []migrati
 	return entries
 }
 
-// childBirthOf reports whether an event is the birth of one of the person's
-// children, returning the child's display name. A participant other than the
-// person who is in the children map and owns the record identifies the event.
-func childBirthOf(event *glxlib.Event, personID string, children map[string]string) (string, bool) {
-	if len(children) == 0 || !strings.EqualFold(event.Type, glxlib.EventTypeBirth) {
-		return "", false
+// eventMigrationEntry returns the place observation an event makes for a
+// person, or ok=false when the event has no place, or is neither one they took
+// part in nor the birth of a child of theirs.
+func eventMigrationEntry(evidence *glxlib.EventEvidenceIndex, id, personID string, children map[string]relatedPerson, archive *glxlib.GLXFile) (migrationEntry, bool) {
+	event := archive.Events[id]
+	child, isChildBirth := childBirthOf(evidence, event, id, personID, children)
+	participation, place, ok := evidence.Participation(id, personID)
+	if event.PlaceID == "" || !ok && !isChildBirth {
+		return migrationEntry{}, false
 	}
-	for _, p := range event.Participants {
-		if p.Person == personID {
+
+	label := migrationEventLabel(event)
+	if isChildBirth {
+		label = "Birth of child (" + child.Name + ")"
+	}
+	if ok && place.Uncertain() || child.Hypothetical {
+		label += " " + glxlib.UncertainMarker
+	}
+	date, _ := evidence.Date(id)
+	entry := newMigrationEntry(string(date), event.PlaceID, label, archive)
+	entry.Role = place.Role
+	if !ok {
+		if child.Hypothetical {
+			entry.Excluded = true
+			entry.Note = "the child is only a hypothesis"
+		}
+
+		return entry, true
+	}
+
+	switch {
+	case hypotheticalPlace(&place):
+		entry.Excluded = true
+		entry.Note = "this person's place in the event is only " + place.Certainty()
+	case !participation.Present:
+		entry.Excluded = true
+		entry.Note = fmt.Sprintf("role %q does not imply presence", place.Role)
+	case !participation.OwnRecord && isParentAtDeathRecord(event, personID):
+		// A child's death or burial places the child, not the parent's
+		// household: an infant buried in a war refuge or the mother's home
+		// parish says nothing of where the father lived (#1370).
+		entry.Excluded = true
+		entry.Note = fmt.Sprintf("role %q on a %s places the deceased, not this person", place.Role, strings.ToLower(formatEventTypeLabel(event.Type)))
+	case !participation.OwnRecord && !participation.DeclaredPresent && !migrationParentAtBirth(event, personID):
+		// Excluded after residence periods are applied, so a dated
+		// residence that already explains the appearance keeps its note.
+		entry.visit = true
+	}
+
+	return entry, true
+}
+
+// hypotheticalPlace reports whether a person's place in an event is too doubtful
+// to say where they were. A probable place still counts.
+func hypotheticalPlace(p *glxlib.EventParticipant) bool {
+	return p.Uncertain() && p.Certainty() != glxlib.ProofStatusProbable
+}
+
+// childBirthOf reports whether an event is the birth of one of the person's
+// children, returning the child. A participant other than the person who is in
+// the children map and owns the record identifies the event. The child comes
+// back hypothetical when its own place in the event is.
+func childBirthOf(evidence *glxlib.EventEvidenceIndex, event *glxlib.Event, eventID, personID string, children map[string]relatedPerson) (relatedPerson, bool) {
+	if len(children) == 0 || !strings.EqualFold(event.Type, glxlib.EventTypeBirth) {
+		return relatedPerson{}, false
+	}
+	for _, p := range evidence.Participants(eventID) {
+		child, ok := children[p.Person]
+		if !ok || p.Person == personID || p.Excluded() {
 			continue
 		}
-		if name, ok := children[p.Person]; ok && glxlib.ClassifyParticipation(event.Type, p.Role, nil).OwnRecord {
-			return name, true
+		if glxlib.ClassifyParticipation(glxlib.EventTypeBirth, p.Role, nil).OwnRecord {
+			child.Hypothetical = child.Hypothetical || hypotheticalPlace(&p)
+
+			return child, true
 		}
 	}
 
-	return "", false
+	return relatedPerson{}, false
 }
 
 // migrationDeathEventTypes are the event types that record where someone
@@ -880,11 +925,12 @@ func splitMigrationPattern(pattern string) []string {
 func matchMigrationPattern(archive *glxlib.GLXFile, terms []string) migrationPatternReport {
 	report := migrationPatternReport{Pattern: terms}
 
+	evidence := glxlib.NewEventEvidenceIndex(archive)
 	for _, personID := range sortedKeys(archive.Persons) {
 		if archive.Persons[personID] == nil {
 			continue
 		}
-		stops := migrationStops(collectMigrationEntries(personID, archive), archive)
+		stops := migrationStops(collectMigrationEntries(evidence, personID, archive), archive)
 		matched := matchStopsAgainstTerms(stops, terms)
 		if matched == nil {
 			continue
@@ -969,7 +1015,11 @@ func printMigrationsJSON(io *IOStreams, report any) error {
 // detected movements.
 func printMigrationReportText(io *IOStreams, report *migrationReport) {
 	if report.Relation != "" {
-		io.Printf("\nMigration timeline for %s (%s) — %s:\n\n", report.PersonName, report.Person, report.Relation)
+		relation := report.Relation
+		if report.Hypothetical {
+			relation += " " + glxlib.UncertainMarker
+		}
+		io.Printf("\nMigration timeline for %s (%s) — %s:\n\n", report.PersonName, report.Person, relation)
 	} else {
 		io.Printf("\nMigration timeline for %s (%s):\n\n", report.PersonName, report.Person)
 	}

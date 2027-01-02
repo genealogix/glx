@@ -428,6 +428,16 @@ evidence model and [Confidence Levels](vocabularies.md#confidence-levels-vocabul
 for the standard vocabulary. There is no direct GEDCOM mapping (see
 [GEDCOM Mapping](#gedcom-mapping)).
 
+A refuted identification, or any relationship that proves not to have existed,
+can be recorded in either of two ways:
+
+- an assertion about the relationship with status `disproven`, and no `property`;
+- an assertion with `property: exists`, `value: "false"` and status `proven`.
+
+Both rule the relationship out. `exists: false` with status `disproven` is a
+double negative: it says that the relationship did exist. Validation warns about
+it, because it is easily written for the opposite.
+
 When a researcher chooses to merge these records, `MergePersons` removes every
 binary `possibly_same_person` relationship connecting that pair, in either
 participant order. Any other relationship containing both merge IDs is refused

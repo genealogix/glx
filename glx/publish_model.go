@@ -258,6 +258,8 @@ type siteIndex struct {
 	hypotheticalSpouses map[[2]string]bool
 	// standings classifies each relationship's support in the archive.
 	standings *glxlib.RelationshipStandingIndex
+	// evidence reads each event together with the assertions about it.
+	evidence *glxlib.EventEvidenceIndex
 	// assertionsByPerson maps a person ID to assertions that reference the
 	// person as subject or as the asserted participant, or that are about an
 	// event that is the person's own record (glxlib.AssertionPersons).
@@ -277,6 +279,7 @@ func newSiteIndex(archive *glxlib.GLXFile) *siteIndex {
 		archive:             archive,
 		family:              family,
 		standings:           family.standings,
+		evidence:            glxlib.NewEventEvidenceIndex(archive),
 		parents:             map[string][]string{},
 		children:            map[string][]string{},
 		hypotheticalEdges:   map[[2]string]bool{},
@@ -442,7 +445,7 @@ func buildPersonPage(id string, person *glxlib.Person, archive *glxlib.GLXFile, 
 	}
 	page.LifeSpan = lifeSpan(birth, death)
 
-	page.Timeline = buildTimelineRows(id, archive)
+	page.Timeline = buildTimelineRows(idx.evidence, id, archive)
 	page.TimelineStrip = buildTimelineStrip(page.Timeline)
 	buildFamilyGroups(page, id, archive, idx)
 	page.Sources = buildPersonSources(id, archive, idx)
@@ -455,8 +458,8 @@ func buildPersonPage(id string, person *glxlib.Person, archive *glxlib.GLXFile, 
 
 // buildTimelineRows reuses the shared timeline collector and converts entries
 // into presentation rows.
-func buildTimelineRows(personID string, archive *glxlib.GLXFile) []timelineRow {
-	entries := collectTimelineEntries(personID, archive, true)
+func buildTimelineRows(evidence *glxlib.EventEvidenceIndex, personID string, archive *glxlib.GLXFile) []timelineRow {
+	entries := timelineEntriesFrom(evidence, personID, archive, true)
 	rows := make([]timelineRow, 0, len(entries))
 	for i := range entries {
 		e := &entries[i]
@@ -466,7 +469,7 @@ func buildTimelineRows(personID string, archive *glxlib.GLXFile) []timelineRow {
 		rows = append(rows, timelineRow{
 			Date:     displayDate(e.Date),
 			Label:    e.Label,
-			Detail:   e.Detail,
+			Detail:   e.detailText(),
 			Year:     date.Year(),
 			Calendar: date.CalendarName(),
 			Unparsed: err != nil,

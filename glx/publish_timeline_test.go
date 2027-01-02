@@ -236,7 +236,7 @@ func TestBuildTimelineStrip_IdentifiesAHomogeneousCalendar(t *testing.T) {
 		"_ROMAN":   {"_ROMAN 100", "_ROMAN 110"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			rows := buildTimelineRows("person-calendar", timelineDateArchive(dates...))
+			rows := buildTimelineRows(glxlib.NewEventEvidenceIndex(timelineDateArchive(dates...)), "person-calendar", timelineDateArchive(dates...))
 			// A yearless row has no scale to compare, even with a different calendar.
 			rows = append(rows, timelineRow{Calendar: "OTHER", Undated: true})
 			strip := buildTimelineStrip(rows)

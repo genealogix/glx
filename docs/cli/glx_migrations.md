@@ -14,6 +14,9 @@ place observation: events they participated in (birth, census, marriage, ...),
 their children's birth events (a child's birthplace is evidence of the
 parent's residence), and residence property values.
 
+An event the person is only doubtfully part of, and the birth of a child who is
+only a hypothesis, are shown with "(?)" but not counted as a move.
+
 Observations are sorted chronologically and each change of place is reported
 as a movement, named at the highest level of the place hierarchy where the
 two places differ: "Florida → Wisconsin" between two states, "Niederkleen →

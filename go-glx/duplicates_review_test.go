@@ -116,14 +116,18 @@ func TestDuplicatesReview_ParentReferencesAndMultipleActivityRoles(t *testing.T)
 	}
 }
 
-func TestDuplicatesReview_BaptismDoesNotBoundBirthFromBelow(t *testing.T) {
+func TestDuplicatesReview_BaptismStartsALifeUnlessItWasAnAdults(t *testing.T) {
 	archive := &GLXFile{Events: map[string]*Event{
 		"vital":    {Type: "baptism", Date: "1700", Participants: []Participant{{Person: "a", Role: "principal"}}},
 		"activity": {Type: "baptism", Date: "1680", Participants: []Participant{{Person: "b", Role: "witness"}}},
 	}}
 	index := buildDuplicateIndex(archive)
-	assert.Empty(t, duplicateLifetimeConflict("a", "b", archive, index), "an adult baptism can follow documented activity")
+	assert.Equal(t, "b active at 1680 before a's baptism", duplicateLifetimeConflict("a", "b", archive, index),
+		"a witness of 1680 is not the child baptized in 1700 (#1458)")
 	assert.Zero(t, index.personBirthYear["a"], "a proxy must not supply a hard parent-age lower bound either")
+	archive.Events["own"] = &Event{Type: "census", Date: "1690", Participants: []Participant{{Person: "a", Role: "subject"}}}
+	assert.Empty(t, duplicateLifetimeConflict("a", "b", archive, buildDuplicateIndex(archive)), "an adult baptism can follow documented activity")
+	delete(archive.Events, "own")
 	archive.Events["vital"].Type = "birth"
 	index = buildDuplicateIndex(archive)
 	assert.NotEmpty(t, duplicateLifetimeConflict("a", "b", archive, index))
@@ -175,7 +179,7 @@ func TestDuplicatesReview_VitalBoundsExcludeBirthAfterDeath(t *testing.T) {
 		{"birth", "1700", "death", "1690", true},
 		{"birth", "1700", "burial", "1690", true},
 		{"death", "1700", "burial", "1710", false},
-		{"death", "1700", "baptism", "1710", false},
+		{"death", "1700", "baptism", "1710", true},
 		{"death", "1700", "birth", "1700", false},
 	} {
 		archive := &GLXFile{Events: map[string]*Event{

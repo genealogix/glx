@@ -508,21 +508,21 @@ func TestFindOtherRelationships(t *testing.T) {
 func TestFindEventForPerson(t *testing.T) {
 	archive := newTestArchive()
 
-	result := findEventForPerson("person-john", "birth", archive)
+	result := findEventForPerson(glxlib.NewEventEvidenceIndex(archive), "person-john", "birth", archive)
 	assert.Equal(t, "March 15, 1850, New York, New York", result)
 }
 
 func TestFindEventForPerson_NotFound(t *testing.T) {
 	archive := newTestArchive()
 
-	result := findEventForPerson("person-john", "christening", archive)
+	result := findEventForPerson(glxlib.NewEventEvidenceIndex(archive), "person-john", "christening", archive)
 	assert.Empty(t, result)
 }
 
 func TestFindMarriageEvent(t *testing.T) {
 	archive := newTestArchive()
 
-	date, place := findMarriageEvent("person-john", "person-jane", archive)
+	date, place := findMarriageEvent(glxlib.NewEventEvidenceIndex(archive), "person-john", "person-jane", archive)
 	assert.Equal(t, "1875", date)
 	assert.Equal(t, "Boston, Massachusetts", place)
 }
@@ -1194,7 +1194,7 @@ func TestSummary_MarriageEventNonCoupleParticipants(t *testing.T) {
 	assert.Equal(t, "1644-02-26", spouses[0].MarriageDate)
 	assert.Empty(t, findSpouses("p-father", archive))
 
-	date, _ := findMarriageEvent("p-groom", "p-father", archive)
+	date, _ := findMarriageEvent(glxlib.NewEventEvidenceIndex(archive), "p-groom", "p-father", archive)
 	assert.Empty(t, date)
 
 	history := generateLifeHistory("p-groom", archive.Persons["p-groom"], archive)

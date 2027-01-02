@@ -33,11 +33,14 @@ const (
 	RelationshipStandingAccepted RelationshipStanding = "accepted"
 	// RelationshipStandingHypothetical means a surviving assertion records
 	// it as a hypothesis (low/tentative/disputed confidence, or a
-	// speculative/unresearched/disputed status) and none marks it proven.
+	// speculative/unresearched/disputed status) and none marks it proven. A
+	// possibly_same_person relationship is hypothetical until an assertion
+	// settles it: the type itself states a suspicion.
 	RelationshipStandingHypothetical RelationshipStanding = "hypothetical"
 	// RelationshipStandingDisproven means every assertion about the
-	// relationship has status `disproven`: it is a recorded, rejected
-	// alternative, not a relationship.
+	// relationship has status `disproven`, or a proven one says that it did
+	// not exist (`exists: false`): it is a recorded, rejected alternative,
+	// not a relationship.
 	RelationshipStandingDisproven RelationshipStanding = "disproven"
 )
 
@@ -103,35 +106,36 @@ func AssertionIsHypothetical(a *Assertion) bool {
 //   - otherwise only the surviving (non-disproven) assertions count: a
 //     `proven` one makes the link accepted; failing that, any hypothetical
 //     one (see AssertionIsHypothetical) makes it hypothetical; else accepted.
+//
+// An assertion that the relationship did not exist (`exists: false`) counts
+// the other way round: proven, it rules the link out unless another assertion
+// proves it; disproven, it proves the link; undecided, it casts doubt on it.
 func StandingFromAssertions(assertions []*Assertion) RelationshipStanding {
-	var surviving []*Assertion
+	var surviving, ruledOut, denied, hypothetical bool
 	for _, a := range assertions {
-		if a != nil && !AssertionIsDisproven(a) {
-			surviving = append(surviving, a)
+		if a == nil {
+			continue
+		}
+		denies := assertionDeniesExistence(a)
+		switch existenceConclusion(a) {
+		case standingStatusProven:
+			return RelationshipStandingAccepted
+		case standingStatusDisproven:
+			ruledOut = true
+			denied = denied || denies
+		default:
+			surviving = surviving || !denies
+			hypothetical = hypothetical || denies || AssertionIsHypothetical(a)
 		}
 	}
-	if len(surviving) == 0 {
-		if len(assertions) > 0 {
-			return RelationshipStandingDisproven
-		}
-
+	switch {
+	case denied, ruledOut && !surviving:
+		return RelationshipStandingDisproven
+	case hypothetical:
+		return RelationshipStandingHypothetical
+	default:
 		return RelationshipStandingAccepted
 	}
-
-	hypothetical := false
-	for _, a := range surviving {
-		if strings.EqualFold(strings.TrimSpace(a.Status), standingStatusProven) {
-			return RelationshipStandingAccepted
-		}
-		if AssertionIsHypothetical(a) {
-			hypothetical = true
-		}
-	}
-	if hypothetical {
-		return RelationshipStandingHypothetical
-	}
-
-	return RelationshipStandingAccepted
 }
 
 // RelationshipStandingIndex answers "how well supported is this relationship?"
@@ -140,12 +144,15 @@ func StandingFromAssertions(assertions []*Assertion) RelationshipStanding {
 //
 // Only assertions about the relationship's existence count: an assertion whose
 // subject is the relationship and that has no `property` (an existential
-// assertion), one asserting the relationship's own `type` or `exists: true`
-// (see relationshipExistenceAssertion), or one that names a
-// `participant` (it asserts that person's place in the relationship). An assertion about one of the relationship's properties
-// (say a disproven start date) says nothing about whether the people were
-// related, so it is ignored.
+// assertion), one asserting the relationship's own `type` or whether it
+// `exists` (see relationshipExistenceAssertion), or one that names a
+// `participant` (it asserts that person's place in the relationship), as
+// `property: parent` and `property: child` with a person's ID for a value also
+// do (see claimedParticipant). An assertion about one of the relationship's
+// other properties (say a disproven start date) says nothing about whether the
+// people were related, so it is ignored.
 type RelationshipStandingIndex struct {
+	identity    map[string]bool                    // possibly_same_person relationships
 	whole       map[string][]*Assertion            // relID -> existential assertions
 	participant map[string]map[string][]*Assertion // relID -> person ID -> participant assertions
 }
@@ -172,11 +179,18 @@ func buildRelationshipStandingIndex(archive *GLXFile, canceled func() error) (*R
 		return nil, err
 	}
 	idx := &RelationshipStandingIndex{
+		identity:    map[string]bool{},
 		whole:       map[string][]*Assertion{},
 		participant: map[string]map[string][]*Assertion{},
 	}
 	if archive == nil {
 		return idx, nil
+	}
+
+	for id, rel := range archive.Relationships {
+		if rel != nil && rel.Type == RelationshipTypePossiblySamePerson {
+			idx.identity[id] = true
+		}
 	}
 
 	ids := make([]string, 0, len(archive.Assertions))
@@ -193,17 +207,21 @@ func buildRelationshipStandingIndex(archive *GLXFile, canceled func() error) (*R
 			return nil, err
 		}
 		a := archive.Assertions[id]
-		if a == nil || a.Subject.Relationship == "" || (a.Property != "" && !relationshipExistenceAssertion(a, archive)) {
+		if a == nil || a.Subject.Relationship == "" {
+			continue
+		}
+		claimed := claimedParticipant(a, archive)
+		if a.Property != "" && claimed == nil && !relationshipExistenceAssertion(a, archive) {
 			continue
 		}
 		relID := a.Subject.Relationship
-		if a.Participant != nil && a.Participant.Person != "" {
+		if claimed != nil && claimed.Person != "" {
 			byPerson := idx.participant[relID]
 			if byPerson == nil {
 				byPerson = map[string][]*Assertion{}
 				idx.participant[relID] = byPerson
 			}
-			byPerson[a.Participant.Person] = append(byPerson[a.Participant.Person], a)
+			byPerson[claimed.Person] = append(byPerson[claimed.Person], a)
 
 			continue
 		}
@@ -217,17 +235,23 @@ func buildRelationshipStandingIndex(archive *GLXFile, canceled func() error) (*R
 	return idx, nil
 }
 
+// relationshipPropertyExists is the property that states whether a
+// relationship exists (`glx add assertion --property exists --value true`).
+const relationshipPropertyExists = "exists"
+
 // relationshipExistenceAssertion reports whether a relationship-subject
-// assertion with a property still claims the relationship exists as recorded,
-// so it weighs on the relationship's standing like an existential assertion:
-// one asserting the relationship's own type (`property: type`, value the
-// recorded type), or `property: exists` with value `true`, which is how
-// `glx add assertion` records an existential claim (#1593).
+// assertion with a property still says whether the relationship exists as
+// recorded, so it weighs on the relationship's standing like an existential
+// assertion: one asserting the relationship's own type (`property: type`, value
+// the recorded type), or `property: exists` with a yes or no value (#1593,
+// #1617).
 func relationshipExistenceAssertion(a *Assertion, archive *GLXFile) bool {
-	value := strings.TrimSpace(a.Value)
 	if strings.EqualFold(a.Property, relationshipPropertyExists) {
-		return strings.EqualFold(value, "true") || strings.EqualFold(value, "yes")
+		_, known := existenceValue(a.Value)
+
+		return known
 	}
+	value := strings.TrimSpace(a.Value)
 	if a.Property != relationshipPropertyType || value == "" {
 		return false
 	}
@@ -236,9 +260,68 @@ func relationshipExistenceAssertion(a *Assertion, archive *GLXFile) bool {
 	return rel != nil && strings.EqualFold(value, rel.Type)
 }
 
-// relationshipPropertyExists is the property `glx add assertion` users write
-// to claim that a relationship exists (`--property exists --value true`).
-const relationshipPropertyExists = "exists"
+// existenceValue reads the value of an `exists` assertion: whether it denies
+// existence, and whether it is a yes or no at all. No value affirms.
+func existenceValue(value string) (denied, known bool) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", "true", "yes":
+		return false, true
+	case "false", "no":
+		return true, true
+	default:
+		return false, false
+	}
+}
+
+// assertionDeniesExistence reports whether an assertion says that its
+// relationship did not exist: `property: exists`, `value: false`.
+func assertionDeniesExistence(a *Assertion) bool {
+	if a == nil || a.Subject.Relationship == "" || !strings.EqualFold(a.Property, relationshipPropertyExists) {
+		return false
+	}
+	denied, _ := existenceValue(a.Value)
+
+	return denied
+}
+
+// existenceConclusion returns proven or disproven when the assertion settles
+// whether its relationship exists, and "" when it does not. Denying existence
+// (`exists: false`) reverses the status: proving the denial disproves the
+// relationship, and disproving it, a double negative, proves the relationship.
+func existenceConclusion(a *Assertion) string {
+	proven, disproven := equalStatus(strings.TrimSpace(a.Status), standingStatusProven), AssertionIsDisproven(a)
+	switch {
+	case !proven && !disproven:
+		return ""
+	case proven != assertionDeniesExistence(a):
+		return standingStatusProven
+	default:
+		return standingStatusDisproven
+	}
+}
+
+// claimedParticipant returns the participant a relationship assertion is
+// about: its `participant`, or the person named by `property: parent` or
+// `property: child` (any parent-side or child-side role), which states the same
+// claim in property form (#1619). It returns nil for any other property, and
+// for a value that is not the ID of a person in the archive.
+func claimedParticipant(a *Assertion, archive *GLXFile) *Participant {
+	if a == nil {
+		return nil
+	}
+	if a.Participant != nil {
+		return a.Participant
+	}
+	if a.Subject.Relationship == "" || !IsParentSideRole(a.Property) && !IsChildSideRole(a.Property) {
+		return nil
+	}
+	person := strings.TrimSpace(a.Value)
+	if archive == nil || archive.Persons[person] == nil {
+		return nil
+	}
+
+	return &Participant{Person: person, Role: strings.ToLower(a.Property)}
+}
 
 // Relationship returns the standing of a relationship as a whole: its
 // existential assertions plus every participant assertion.
@@ -257,7 +340,35 @@ func (idx *RelationshipStandingIndex) Relationship(relID string) RelationshipSta
 		assertions = append(assertions, byPerson[p]...)
 	}
 
+	return idx.standing(relID, assertions)
+}
+
+// standing classifies the relationship from the given assertions about it,
+// reading a possibly_same_person relationship by its own rule.
+func (idx *RelationshipStandingIndex) standing(relID string, assertions []*Assertion) RelationshipStanding {
+	if idx.identity[relID] {
+		return identityStanding(assertions)
+	}
+
 	return StandingFromAssertions(assertions)
+}
+
+// identityStanding classifies a possibly_same_person relationship as
+// merge-persons reads it: accepted when an assertion proves that the two
+// records are one person, ruled out when one disproves it and none proves it,
+// and otherwise the open hypothesis its type states.
+func identityStanding(assertions []*Assertion) RelationshipStanding {
+	standing := RelationshipStandingHypothetical
+	for _, a := range assertions {
+		switch identityConclusion(a) {
+		case standingStatusProven:
+			return RelationshipStandingAccepted
+		case standingStatusDisproven:
+			standing = RelationshipStandingDisproven
+		}
+	}
+
+	return standing
 }
 
 // Link returns the standing of the link between the given participants of a
@@ -265,7 +376,11 @@ func (idx *RelationshipStandingIndex) Relationship(relID string) RelationshipSta
 // about those people. A parent disproven by a participant assertion is thereby
 // dropped without dropping the other parent recorded in the same relationship.
 func (idx *RelationshipStandingIndex) Link(relID string, personIDs ...string) RelationshipStanding {
-	return StandingFromAssertions(idx.LinkAssertions(relID, personIDs...))
+	if idx == nil {
+		return RelationshipStandingAccepted
+	}
+
+	return idx.standing(relID, idx.LinkAssertions(relID, personIDs...))
 }
 
 // LinkAssertions returns the assertions Link weighs for the given

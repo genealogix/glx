@@ -169,6 +169,7 @@ func queryEntities(entityType glxlib.EntityType, opts *queryOpts) error {
 func queryPersons(archive *glxlib.GLXFile, opts queryOpts) error {
 	ids := sortedKeys(archive.Persons)
 	var count int
+	evidence := glxlib.NewEventEvidenceIndex(archive)
 
 	for _, id := range ids {
 		person := archive.Persons[id]
@@ -176,7 +177,7 @@ func queryPersons(archive *glxlib.GLXFile, opts queryOpts) error {
 			continue
 		}
 
-		if !personMatchesQuery(archive, id, person, &opts) {
+		if !personMatchesQuery(archive, evidence, id, person, &opts) {
 			continue
 		}
 		status := glxlib.PersonStatus(person)
@@ -186,25 +187,12 @@ func queryPersons(archive *glxlib.GLXFile, opts queryOpts) error {
 		if len(allNames) > 0 {
 			name = allNames[0]
 		}
-		var bornOn, diedOn string
-		if _, birthEvent := glxlib.FindPersonEvent(archive, id, glxlib.EventTypeBirth); birthEvent != nil {
-			bornOn = string(birthEvent.Date)
-		}
-		if _, deathEvent := glxlib.FindPersonEvent(archive, id, glxlib.EventTypeDeath); deathEvent != nil {
-			diedOn = string(deathEvent.Date)
-		}
-
 		detail := name
 		if status != "" {
 			detail += " [" + status + "]"
 		}
-		switch {
-		case bornOn != "" && diedOn != "":
-			detail += fmt.Sprintf("  (%s – %s)", bornOn, diedOn)
-		case bornOn != "":
-			detail += fmt.Sprintf("  (b. %s)", bornOn)
-		case diedOn != "":
-			detail += fmt.Sprintf("  (d. %s)", diedOn)
+		if dates := glxlib.LifeDates(evidence.Birth(id), evidence.Death(id)); dates != "" {
+			detail += "  (" + dates + ")"
 		}
 
 		// Show alternate names if present (deduplicated, excluding primary)
@@ -624,20 +612,19 @@ func extractDateYear(dateStr string) int {
 	return glxlib.ExtractFirstYear(dateStr)
 }
 
-// personMatchesBirthplace checks if a person's birth event place matches the query.
+// personMatchesBirthplace checks if the place of a person's birth event matches the query.
 // Matches against both the place ID and resolved place name (case-insensitive substring).
-func personMatchesBirthplace(personID, query string, archive *glxlib.GLXFile) bool {
-	_, birthEvent := glxlib.FindPersonEvent(archive, personID, glxlib.EventTypeBirth)
-	if birthEvent == nil || birthEvent.PlaceID == "" {
+func personMatchesBirthplace(birth *glxlib.LifeEvent, query string, archive *glxlib.GLXFile) bool {
+	if birth == nil || birth.Event.PlaceID == "" {
 		return false
 	}
 
 	lowerQuery := strings.ToLower(query)
 
-	if containsFold(birthEvent.PlaceID, lowerQuery) {
+	if containsFold(birth.Event.PlaceID, lowerQuery) {
 		return true
 	}
-	if place, ok := archive.Places[birthEvent.PlaceID]; ok && place != nil {
+	if place, ok := archive.Places[birth.Event.PlaceID]; ok && place != nil {
 		if containsFold(place.Name, lowerQuery) {
 			return true
 		}

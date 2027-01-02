@@ -31,7 +31,12 @@ Only the person's own records count: an event in which they are the principal
 or subject (or bride, groom, decedent, ...), or a census on which they are a
 member of the household. Events in which they appear in another role -- a
 witness, godparent, legatee, grantor -- are someone else's record; they are
-listed separately under "Appears in" and do not satisfy a category.
+listed separately under "Appears in" and do not satisfy a category. Nor does an
+event in which the person's own place is only probable or a hypothesis: it is
+named, with the reason, beside the record it would have satisfied.
+
+A baptism or christening counts as the birth record, and a burial or cremation
+as the death record.
 
 Missing high-priority records are flagged to guide research efforts.
 

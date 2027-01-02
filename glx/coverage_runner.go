@@ -104,18 +104,10 @@ func printCoverageText(result *coverageResult) {
 
 	// Summary line
 	var parts []string
-	if result.BirthDate != "" {
-		born := "Born: " + result.BirthDate
-		if result.BirthPlace != "" {
-			born += ", " + result.BirthPlace
-		}
+	if born := coverageLifeText("Born", result.BirthDate, result.BirthPlace, result.BirthRecord); born != "" {
 		parts = append(parts, born)
 	}
-	if result.DeathDate != "" {
-		died := "Died: " + result.DeathDate
-		if result.DeathPlace != "" {
-			died += ", " + result.DeathPlace
-		}
+	if died := coverageLifeText("Died", result.DeathDate, result.DeathPlace, result.DeathRecord); died != "" {
 		parts = append(parts, died)
 	} else {
 		parts = append(parts, "Died: unknown")
@@ -175,6 +167,40 @@ func printCoverageText(result *coverageResult) {
 	printCoverageAppearances(result.AppearsIn)
 }
 
+// coverageLifeVerbs say what a record standing in for a birth or death records.
+var coverageLifeVerbs = map[string]string{
+	glxlib.EventTypeBaptism:     "Baptized",
+	glxlib.EventTypeChristening: "Christened",
+	glxlib.EventTypeBurial:      "Buried",
+	glxlib.EventTypeCremation:   "Cremated",
+}
+
+// coverageLifeText renders one half of the header's life line: the recorded
+// birth or death, or else the baptism or burial that stands in for it, marked
+// when it may not be this person's.
+func coverageLifeText(verb, date, place string, record *glxlib.CoverageLifeEvent) string {
+	marker := ""
+	if record != nil {
+		if date == "" && record.Date != "" {
+			date, place = record.Date, record.Place
+			if standIn := coverageLifeVerbs[record.EventType]; standIn != "" {
+				verb = standIn
+			}
+		}
+		if record.Participation != "" {
+			marker = " " + glxlib.UncertainMarker
+		}
+	}
+	if date == "" {
+		return ""
+	}
+	if place != "" {
+		place = ", " + place
+	}
+
+	return verb + ": " + date + place + marker
+}
+
 // printCoverageAppearances lists the other people's records the person
 // appears in, which the checklist above does not count.
 func printCoverageAppearances(appearances []coverageAppearance) {
@@ -191,6 +217,9 @@ func printCoverageAppearances(appearances []coverageAppearance) {
 		line += " -- " + a.EventID
 		if a.Date != "" {
 			line += ", " + a.Date
+		}
+		if a.Participation != "" {
+			line += " -- " + a.Participation + " " + glxlib.UncertainMarker
 		}
 		termPrintln(line)
 	}

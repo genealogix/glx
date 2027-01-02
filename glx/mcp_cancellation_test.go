@@ -97,7 +97,7 @@ func TestMCPQueryCancellationDuringPageEncoding(t *testing.T) {
 	require.EqualValues(t, 1, calls.Load(), "cancellation must prevent encoding the rest of the page")
 }
 
-func TestQueryBirthIndexMatchesExistingLookup(t *testing.T) {
+func TestEventEvidenceMatchesExistingBirthLookup(t *testing.T) {
 	archive := &glxlib.GLXFile{Persons: map[string]*glxlib.Person{}, Events: map[string]*glxlib.Event{}}
 	for i, role := range []string{"", "subject", "principal", "child", "witness", "informant"} {
 		id := fmt.Sprintf("person-%d", i)
@@ -106,11 +106,16 @@ func TestQueryBirthIndexMatchesExistingLookup(t *testing.T) {
 			archive.Events[prefix+id] = &glxlib.Event{Type: glxlib.EventTypeBirth, Date: "1850", Participants: []glxlib.Participant{{Person: id, Role: role}}}
 		}
 	}
-	index, err := queryBirthIndex(t.Context(), archive)
-	require.NoError(t, err)
+	evidence := glxlib.NewEventEvidenceIndex(archive)
 	for id := range archive.Persons {
 		_, want := glxlib.FindPersonEvent(archive, id, glxlib.EventTypeBirth)
-		require.Same(t, want, index[id], id)
+		found := evidence.Find(id, glxlib.EventTypeBirth)
+		if want == nil {
+			require.Nil(t, found, id)
+
+			continue
+		}
+		require.Same(t, want, found.Event, id)
 	}
 }
 

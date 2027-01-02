@@ -278,5 +278,4 @@ func TestExplorationJSONVitalsNilEvent(t *testing.T) {
 	result, err := buildVitalsJSON(archive, "person-child")
 	require.NoError(t, err)
 	require.Len(t, result.Events, 1)
-	assert.False(t, isPrincipalParticipant("person-child", nil))
 }

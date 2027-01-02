@@ -326,32 +326,33 @@ func printVitalEventsSection(personID string, person *glxlib.Person, archive *gl
 	termPrintln(sectionHeader("Vital Events"))
 
 	derivedBirth, derivedDeath := glxlib.DerivedVitals(archive, personID)
+	evidence := glxlib.NewEventEvidenceIndex(archive)
 
 	// Birth: from events, else worked out from a recorded age (#1589)
-	birth := findEventForPerson(personID, "birth", archive)
+	birth := findEventForPerson(evidence, personID, "birth", archive)
 	if birth == "" && derivedBirth != nil {
 		birth = derivedVitalText(derivedBirth)
 	}
 	termPrintf("  %-18s%s\n", "Birth:", displayOrDash(birth))
 
 	// Christening/Baptism: from events
-	christening := findEventForPerson(personID, "christening", archive)
+	christening := findEventForPerson(evidence, personID, "christening", archive)
 	if christening == "" {
-		christening = findEventForPerson(personID, "baptism", archive)
+		christening = findEventForPerson(evidence, personID, "baptism", archive)
 	}
 	termPrintf("  %-18s%s\n", "Christening:", displayOrDash(christening))
 
 	// Death: from events, else worked out from a recorded age (#1589)
-	death := findEventForPerson(personID, "death", archive)
+	death := findEventForPerson(evidence, personID, "death", archive)
 	if death == "" && derivedDeath != nil {
 		death = derivedVitalText(derivedDeath)
 	}
 	termPrintf("  %-18s%s\n", "Death:", displayOrDash(death))
 
 	// Burial/Cremation: events only
-	burial := findEventForPerson(personID, "burial", archive)
+	burial := findEventForPerson(evidence, personID, "burial", archive)
 	if burial == "" {
-		burial = findEventForPerson(personID, "cremation", archive)
+		burial = findEventForPerson(evidence, personID, "cremation", archive)
 	}
 	termPrintf("  %-18s%s\n", "Burial:", displayOrDash(burial))
 
@@ -365,16 +366,13 @@ func printLifeEventsSection(personID string, person *glxlib.Person, archive *glx
 	hasContent := false
 
 	// Non-vital, non-marriage events where person participates
-	ids := sortedKeys(archive.Events)
-	for _, id := range ids {
+	evidence := glxlib.NewEventEvidenceIndex(archive)
+	for _, id := range evidence.PersonEvents(personID) {
 		event := archive.Events[id]
-		if event == nil {
-			continue
-		}
 		if summarySkippedEventTypes[strings.ToLower(event.Type)] {
 			continue
 		}
-		participation, role, ok := glxlib.EventParticipation(event, personID, archive.ParticipantRoles)
+		participation, place, ok := evidence.Participation(id, personID)
 		if !ok {
 			continue
 		}
@@ -382,9 +380,10 @@ func printLifeEventsSection(personID string, person *glxlib.Person, archive *glx
 		label := snakeCaseToTitle(event.Type) + ":"
 		if !participation.OwnRecord {
 			// Someone else's record: say whose, and the person's role (#1362)
-			label = glxlib.AppearanceLabel(event, archive) + " (" + role + "):"
+			label = glxlib.AppearanceLabel(event, archive) + " (" + place.Role + "):"
 		}
-		detail := formatSummaryEventDatePlace(event, archive)
+		date, claim := evidence.Date(id)
+		detail := summaryEventText(&glxlib.LifeEvent{ID: id, Event: event, Date: date, DateClaim: claim, Participant: place}, archive)
 		termPrintf("  %-18s%s\n", label, detail)
 		hasContent = true
 	}
@@ -645,6 +644,7 @@ func findSpouses(personID string, archive *glxlib.GLXFile) []spouseInfo {
 	var spouses []spouseInfo
 	seen := map[string]bool{}
 	standings := glxlib.NewRelationshipStandingIndex(archive)
+	evidence := glxlib.NewEventEvidenceIndex(archive)
 
 	ids := sortedKeys(archive.Relationships)
 	for _, relID := range ids {
@@ -667,13 +667,13 @@ func findSpouses(personID string, archive *glxlib.GLXFile) []spouseInfo {
 			}
 			seen[p.Person] = true
 
-			info := relationshipSpouse(personID, p.Person, rel, archive)
+			info := relationshipSpouse(evidence, personID, p.Person, rel, archive)
 			info.Hypothetical = standing == glxlib.RelationshipStandingHypothetical
 			spouses = append(spouses, info)
 		}
 	}
 
-	spouses = append(spouses, findEventOnlySpouses(personID, seen, archive)...)
+	spouses = append(spouses, findEventOnlySpouses(evidence, personID, seen, archive)...)
 
 	// Sort spouses chronologically by full date (not just year).
 	// Uses dateSortKey which handles ISO dates, prefixed dates, and
@@ -691,7 +691,7 @@ func findSpouses(personID string, archive *glxlib.GLXFile) []spouseInfo {
 // relationshipSpouse builds the spouse entry for spouseID in a union
 // relationship of personID, dating it from the relationship's start_event or,
 // failing that, a marriage event naming both.
-func relationshipSpouse(personID, spouseID string, rel *glxlib.Relationship, archive *glxlib.GLXFile) spouseInfo {
+func relationshipSpouse(evidence *glxlib.EventEvidenceIndex, personID, spouseID string, rel *glxlib.Relationship, archive *glxlib.GLXFile) spouseInfo {
 	info := spouseInfo{
 		PersonID:   spouseID,
 		RelType:    rel.Type,
@@ -701,14 +701,15 @@ func relationshipSpouse(personID, spouseID string, rel *glxlib.Relationship, arc
 	// Get marriage date/place from start_event
 	if rel.StartEvent != "" {
 		if ev, ok := archive.Events[rel.StartEvent]; ok && ev != nil {
-			info.MarriageDate = string(ev.Date)
+			date, _ := evidence.Date(rel.StartEvent)
+			info.MarriageDate = string(date)
 			info.MarriagePlace = resolvePlaceName(ev.PlaceID, archive)
 		}
 	}
 
 	// If no start_event, search for a marriage event with both participants
 	if info.MarriageDate == "" {
-		info.MarriageDate, info.MarriagePlace = findMarriageEvent(personID, spouseID, archive)
+		info.MarriageDate, info.MarriagePlace = findMarriageEvent(evidence, personID, spouseID, archive)
 	}
 
 	return info
@@ -721,21 +722,25 @@ func relationshipSpouse(personID, spouseID string, rel *glxlib.Relationship, arc
 // entry is not, and a person named in it only as father or witness has no
 // spouse there at all (#1362). Every spouse it returns is marked in seen, so
 // an event modeled twice does not produce the same spouse twice.
-func findEventOnlySpouses(personID string, seen map[string]bool, archive *glxlib.GLXFile) []spouseInfo {
+//
+// A doubtful place in the event, the person's or the spouse's, makes the spouse
+// hypothetical; one the archive has ruled out makes none.
+func findEventOnlySpouses(evidence *glxlib.EventEvidenceIndex, personID string, seen map[string]bool, archive *glxlib.GLXFile) []spouseInfo {
 	var spouses []spouseInfo
 
-	for _, evID := range sortedKeys(archive.Events) {
+	for _, evID := range evidence.PersonEvents(personID) {
 		ev := archive.Events[evID]
-		if ev == nil || !marriageEventTypes[strings.ToLower(ev.Type)] {
+		participation, own, _ := evidence.Participation(evID, personID)
+		if !marriageEventTypes[strings.ToLower(ev.Type)] || !participation.OwnRecord {
 			continue
 		}
+		date, _ := evidence.Date(evID)
 
-		if !ownsSummaryEvent(personID, ev, archive) {
-			continue
-		}
-
-		for _, p := range ev.Participants {
+		for _, p := range evidence.Participants(evID) {
 			if p.Person == personID || p.Person == "" || seen[p.Person] || !isCoupleRole(p.Role) {
+				continue
+			}
+			if p.Excluded() || rivalCandidates(&own, &p) {
 				continue
 			}
 			if !glxlib.ClassifyParticipation(ev.Type, p.Role, archive.ParticipantRoles).OwnRecord {
@@ -746,8 +751,9 @@ func findEventOnlySpouses(personID string, seen map[string]bool, archive *glxlib
 			info := spouseInfo{
 				PersonID:      p.Person,
 				RelType:       ev.Type,
-				MarriageDate:  string(ev.Date),
+				MarriageDate:  string(date),
 				MarriagePlace: resolvePlaceName(ev.PlaceID, archive),
+				Hypothetical:  own.Uncertain() || p.Uncertain(),
 			}
 
 			if sp, ok := archive.Persons[p.Person]; ok && sp != nil {
@@ -765,18 +771,16 @@ func findEventOnlySpouses(personID string, seen map[string]bool, archive *glxlib
 
 // findMarriageEvent searches for a marriage event in which both persons are
 // members of the couple.
-func findMarriageEvent(personA, personB string, archive *glxlib.GLXFile) (date, place string) {
-	ids := sortedKeys(archive.Events)
-	for _, id := range ids {
+func findMarriageEvent(evidence *glxlib.EventEvidenceIndex, personA, personB string, archive *glxlib.GLXFile) (date, place string) {
+	for _, id := range evidence.PersonEvents(personA) {
 		ev := archive.Events[id]
-		if ev == nil {
-			continue
-		}
 		if !strings.EqualFold(ev.Type, "marriage") {
 			continue
 		}
-		if ownsSummaryEvent(personA, ev, archive) && ownsSummaryEvent(personB, ev, archive) {
-			return string(ev.Date), resolvePlaceName(ev.PlaceID, archive)
+		if ownsSummaryEvent(evidence, personA, id) && ownsSummaryEvent(evidence, personB, id) {
+			held, _ := evidence.Date(id)
+
+			return string(held), resolvePlaceName(ev.PlaceID, archive)
 		}
 	}
 
@@ -914,16 +918,15 @@ func vocabLabel(vocab map[string]*glxlib.VocabularyEntry, key string) string {
 // Event and place helpers
 // ============================================================================
 
-// findEventForPerson finds the first event of a given type where the person is a
-// principal/subject participant. Uses glxlib.FindPersonEvent which already filters
-// by role (principal, subject, or empty).
-func findEventForPerson(personID, eventType string, archive *glxlib.GLXFile) string {
-	_, event := glxlib.FindPersonEvent(archive, personID, eventType)
+// findEventForPerson renders the person's own event of a given type, or returns
+// "" when there is none. See EventEvidenceIndex.Find for which one is taken.
+func findEventForPerson(evidence *glxlib.EventEvidenceIndex, personID, eventType string, archive *glxlib.GLXFile) string {
+	event := evidence.Find(personID, eventType)
 	if event == nil {
 		return ""
 	}
 
-	return formatSummaryEventDatePlace(event, archive)
+	return summaryEventText(event, archive)
 }
 
 // hasParticipant checks if a person is among participants.
@@ -940,27 +943,20 @@ func hasParticipant(personID string, participants []glxlib.Participant) bool {
 // ownsSummaryEvent reports whether the event is the person's own record
 // (their own death, one of the couple in a marriage), not one in which they
 // are named as spouse of the deceased, parent, witness or the like.
-func ownsSummaryEvent(personID string, event *glxlib.Event, archive *glxlib.GLXFile) bool {
-	participation, _, ok := glxlib.EventParticipation(event, personID, archive.ParticipantRoles)
+func ownsSummaryEvent(evidence *glxlib.EventEvidenceIndex, personID, eventID string) bool {
+	participation, _, ok := evidence.Participation(eventID, personID)
 
 	return ok && participation.OwnRecord
 }
 
-// formatSummaryEventDatePlace formats an event's date and place for display.
-func formatSummaryEventDatePlace(event *glxlib.Event, archive *glxlib.GLXFile) string {
-	date := formatReadableDate(string(event.Date))
-	place := resolvePlaceName(event.PlaceID, archive)
-
-	switch {
-	case date != "" && place != "":
-		return date + ", " + place
-	case date != "":
-		return date
-	case place != "":
-		return place
-	default:
-		return "(no details)"
+// summaryEventText is lifeEventText for an event that must leave something on
+// its line.
+func summaryEventText(event *glxlib.LifeEvent, archive *glxlib.GLXFile) string {
+	if text := lifeEventText(event, archive); text != "" {
+		return text
 	}
+
+	return "(no details)"
 }
 
 // formatPropertyDatePlace combines a date property and a place property.
@@ -1036,17 +1032,14 @@ func generateLifeHistory(personID string, person *glxlib.Person, archive *glxlib
 	name := extractPersonName(person)
 	subject, possessive := pronounFor(person)
 
-	// Birth
-	birthDate, birthPlace := findEventDatePlace(personID, "birth", archive)
-	if birthDate != "" || birthPlace != "" {
-		s := name + " was born"
-		if birthDate != "" {
-			s += " " + narrativeDate(birthDate)
+	evidence := glxlib.NewEventEvidenceIndex(archive)
+
+	who := name
+	for _, passage := range birthPassages {
+		if s := passage.sentence(evidence, personID, who, archive); s != "" {
+			sentences = append(sentences, s)
+			who = subject
 		}
-		if birthPlace != "" {
-			s += " in " + birthPlace
-		}
-		sentences = append(sentences, s+".")
 	}
 
 	fam := newFamilyLinks(archive)
@@ -1057,6 +1050,9 @@ func generateLifeHistory(personID string, person *glxlib.Person, archive *glxlib
 	spouses := findSpouses(personID, archive)
 	for _, sp := range spouses {
 		s := subject + " married " + sp.PersonName
+		if sp.Hypothetical {
+			s += " " + hypotheticalMarker
+		}
 		if sp.MarriageDate != "" {
 			s += " " + narrativeDate(sp.MarriageDate)
 		}
@@ -1072,20 +1068,60 @@ func generateLifeHistory(personID string, person *glxlib.Person, archive *glxlib
 
 	sentences = append(sentences, notableLifeSentences(personID, possessive, archive)...)
 
-	// Death
-	deathDate, deathPlace := findEventDatePlace(personID, "death", archive)
-	if deathDate != "" || deathPlace != "" {
-		s := subject + " died"
-		if deathDate != "" {
-			s += " " + narrativeDate(deathDate)
+	for _, passage := range deathPassages {
+		if s := passage.sentence(evidence, personID, subject, archive); s != "" {
+			sentences = append(sentences, s)
 		}
-		if deathPlace != "" {
-			s += " in " + deathPlace
-		}
-		sentences = append(sentences, s+".")
 	}
 
 	return strings.Join(sentences, " ")
+}
+
+// lifePassage is one event at the start or the end of a life, as the narrative
+// tells it: the first of the given types that the person has a dated or placed
+// event of.
+type lifePassage []struct{ eventType, verb string }
+
+// A parish register gives the baptism and the burial, often with no birth or
+// death beside them, and each is told for what it is (#1458).
+var (
+	birthPassages = []lifePassage{
+		{{glxlib.EventTypeBirth, "was born"}},
+		{{glxlib.EventTypeChristening, "was christened"}, {glxlib.EventTypeBaptism, "was baptized"}},
+	}
+	deathPassages = []lifePassage{
+		{{glxlib.EventTypeDeath, "died"}},
+		{{glxlib.EventTypeBurial, "was buried"}, {glxlib.EventTypeCremation, "was cremated"}},
+	}
+)
+
+// sentence tells the passage of who, or returns "" when the archive has no such
+// event with a date or a place.
+func (passage lifePassage) sentence(evidence *glxlib.EventEvidenceIndex, personID, who string, archive *glxlib.GLXFile) string {
+	for _, option := range passage {
+		event := evidence.Find(personID, option.eventType)
+		if event == nil {
+			continue
+		}
+		place := resolvePlaceName(event.Event.PlaceID, archive)
+		if event.Date == "" && place == "" {
+			continue
+		}
+		s := who + " " + option.verb
+		if event.Date != "" {
+			s += " " + narrativeDate(string(event.Date))
+		}
+		if place != "" {
+			s += " in " + place
+		}
+		if event.Uncertain() {
+			s += " " + glxlib.UncertainMarker
+		}
+
+		return s + "."
+	}
+
+	return ""
 }
 
 // Keep separate proceedings, including declarations and final admissions, in
@@ -1093,11 +1129,12 @@ func generateLifeHistory(personID string, person *glxlib.Person, archive *glxlib
 // or title without interpreting either as a legal conclusion.
 func notableLifeSentences(personID, possessive string, archive *glxlib.GLXFile) []string {
 	var sentences []string
-	entries := collectTimelineEntries(personID, archive, false)
+	evidence := glxlib.NewEventEvidenceIndex(archive)
+	entries := timelineEntriesFrom(evidence, personID, archive, false)
 	for i := range entries {
 		entry := &entries[i]
 		event := archive.Events[entry.EventID]
-		if !slices.Contains([]string{"immigration", "naturalization", "military_service"}, strings.ToLower(event.Type)) || !ownsSummaryEvent(personID, event, archive) {
+		if !slices.Contains([]string{"immigration", "naturalization", "military_service"}, strings.ToLower(event.Type)) || !ownsSummaryEvent(evidence, personID, entry.EventID) {
 			continue
 		}
 		label := strings.ToLower(snakeCaseToTitle(event.Type))
@@ -1108,11 +1145,14 @@ func notableLifeSentences(personID, possessive string, archive *glxlib.GLXFile) 
 			label += " (" + title + ")"
 		}
 		s := possessive + " " + label + " was recorded"
-		if event.Date != "" {
-			s += " " + narrativeDate(string(event.Date))
+		if entry.Date != "" {
+			s += " " + narrativeDate(entry.Date)
 		}
 		if place := resolvePlaceName(event.PlaceID, archive); place != "" {
 			s += " in " + place
+		}
+		if entry.Certainty != "" {
+			s += " " + glxlib.UncertainMarker
 		}
 		sentences = append(sentences, capitalize(s)+".")
 	}
@@ -1255,27 +1295,6 @@ func capitalize(s string) string {
 	r, size := utf8.DecodeRuneInString(s)
 
 	return strings.ToUpper(string(r)) + s[size:]
-}
-
-// findEventDatePlace returns the date and place of the first event of a given
-// type that is the person's own record: a husband named as spouse on his
-// wife's death did not die on her date (#1362).
-func findEventDatePlace(personID, eventType string, archive *glxlib.GLXFile) (string, string) {
-	ids := sortedKeys(archive.Events)
-	for _, id := range ids {
-		event := archive.Events[id]
-		if event == nil {
-			continue
-		}
-		if !strings.EqualFold(event.Type, eventType) {
-			continue
-		}
-		if ownsSummaryEvent(personID, event, archive) {
-			return string(event.Date), resolvePlaceName(event.PlaceID, archive)
-		}
-	}
-
-	return "", ""
 }
 
 // narrativeDate converts a GLX date string to narrative form. It reads the

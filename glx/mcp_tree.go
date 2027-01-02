@@ -76,7 +76,7 @@ func (w *mcpTreeWalker) build(ctx context.Context, id string, depth int, visited
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	node := makeTreeNode(w.tree.archive, id)
+	node := makeTreeNode(w.tree.archive, w.tree.evidence, id)
 	node.Children = []*treeNode{}
 	w.nodes++
 	if visited[id] {

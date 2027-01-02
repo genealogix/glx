@@ -292,7 +292,7 @@ func printBestEvidence(io *IOStreams, r *EvidenceReport) {
 		return
 	}
 	if r.BestEvidence == "" {
-		io.Println("  Best evidence: inconclusive — leading values tie on report count and confidence")
+		io.Println("  Best evidence: inconclusive — leading values tie on status, confidence and report count")
 
 		return
 	}

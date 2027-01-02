@@ -37,7 +37,7 @@ func migrationParentArchive() *glxlib.GLXFile {
 
 func TestMigrationParentPresenceOverride(t *testing.T) {
 	archive := migrationParentArchive()
-	entries := collectMigrationEntries("p", archive)
+	entries := collectMigrationEntries(glxlib.NewEventEvidenceIndex(archive), "p", archive)
 	require.Len(t, entries, 1)
 	require.True(t, entries[0].Excluded)
 	require.Equal(t, "parent", entries[0].Role)
@@ -47,7 +47,7 @@ func TestMigrationParentPresenceOverride(t *testing.T) {
 func TestMigrationChildWitnessIsNotChildBirth(t *testing.T) {
 	archive := migrationParentArchive()
 	archive.Events["birth"].Participants = []glxlib.Participant{{Person: "child", Role: "witness"}}
-	require.Empty(t, collectMigrationEntries("p", archive))
+	require.Empty(t, collectMigrationEntries(glxlib.NewEventEvidenceIndex(archive), "p", archive))
 }
 
 func TestMigrationDuplicateRolesKeepPresentObservation(t *testing.T) {
@@ -58,7 +58,7 @@ func TestMigrationDuplicateRolesKeepPresentObservation(t *testing.T) {
 			"z-present": {Type: "generic", Title: "Deed", Date: "1850", PlaceID: "Away, Illinois", Participants: []glxlib.Participant{{Person: "p", Role: "principal"}}},
 		},
 	}
-	entries := collectMigrationEntries("p", archive)
+	entries := collectMigrationEntries(glxlib.NewEventEvidenceIndex(archive), "p", archive)
 	require.Len(t, entries, 3)
 	require.Len(t, computeMovements(entries, archive), 1, "the excluded duplicate cannot hide real presence")
 }
@@ -69,7 +69,7 @@ func TestMigrationNilEntitiesAndCycles(t *testing.T) {
 	archive.Events["nil"] = nil
 	archive.Places = map[string]*glxlib.Place{"a": {Name: "A", ParentID: "b"}, "b": {Name: "B", ParentID: "a"}, "nil": nil}
 	archive.Events["birth"].PlaceID = "a"
-	require.NotPanics(t, func() { collectMigrationEntries("p", archive) })
+	require.NotPanics(t, func() { collectMigrationEntries(glxlib.NewEventEvidenceIndex(archive), "p", archive) })
 }
 
 func TestMigrationResidenceBoundsAndOverlaps(t *testing.T) {
@@ -110,7 +110,7 @@ func TestMigrationResidenceBoundsAndOverlaps(t *testing.T) {
 						Participants: []glxlib.Participant{{Person: "p", Role: "principal"}},
 					}},
 				}
-				entries := collectMigrationEntries("p", archive)
+				entries := collectMigrationEntries(glxlib.NewEventEvidenceIndex(archive), "p", archive)
 				observation := migrationEntryByLabel(t, entries, "Observation")
 				require.Equal(t, tt.excluded, observation.Excluded, "reversed residence order: %v", reverse)
 			}
@@ -181,7 +181,7 @@ func TestMigrationResidenceContainsWholeEventSpan(t *testing.T) {
 					Participants: []glxlib.Participant{{Person: "p", Role: "principal"}},
 				}},
 			}
-			entries := collectMigrationEntries("p", archive)
+			entries := collectMigrationEntries(glxlib.NewEventEvidenceIndex(archive), "p", archive)
 			observation := migrationEntryByLabel(t, entries, "Observation")
 			require.Equal(t, tt.excluded, observation.Excluded)
 		})

@@ -23,6 +23,11 @@ Associates are ranked by connection strength: census household links (3 points),
 census neighbor and shared event links (2 points), and place overlap links
 (1 point). Multiple connections compound for higher scores.
 
+A link that rests on a doubtful place in an event, the person's or the
+associate's, is marked "(?)" and counts 1 point. Places the archive has disproven
+make no link, and two candidates for one place in an event are not linked to each
+other through it.
+
 The person argument can be an exact entity ID (e.g., person-d-lane) or a
 name to search for (e.g., "Mary Green"). If the name matches multiple
 persons, all matches are listed for disambiguation.

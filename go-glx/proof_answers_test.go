@@ -386,13 +386,13 @@ func TestDistinguishPersonNames(t *testing.T) {
 		},
 	}
 	labels := DistinguishPersonNames(archive, []string{"a", "b", "c", "a"})
-	assert.Equal(t, "Johann Anton Schepp (b. 1690) a", labels["a"])
-	assert.Equal(t, "Johann Anton Schepp (d. 1741) b", labels["b"])
+	assert.Equal(t, "Johann Anton Schepp (bapt. 1690) a", labels["a"])
+	assert.Equal(t, "Johann Anton Schepp (bur. 1741) b", labels["b"])
 	assert.Equal(t, "Eva", labels["c"])
 	archive.Events["bapt"].Participants = []Participant{{Person: "b", Role: ParticipantRoleSubject}}
 	labels = DistinguishPersonNames(archive, []string{"a", "b"})
 	assert.Equal(t, "Johann Anton Schepp (a)", labels["a"])
-	assert.Equal(t, "Johann Anton Schepp (1690 – 1741) b", labels["b"])
+	assert.Equal(t, "Johann Anton Schepp (bapt. 1690 – bur. 1741) b", labels["b"])
 }
 
 func TestResearchLogQuestions(t *testing.T) {

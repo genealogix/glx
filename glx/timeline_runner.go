@@ -16,6 +16,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -35,6 +36,12 @@ type timelineEntry struct {
 	EventType    string `json:"event_type,omitempty"`
 	EventSubtype string `json:"event_subtype,omitempty"`
 	Title        string `json:"title,omitempty"`
+	// Certainty is set when the person's place in the event, or the relationship
+	// a family event is borrowed through, is doubtful: "probable",
+	// "speculative", "hypothetical", …
+	Certainty string `json:"certainty,omitempty"`
+	// DateNote says that the date comes from an assertion, not from the event.
+	DateNote string `json:"date_note,omitempty"`
 }
 
 // familyRelationshipTypes defines which relationship types count as "family"
@@ -115,11 +122,17 @@ func findPersonForTimeline(archive *glxlib.GLXFile, query string) (string, *glxl
 
 // collectTimelineEntries gathers all timeline events for a person.
 func collectTimelineEntries(personID string, archive *glxlib.GLXFile, includeFamily bool) []timelineEntry {
-	direct := collectDirectEvents(personID, archive)
+	return timelineEntriesFrom(glxlib.NewEventEvidenceIndex(archive), personID, archive, includeFamily)
+}
+
+// timelineEntriesFrom is collectTimelineEntries over an index already built,
+// for a caller that draws many timelines.
+func timelineEntriesFrom(evidence *glxlib.EventEvidenceIndex, personID string, archive *glxlib.GLXFile, includeFamily bool) []timelineEntry {
+	direct := collectDirectEvents(evidence, personID, archive)
 
 	var family []timelineEntry
 	if includeFamily {
-		family = collectFamilyEvents(personID, archive)
+		family = collectFamilyEvents(evidence, personID, archive)
 	}
 
 	entries := deduplicateEntries(direct, family)
@@ -133,53 +146,68 @@ func collectTimelineEntries(personID string, archive *glxlib.GLXFile, includeFam
 // parent, a godchild's baptism, a wife's death with the person as spouse) is
 // labeled with whose record it is and the person's role, "Burial of Michell
 // Father (parent)", so it never reads as the person's own (#1363).
-func collectDirectEvents(personID string, archive *glxlib.GLXFile) []timelineEntry {
+//
+// A place only an assertion gives the person is listed, one the archive has
+// ruled out is not, and a doubtful one is marked "(?)" (#1457, #1500).
+func collectDirectEvents(evidence *glxlib.EventEvidenceIndex, personID string, archive *glxlib.GLXFile) []timelineEntry {
 	var entries []timelineEntry
 
-	ids := sortedKeys(archive.Events)
-	for _, id := range ids {
+	for _, id := range evidence.PersonEvents(personID) {
 		event := archive.Events[id]
-		if event == nil {
-			continue
-		}
-
-		participation, role, ok := glxlib.EventParticipation(event, personID, archive.ParticipantRoles)
+		participation, place, ok := evidence.Participation(id, personID)
 		if !ok {
 			continue
 		}
 
-		date := string(event.Date)
-		label := formatEventTypeLabel(event.Type)
-		subtype, _ := event.Properties["event_subtype"].(string)
-		if strings.TrimSpace(subtype) != "" {
-			label += ": " + subtype
+		entry := newTimelineEntry(evidence, id, archive)
+		entry.Certainty = place.Certainty()
+		entry.Label = formatEventTypeLabel(event.Type)
+		if strings.TrimSpace(entry.EventSubtype) != "" {
+			entry.Label += ": " + entry.EventSubtype
 		}
 		if !participation.OwnRecord {
-			label = glxlib.AppearanceLabel(event, archive) + " (" + role + ")"
+			entry.Label = glxlib.AppearanceLabel(event, archive) + " (" + place.Role + ")"
 		}
-		detail := timelineResolvePlaceName(event.PlaceID, archive)
-
-		entries = append(entries, timelineEntry{
-			Date:      date,
-			SortKey:   dateSortKey(date),
-			Label:     label,
-			Detail:    detail,
-			EventID:   id,
-			IsFamily:  false,
-			EventType: event.Type, EventSubtype: subtype, Title: event.Title,
-		})
+		entry.markUncertain(place.Uncertain())
+		entries = append(entries, entry)
 	}
 
 	return entries
 }
 
+// newTimelineEntry starts the entry of an event with everything that does not
+// depend on whose timeline it is.
+func newTimelineEntry(evidence *glxlib.EventEvidenceIndex, eventID string, archive *glxlib.GLXFile) timelineEntry {
+	event := archive.Events[eventID]
+	date, claim := evidence.Date(eventID)
+	subtype, _ := event.Properties["event_subtype"].(string)
+
+	return timelineEntry{
+		Date:         string(date),
+		SortKey:      dateSortKey(string(date)),
+		Detail:       timelineResolvePlaceName(event.PlaceID, archive),
+		EventID:      eventID,
+		EventType:    event.Type,
+		EventSubtype: subtype,
+		Title:        event.Title,
+		DateNote:     assertedDateNote(claim),
+	}
+}
+
+// markUncertain appends the "(?)" marker to the label of a doubtful entry.
+func (e *timelineEntry) markUncertain(uncertain bool) {
+	if uncertain {
+		e.Label += " " + glxlib.UncertainMarker
+	}
+}
+
 // collectFamilyEvents finds events for related persons via relationship traversal.
-func collectFamilyEvents(personID string, archive *glxlib.GLXFile) []timelineEntry {
+func collectFamilyEvents(evidence *glxlib.EventEvidenceIndex, personID string, archive *glxlib.GLXFile) []timelineEntry {
 	var entries []timelineEntry
 
 	related := findRelatedPersons(personID, archive)
 	for _, rel := range related {
-		relEntries := relatedPersonTimelineEvents(rel, archive)
+		relEntries := relatedPersonTimelineEvents(evidence, rel, archive)
 		entries = append(entries, relEntries...)
 	}
 
@@ -191,12 +219,14 @@ type relatedPerson struct {
 	PersonID string // The related person's ID
 	Name     string // Display name
 	Relation string // one of the relation* constants
+	// Hypothetical is true when the relationship is known only as a hypothesis.
+	Hypothetical bool
 }
 
 // findRelatedPersons traverses relationships to find family members.
 func findRelatedPersons(personID string, archive *glxlib.GLXFile) []relatedPerson {
 	var related []relatedPerson
-	seen := make(map[string]bool) // Avoid duplicate related persons
+	seen := make(map[string]int) // related person -> index in related, to list each once
 	standings := glxlib.NewRelationshipStandingIndex(archive)
 
 	relIDs := sortedKeys(archive.Relationships)
@@ -226,17 +256,23 @@ func findRelatedPersons(personID string, archive *glxlib.GLXFile) []relatedPerso
 			if i == targetIdx || p.Person == "" {
 				continue
 			}
-			if seen[p.Person] {
-				continue
-			}
-
 			relation := inferRelation(rel.Type, targetRole, p.Role)
 			if relation == "" {
 				continue
 			}
 			// A relationship the archive has disproven is a rejected
 			// alternative; its events don't belong on this timeline.
-			if standings.Link(relID, personID, p.Person) == glxlib.RelationshipStandingDisproven {
+			standing := standings.Link(relID, personID, p.Person)
+			if standing == glxlib.RelationshipStandingDisproven {
+				continue
+			}
+			hypothetical := standing == glxlib.RelationshipStandingHypothetical
+			if held, ok := seen[p.Person]; ok {
+				// A second relationship can settle what the first only suspects.
+				if related[held].Relation == relation {
+					related[held].Hypothetical = related[held].Hypothetical && hypothetical
+				}
+
 				continue
 			}
 
@@ -245,11 +281,12 @@ func findRelatedPersons(personID string, archive *glxlib.GLXFile) []relatedPerso
 				name = extractPersonName(person)
 			}
 
-			seen[p.Person] = true
+			seen[p.Person] = len(related)
 			related = append(related, relatedPerson{
-				PersonID: p.Person,
-				Name:     name,
-				Relation: relation,
+				PersonID:     p.Person,
+				Name:         name,
+				Relation:     relation,
+				Hypothetical: hypothetical,
 			})
 		}
 	}
@@ -362,79 +399,58 @@ func isParentChildType(relType string) bool {
 	return false
 }
 
-// relatedPersonTimelineEvents selects which events to include for a related person.
-func relatedPersonTimelineEvents(rel relatedPerson, archive *glxlib.GLXFile) []timelineEntry {
-	var entries []timelineEntry
-
-	// Determine which event types to include based on the relation
-	var includeTypes map[string]string // event type -> label template
-	switch rel.Relation {
-	case relationSpouse:
-		includeTypes = map[string]string{
-			"birth": "Birth of spouse (%s)",
-			"death": "Death of spouse (%s)",
-		}
-	case relationChild:
-		includeTypes = map[string]string{
-			"birth": "Birth of child (%s)",
-			"death": "Death of child (%s)",
-		}
-	case relationParent:
-		includeTypes = map[string]string{
-			"death": "Death of parent (%s)",
-		}
-	case relationStepchild:
-		includeTypes = map[string]string{
-			"death": "Death of stepchild (%s)",
-		}
-	case relationStepparent:
-		includeTypes = map[string]string{
-			"death": "Death of stepparent (%s)",
-		}
-	case relationWard:
-		includeTypes = map[string]string{
-			"death": "Death of ward (%s)",
-		}
-	case relationGuardian:
-		includeTypes = map[string]string{
-			"death": "Death of guardian (%s)",
-		}
-	default:
-		return nil
+// relatedPersonTimelineEvents selects which events to include for a related
+// person: the birth of a spouse or child, and the death of any relative. Where
+// the archive has no dated birth or death, the baptism or burial that stands in
+// for it is listed under its own name, "Burial of child (Anna)" (#1458).
+func relatedPersonTimelineEvents(evidence *glxlib.EventEvidenceIndex, rel relatedPerson, archive *glxlib.GLXFile) []timelineEntry {
+	var ids []string
+	if rel.Relation == relationSpouse || rel.Relation == relationChild {
+		ids = append(ids, lifeEventIDs(evidence, rel.PersonID, glxlib.EventTypeBirth, evidence.Birth(rel.PersonID), archive)...)
 	}
+	ids = append(ids, lifeEventIDs(evidence, rel.PersonID, glxlib.EventTypeDeath, evidence.Death(rel.PersonID), archive)...)
+	slices.Sort(ids)
 
-	ids := sortedKeys(archive.Events)
+	entries := make([]timelineEntry, 0, len(ids))
 	for _, id := range ids {
-		event := archive.Events[id]
-		// Only the relative's own birth or death: a wife entered as spouse on
-		// her husband's death is not "Death of spouse" (#1363).
-		if participation, _, ok := glxlib.EventParticipation(event, rel.PersonID, archive.ParticipantRoles); !ok || !participation.OwnRecord {
-			continue
+		_, place, _ := evidence.Participation(id, rel.PersonID)
+		entry := newTimelineEntry(evidence, id, archive)
+		entry.IsFamily = true
+		entry.Label = fmt.Sprintf("%s of %s (%s)", formatEventTypeLabel(strings.ToLower(entry.EventType)), rel.Relation, rel.Name)
+		entry.Certainty = place.Certainty()
+		if rel.Hypothetical {
+			entry.Certainty = certaintyHypothetical
 		}
-
-		eventType := strings.ToLower(event.Type)
-		labelTemplate, ok := includeTypes[eventType]
-		if !ok {
-			continue
-		}
-
-		date := string(event.Date)
-		label := fmt.Sprintf(labelTemplate, rel.Name)
-		subtype, _ := event.Properties["event_subtype"].(string)
-		detail := timelineResolvePlaceName(event.PlaceID, archive)
-
-		entries = append(entries, timelineEntry{
-			Date:      date,
-			SortKey:   dateSortKey(date),
-			Label:     label,
-			Detail:    detail,
-			EventID:   id,
-			IsFamily:  true,
-			EventType: event.Type, EventSubtype: subtype, Title: event.Title,
-		})
+		entry.markUncertain(rel.Hypothetical || place.Uncertain())
+		entries = append(entries, entry)
 	}
 
 	return entries
+}
+
+// certaintyHypothetical is the certainty of a family event reached through a
+// relationship the archive holds only as a hypothesis.
+const certaintyHypothetical = "hypothetical"
+
+// lifeEventIDs returns the person's own events of the given type, with standIn,
+// the event that stands for them, when it is of another type. Only the person's
+// own record counts: a wife entered as spouse on her husband's death is not
+// "Death of spouse" (#1363).
+func lifeEventIDs(evidence *glxlib.EventEvidenceIndex, personID, eventType string, standIn *glxlib.LifeEvent, archive *glxlib.GLXFile) []string {
+	var ids []string
+	for _, id := range evidence.PersonEvents(personID) {
+		if !strings.EqualFold(archive.Events[id].Type, eventType) {
+			continue
+		}
+		if participation, _, ok := evidence.Participation(id, personID); ok && participation.OwnRecord {
+			ids = append(ids, id)
+		}
+	}
+	if standIn.StandIn() {
+		ids = append(ids, standIn.ID)
+	}
+
+	return ids
 }
 
 // deduplicateEntries merges direct and family entries, preferring direct over family
@@ -560,6 +576,16 @@ func timelineResolvePlaceName(placeID string, archive *glxlib.GLXFile) string {
 	return placeID
 }
 
+// detailText is the place column: the place, then a note when the date is only
+// asserted.
+func (e *timelineEntry) detailText() string {
+	if e.DateNote == "" {
+		return e.Detail
+	}
+
+	return strings.TrimSpace(e.Detail + " [" + e.DateNote + "]")
+}
+
 // printTimeline prints the timeline in a formatted table.
 func printTimeline(personID, personName string, entries []timelineEntry) {
 	termPrintf("\nTimeline for %s (%s):\n\n", personID, personName)
@@ -604,8 +630,8 @@ func printTimeline(personID, personName string, entries []timelineEntry) {
 
 		date := displayDate(e.Date)
 
-		if e.Detail != "" {
-			termPrintf("  %-*s  %-*s  %s\n", dateWidth, date, maxLabel, e.Label, e.Detail)
+		if detail := e.detailText(); detail != "" {
+			termPrintf("  %-*s  %-*s  %s\n", dateWidth, date, maxLabel, e.Label, detail)
 		} else {
 			termPrintf("  %-*s  %-*s\n", dateWidth, date, maxLabel, e.Label)
 		}

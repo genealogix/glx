@@ -11,7 +11,8 @@ Show vital records for a person
 
 Display vital records for a person in the archive.
 
-Shows: Name, Sex, Birth, Christening, Death, Burial.
+Shows: Name, Sex, Birth, Christening, Death, Burial. An event whose date is only
+asserted shows that date and says so; a doubtful event is marked "(?)".
 Use "glx summary" for a complete view including all life events.
 
 The person argument can be an exact entity ID (e.g., person-robert-webb) or

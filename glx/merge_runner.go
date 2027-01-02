@@ -409,12 +409,13 @@ func printReassignedIDs(reassigned []glxlib.ReassignedID, merged *glxlib.GLXFile
 		return
 	}
 	const shown = 20
+	label := newPersonLabeler(merged)
 	totals := make(map[glxlib.EntityType]int)
 	termPrintf("\n  New IDs (%d — the destination uses the old ID for something else):\n", len(reassigned))
 	for _, entity := range reassigned {
 		totals[entity.EntityType]++
 		if entity.EntityType == glxlib.EntityTypePersons && (all || totals[entity.EntityType] <= shown) {
-			termPrintf("    %s → %s  %s\n", entity.OldID, entity.NewID, personLabel(merged, entity.NewID))
+			termPrintf("    %s → %s  %s\n", entity.OldID, entity.NewID, label(entity.NewID))
 		}
 	}
 	if more := totals[glxlib.EntityTypePersons] - shown; more > 0 && !all {
@@ -434,9 +435,10 @@ func printPossibleDuplicateLinks(links []glxlib.PossibleDuplicateLink, merged *g
 	if len(links) == 0 {
 		return
 	}
+	label := newPersonLabeler(merged)
 	termPrintf("\n  Possibly the same person (%d — linked with possibly_same_person for review):\n", len(links))
 	for _, link := range links {
-		termPrintf("    %s and %s  %s  (score: %.2f)\n", link.DestPerson, link.SourcePerson, personLabel(merged, link.SourcePerson), link.Score)
+		termPrintf("    %s and %s  %s  (score: %.2f)\n", link.DestPerson, link.SourcePerson, label(link.SourcePerson), link.Score)
 	}
 }
 
@@ -509,9 +511,9 @@ func printCrossArchiveDuplicates(result *glxlib.DuplicateResult, dest, src *glxl
 	}
 
 	termPrintf("\n  Potential cross-archive duplicates (%d, threshold: %.2f):\n", len(result.Pairs), result.Threshold)
+	label := crossArchivePersonLabeler(dest, src, origDestPersonIDs)
 	for _, pair := range result.Pairs {
-		nameA := crossArchivePersonLabel(pair.PersonA, dest, src, origDestPersonIDs)
-		nameB := crossArchivePersonLabel(pair.PersonB, dest, src, origDestPersonIDs)
+		nameA, nameB := label(pair.PersonA), label(pair.PersonB)
 		termPrintf("    %s ↔ %s  (score: %.2f)\n", nameA, nameB, pair.Score)
 		for _, sig := range pair.Signals {
 			if sig.Score > 0 {
@@ -521,13 +523,17 @@ func printCrossArchiveDuplicates(result *glxlib.DuplicateResult, dest, src *glxl
 	}
 }
 
-// crossArchivePersonLabel resolves a person to their origin archive for
-// labeling. origDestPersonIDs must be the pre-merge set of dest IDs; post-merge
-// dest would contain src persons too, collapsing the distinction.
-func crossArchivePersonLabel(personID string, dest, src *glxlib.GLXFile, origDestPersonIDs map[string]struct{}) string {
-	if _, ok := origDestPersonIDs[personID]; ok {
-		return personLabel(dest, personID)
-	}
+// crossArchivePersonLabeler returns a function that labels a person from their
+// origin archive. origDestPersonIDs must be the pre-merge set of dest IDs;
+// post-merge dest would contain src persons too, collapsing the distinction.
+func crossArchivePersonLabeler(dest, src *glxlib.GLXFile, origDestPersonIDs map[string]struct{}) func(personID string) string {
+	inDest, inSrc := newPersonLabeler(dest), newPersonLabeler(src)
 
-	return personLabel(src, personID)
+	return func(personID string) string {
+		if _, ok := origDestPersonIDs[personID]; ok {
+			return inDest(personID)
+		}
+
+		return inSrc(personID)
+	}
 }
