@@ -25,6 +25,13 @@
         "go.toolsManagement.autoUpdate": true,
         "eslint.workingDirectories": ["website"],
         "editor.formatOnSave": true,
+        // Match the gofumpt and goimports formatters in .golangci.yml.
+        "gopls": {
+          "formatting.gofumpt": true,
+          "formatting.local": "github.com/genealogix/glx"
+        },
+        // Only website/ has a Prettier config; leave every other file alone on save.
+        "prettier.requireConfig": true,
         "[go]": { "editor.defaultFormatter": "golang.Go" },
         "[vue]": { "editor.defaultFormatter": "esbenp.prettier-vscode" },
         "[json]": { "editor.defaultFormatter": "esbenp.prettier-vscode" },
