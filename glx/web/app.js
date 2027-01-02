@@ -315,6 +315,13 @@ async function viewPerson(id) {
     sections.push(h("div", { class: "panel" }, h("ul", { class: "timeline" }, p.vitals.map((ev) => eventRow(ev, editable && id)))));
   }
 
+  if (p.facts && p.facts.length) {
+    sections.push(h("h2", null, "Occupation and residence"));
+    sections.push(h("div", { class: "panel" }, h("ul", { class: "timeline" }, p.facts.map((fact) => h("li", null,
+      h("span", { class: "date" }, fact.date || "—"),
+      h("span", null, h("span", { class: "etype" }, fact.label), ` — ${fact.value}`))))));
+  }
+
   sections.push(familySection(p.family));
   if (editable) sections.push(...await Promise.all([relationshipsSection(id), addRelativeSection(id)]));
 
@@ -444,7 +451,7 @@ function vocabSelect(name, options, value, disabled) {
 }
 
 function formError(form) {
-  let box = form.querySelector(".error");
+  let box = form.querySelector(":scope > .error");
   if (!box) {
     box = h("div", { class: "error", role: "alert" });
     form.prepend(box);
@@ -452,9 +459,72 @@ function formError(form) {
   return box;
 }
 
+// datedValueRows edits a property that can change over time: rows of a value
+// and a date. makeValue builds the control for a value, as placePicker does.
+function datedValueRows(label, recorded, makeValue) {
+  if (!recorded.editable) {
+    return {
+      box: h("p", { class: "muted" }, `${label} is stored in a way this form cannot edit. Edit it in a text editor; the other fields can still be changed here.`),
+      addButton: null,
+      values: () => null,
+    };
+  }
+  const rows = [];
+  const box = h("div");
+  function addRow(value, index) {
+    const what = makeValue(value.value);
+    const date = h("input", { type: "text", value: value.date, placeholder: "1870 or FROM 1860 TO 1880" });
+    const row = { value: () => ({ index, value: what.value(), date: date.value }) };
+    const el = h("div", null,
+      h("div", { class: "field-grid" },
+        field(label, what.input), what.list,
+        field(`${label} date`, date),
+        h("div", { class: "field-action" }, what.openButton,
+          h("button", {
+            class: "btn", type: "button", "aria-label": `Remove this ${label.toLowerCase()}`,
+            onclick: () => {
+              rows.splice(rows.indexOf(row), 1);
+              el.remove();
+            },
+          }, "Remove"))),
+      what.panel);
+    rows.push(row);
+    box.append(el);
+    return what.input;
+  }
+  recorded.values.forEach(addRow);
+  return {
+    box,
+    addButton: h("button", {
+      class: "btn", type: "button", onclick: () => addRow({ value: "", date: "" }).focus(),
+    }, `+ ${label}`),
+    values: () => rows.map((row) => row.value()),
+  };
+}
+
+function textValue(value) {
+  const input = h("input", { type: "text", value });
+  return { input, value: () => input.value };
+}
+
+// personDetailFields are the fields only the "edit" form has.
+function personDetailFields(state, options, places) {
+  const occupation = datedValueRows("Occupation", state.occupation, textValue);
+  const residence = datedValueRows("Residence", state.residence, (id) => placePicker(places, options.placeTypes, id));
+  const notes = noteBoxes(state.notes);
+  return {
+    contents: [occupation.box, residence.box, noteFields(notes)],
+    buttons: [occupation.addButton, residence.addButton],
+    body: () => ({
+      occupation: occupation.values(), residence: residence.values(), notes: notes.map((box) => box.value),
+    }),
+  };
+}
+
 // personForm renders the name/sex/gender form shared by "add" and "edit".
+// details are the fields only "edit" has.
 // state is the server's form state (or blank for a new person).
-function personForm(state, options, submitLabel, onSubmit) {
+function personForm(state, options, submitLabel, onSubmit, details) {
   const nameInputs = NAME_FIELDS.map(([key, label]) =>
     field(label, h("input", {
       name: key, type: "text", value: (state.name && state.name[key]) || "",
@@ -469,12 +539,14 @@ function personForm(state, options, submitLabel, onSubmit) {
   }
 
   const form = h("form", { class: "panel edit-form" },
+    assertionsNote(state.assertions, "person"),
     nameNote ? h("p", { class: "muted" }, nameNote) : null,
     h("div", { class: "field-grid" }, nameInputs),
     h("div", { class: "field-grid" },
       field("Sex", vocabSelect("sex", options.sex, state.sex || "", state.sexEditable === false)),
       field("Gender", vocabSelect("gender", options.gender, state.gender || "", state.genderEditable === false))),
-    h("div", { class: "toolbar" }, h("button", { class: "btn primary", type: "submit" }, submitLabel)));
+    details ? details.contents : null,
+    h("div", { class: "toolbar" }, h("button", { class: "btn primary", type: "submit" }, submitLabel), details ? details.buttons : null));
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -483,7 +555,7 @@ function personForm(state, options, submitLabel, onSubmit) {
     const name = {};
     for (const [key] of NAME_FIELDS) name[key] = form.elements[key].value;
     try {
-      await onSubmit({ name, sex: form.elements.sex.value, gender: form.elements.gender.value });
+      await onSubmit({ name, sex: form.elements.sex.value, gender: form.elements.gender.value, ...(details ? details.body() : {}) });
     } catch (err) {
       formError(form).textContent = err.message || String(err);
       button.disabled = false;
@@ -506,9 +578,10 @@ async function viewNewPerson() {
 
 async function viewEditPerson(id) {
   setActiveNav("persons");
-  const [state, options] = await Promise.all([
+  const [state, options, placeList] = await Promise.all([
     api(`/api/persons/${encodeURIComponent(id)}/edit`),
     editOptions(),
+    api("/api/edit/places"),
   ]);
   const back = `#/person/${encodeURIComponent(id)}`;
   render(h("div", null,
@@ -518,7 +591,7 @@ async function viewEditPerson(id) {
     personForm(state, options, "Save", async (body) => {
       await apiSend("PUT", `/api/persons/${encodeURIComponent(id)}`, { version: state.version, ...body });
       navigate(back);
-    })));
+    }, personDetailFields(state, options, placeList.places || []))));
 }
 
 let pickerCount = 0;
@@ -543,6 +616,12 @@ function picker(what, items, required, selectedId) {
     input,
     list,
     value: () => pickedID(what, items, input.value),
+    // choose adds an item made since the picker was built and selects it.
+    choose(item) {
+      items = [...items, item];
+      list.append(h("option", { value: suggestion(item) }));
+      input.value = suggestion(item);
+    },
   };
 }
 
@@ -699,6 +778,80 @@ function recordForm(contents, submitLabel, extraButtons, back, body, onSubmit) {
   return form;
 }
 
+// placePicker is a picker with a button to record a place the archive does not
+// have yet. It saves the place by itself, so the form around it keeps what was
+// typed there. panel holds the new place's fields while they are open.
+function placePicker(places, placeTypes, selectedId) {
+  const place = picker("place", places, false, selectedId);
+  const panel = h("div");
+  const openButton = h("button", { class: "btn", type: "button", onclick: open }, "+ New place");
+  let started = () => false;
+
+  function close() {
+    panel.replaceChildren();
+    started = () => false;
+    openButton.disabled = false;
+    place.input.focus();
+  }
+
+  function open() {
+    // Text that matches no place is most likely the name of the missing one.
+    let typed = "";
+    try { place.value(); } catch (_) { typed = place.input.value.trim(); }
+    const name = h("input", { type: "text", value: typed });
+    const type = choice(placeTypes, "", false);
+    const parent = picker("place", places, false);
+    const add = h("button", { class: "btn", type: "button", onclick: save }, "Add place");
+    const box = h("div", {
+      class: "panel new-place", role: "group", "aria-label": "New place",
+      // Enter here must not submit the event form around it.
+      onkeydown: (e) => {
+        if (e.key !== "Enter" || e.target.tagName !== "INPUT") return;
+        e.preventDefault();
+        if (e.target === name) add.click();
+      },
+    },
+      h("div", { class: "field-grid" },
+        field("Name of the new place", name),
+        field("Type of place", type),
+        field("Within (place)", parent.input), parent.list),
+      h("p", { class: "muted" }, "The place is saved as soon as you add it, even if you then leave this form without saving."),
+      h("div", { class: "toolbar" }, add, h("button", { class: "btn", type: "button", onclick: close }, "Cancel new place")));
+
+    async function save() {
+      add.disabled = true;
+      try {
+        const body = { name: name.value.trim(), type: type.value, parentId: parent.value() };
+        const saved = await apiSend("POST", "/api/places", body);
+        const within = places.find((p) => p.id === body.parentId);
+        const item = { id: saved.id, name: body.name, label: within ? `${body.name}, ${within.label}` : body.name };
+        place.choose(item);
+        places.push(item); // for every other picker built from this list
+        close();
+      } catch (err) {
+        formError(box).textContent = err.message || String(err);
+        add.disabled = false;
+      }
+    }
+
+    started = () => Boolean(name.value.trim() || type.value || parent.input.value.trim());
+    openButton.disabled = true;
+    panel.replaceChildren(box);
+    name.focus();
+  }
+
+  return {
+    input: place.input,
+    list: place.list,
+    openButton,
+    panel,
+    value() {
+      if (started()) throw new Error("The new place is not added yet. Add it or cancel it first.");
+      return place.value();
+    },
+  };
+}
+
 // eventForm renders the event form shared by "add" and "edit". state is the
 // server's form state, or for a new event just the participant whose page it
 // was opened from.
@@ -707,7 +860,7 @@ function eventForm(state, { options, persons, places }, submitLabel, back, onSub
   const title = editing ? h("input", { type: "text", value: state.title }) : null;
   const type = choice(options.eventTypes, state.type);
   const date = h("input", { type: "text", value: state.date || "", placeholder: "1850-03-15 or ABT 1850" });
-  const place = picker("place", places, false, state.placeId);
+  const place = placePicker(places, options.placeTypes, state.placeId);
   const notes = noteBoxes(state.notes);
   // Someone already taking part can be chosen again only on a recorded event,
   // where they may hold a second role.
@@ -723,7 +876,9 @@ function eventForm(state, { options, persons, places }, submitLabel, back, onSub
       title ? field("Title", title) : null,
       field("Event type", type),
       field("Date", date),
-      field("Place", place.input), place.list),
+      field("Place", place.input), place.list,
+      h("div", { class: "field-action" }, place.openButton)),
+    place.panel,
     people.box,
     noteFields(notes),
   ], submitLabel, [people.addButton, removeButton], back, () => {

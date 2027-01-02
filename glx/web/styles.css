@@ -163,5 +163,6 @@ select { padding: 0.4rem 0.6rem; border: 1px solid var(--border); border-radius:
 .field { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.85rem; color: var(--muted); }
 .field input, .field select, .field textarea { font: inherit; font-size: 0.95rem; color: var(--ink); padding: 0.4rem 0.6rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); min-width: 0; }
 .field-action { align-self: end; }
+.new-place { margin-bottom: 1rem; background: var(--bg); }
 .edit-form > .field { margin-bottom: 1rem; }
 .field input:disabled, .field select:disabled { background: var(--bg); color: var(--muted); }

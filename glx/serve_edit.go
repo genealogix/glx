@@ -61,11 +61,12 @@ func requireEditableArchive(path string) error {
 }
 
 // editRoutes registers the write API (issue #93, Phase 2). Creates go through
-// the same code as `glx add person`, `relationship` and `event`, so the editor
-// refuses exactly what the CLI refuses and writes the same files.
+// the same code as `glx add person`, `relationship`, `event` and `place`, so the
+// editor refuses exactly what the CLI refuses and writes the same files.
 func (s *viewerServer) editRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/edit/options", s.readLocked(s.handleEditOptions))
 	mux.HandleFunc("GET /api/edit/places", s.readLocked(s.handleEditPlaces))
+	mux.HandleFunc("POST /api/places", s.writeLocked(s.handleCreatePlace))
 	mux.HandleFunc("GET /api/persons/{id}/edit", s.readLocked(s.handlePersonEditForm))
 	mux.HandleFunc("POST /api/persons", s.writeLocked(s.handleCreatePerson))
 	mux.HandleFunc("PUT /api/persons/{id}", s.writeLocked(s.handleUpdatePerson))
@@ -178,6 +179,7 @@ type editOptionsDTO struct {
 	RelationshipTypes []vocabOptionDTO `json:"relationshipTypes"`
 	EventTypes        []vocabOptionDTO `json:"eventTypes"`
 	EventRoles        []vocabOptionDTO `json:"eventRoles"`
+	PlaceTypes        []vocabOptionDTO `json:"placeTypes"`
 	RelationshipRoles []vocabOptionDTO `json:"relationshipRoles"`
 }
 
@@ -188,6 +190,7 @@ func (s *viewerServer) handleEditOptions(w http.ResponseWriter, _ *http.Request)
 		RelationshipTypes: vocabOptions(s.archive.RelationshipTypes),
 		EventTypes:        vocabOptions(s.archive.EventTypes),
 		EventRoles:        vocabOptions(rolesFor(glxlib.RoleContextEvent, s.archive.ParticipantRoles)),
+		PlaceTypes:        vocabOptions(s.archive.PlaceTypes),
 		RelationshipRoles: vocabOptions(rolesFor(glxlib.RoleContextRelationship, s.archive.ParticipantRoles)),
 	})
 }
@@ -236,13 +239,25 @@ type personEditDTO struct {
 	SexEditable    bool          `json:"sexEditable"`
 	Gender         string        `json:"gender"`
 	GenderEditable bool          `json:"genderEditable"`
+
+	Occupation datedValuesDTO `json:"occupation"`
+	Residence  datedValuesDTO `json:"residence"`
+	Notes      []string       `json:"notes"`
+	// Assertions counts the claims made about the person, which an edit does
+	// not change.
+	Assertions int `json:"assertions"`
 }
 
+// personUpdateRequest is the person form as submitted. A nil Occupation,
+// Residence or Notes leaves that field as stored.
 type personUpdateRequest struct {
-	Version string        `json:"version"`
-	Name    personNameDTO `json:"name"`
-	Sex     string        `json:"sex"`
-	Gender  string        `json:"gender"`
+	Version    string            `json:"version"`
+	Name       personNameDTO     `json:"name"`
+	Sex        string            `json:"sex"`
+	Gender     string            `json:"gender"`
+	Occupation *[]datedValueEdit `json:"occupation"`
+	Residence  *[]datedValueEdit `json:"residence"`
+	Notes      *[]string         `json:"notes"`
 }
 
 func (s *viewerServer) handlePersonEditForm(w http.ResponseWriter, r *http.Request) {
@@ -260,7 +275,13 @@ func (s *viewerServer) handlePersonEditForm(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	writeJSON(w, http.StatusOK, personEditForm(id, stored))
+	form := personEditForm(id, stored)
+	for _, assertion := range s.archive.Assertions {
+		if assertion != nil && assertion.Subject.Person == id {
+			form.Assertions++
+		}
+	}
+	writeJSON(w, http.StatusOK, form)
 }
 
 // personEditForm builds the form state from the person as stored on disk.
@@ -281,6 +302,9 @@ func personEditForm(id string, stored *storedPerson) personEditDTO {
 		SexEditable:    sexEditable,
 		Gender:         gender,
 		GenderEditable: genderEditable,
+		Occupation:     datedValuesForm(props[glxlib.PersonPropertyOccupation]),
+		Residence:      datedValuesForm(props[glxlib.PersonPropertyResidence]),
+		Notes:          notesToStrings(stored.person.Notes),
 	}
 }
 
@@ -478,6 +502,8 @@ func (s *viewerServer) commitMessage(entityType glxlib.EntityType, id, verb stri
 	label := id
 	if entityType == glxlib.EntityTypePersons {
 		label = personName(s.archive, id)
+	} else if entityType == glxlib.EntityTypePlaces {
+		label = s.placeLabel(id)
 	} else if rel := s.archive.Relationships[id]; rel != nil {
 		label = s.participantsLabel(rel.Participants, rel.Type)
 	} else if event := s.archive.Events[id]; event != nil {
@@ -520,7 +546,7 @@ func (s *viewerServer) updatePerson(id string, req *personUpdateRequest) error {
 	}
 	req.Sex = strings.TrimSpace(req.Sex)
 	req.Gender = strings.TrimSpace(req.Gender)
-	updated, err := applyPersonEdit(stored.person, req)
+	updated, err := applyPersonEdit(archive, stored.person, req)
 	if err != nil {
 		return err
 	}
@@ -560,13 +586,15 @@ func (s *viewerServer) updatePerson(id string, req *personUpdateRequest) error {
 // A field the form did not change is left exactly as stored, so editing the
 // sex never rewrites a name the form could only approximate (a plain string
 // name it split into given and surname, say).
-func applyPersonEdit(person *glxlib.Person, req *personUpdateRequest) (*glxlib.Person, error) {
+func applyPersonEdit(
+	archive *glxlib.GLXFile, person *glxlib.Person, req *personUpdateRequest,
+) (*glxlib.Person, error) {
 	updated := *person
-	updated.Properties = maps.Clone(person.Properties)
-	if updated.Properties == nil {
-		updated.Properties = map[string]any{}
+	props := make(map[string]any, len(person.Properties))
+	for key, value := range person.Properties {
+		props[key] = withDaysAsText(value)
 	}
-	props := updated.Properties
+	updated.Properties = props
 
 	req.Name = trimName(&req.Name)
 	currentName, nameEditable := currentNameFields(props[glxlib.PersonPropertyName])
@@ -596,6 +624,13 @@ func applyPersonEdit(person *glxlib.Person, req *personUpdateRequest) (*glxlib.P
 		} else {
 			props[field.key] = field.value
 		}
+	}
+
+	if err := applyDatedValueEdits(archive, props, req); err != nil {
+		return nil, err
+	}
+	if req.Notes != nil {
+		updated.Notes = editedNotes(person.Notes, *req.Notes)
 	}
 
 	if len(props) == 0 {
@@ -771,8 +806,10 @@ var editConflictErrors = []error{
 	ErrServeChangedOnDisk,
 	ErrServeTemporalName,
 	ErrServePropertyNotSimple,
+	ErrServeValuesNotEditable,
 	ErrAddRelationshipDuplicate,
 	ErrServeEventDuplicate,
+	ErrServePlaceDuplicate,
 	ErrServeRelationshipDuplicate,
 	ErrServeRecordReferenced,
 	ErrSetEntityAmbiguous,
@@ -798,6 +835,9 @@ var editInputErrors = []error{
 	ErrServeParticipantRepeated,
 	ErrServeEventNoParticipants,
 	ErrServeEventTypeRequired,
+	ErrServePlaceNameRequired,
+	ErrServeValueRequired,
+	ErrServeValueUnknown,
 	ErrServeRelationshipTypeRequired,
 	ErrServeRelationshipTooFew,
 	ErrAddEventTypeRequired,
