@@ -73,10 +73,12 @@ func (s *viewerServer) editRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/events", s.writeLocked(s.handleCreateEvent))
 	mux.HandleFunc("GET /api/events/{id}/edit", s.readLocked(s.handleEventEditForm))
 	mux.HandleFunc("PUT /api/events/{id}", s.writeLocked(s.handleUpdateEvent))
+	mux.HandleFunc("DELETE /api/events/{id}", s.writeLocked(s.handleRemoveRecord(glxlib.EntityTypeEvents)))
 	mux.HandleFunc("GET /api/edit/events", s.readLocked(s.handleEditEvents))
 	mux.HandleFunc("GET /api/persons/{id}/relationships", s.readLocked(s.handlePersonRelationships))
 	mux.HandleFunc("GET /api/relationships/{id}/edit", s.readLocked(s.handleRelationshipEditForm))
 	mux.HandleFunc("PUT /api/relationships/{id}", s.writeLocked(s.handleUpdateRelationship))
+	mux.HandleFunc("DELETE /api/relationships/{id}", s.writeLocked(s.handleRemoveRecord(glxlib.EntityTypeRelationships)))
 }
 
 // writeLocked guards a write handler: it accepts only a same-origin JSON
@@ -437,6 +439,12 @@ type savedDTO struct {
 func (s *viewerServer) finishWrite(
 	w http.ResponseWriter, status int, entityType glxlib.EntityType, id, relPath, verb string,
 ) {
+	s.finishSave(w, status, id, func() error { return s.commitEntity(entityType, id, relPath, verb) })
+}
+
+// finishSave reloads the archive, records the change with commit when history
+// is on, and answers the request.
+func (s *viewerServer) finishSave(w http.ResponseWriter, status int, id string, commit func() error) {
 	if err := s.reloadArchive(); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 
@@ -445,7 +453,7 @@ func (s *viewerServer) finishWrite(
 
 	saved := savedDTO{ID: id}
 	if s.history != nil {
-		if err := s.commitEntity(entityType, id, relPath, verb); err != nil {
+		if err := commit(); err != nil {
 			saved.HistoryError = err.Error()
 		}
 	}
@@ -766,6 +774,7 @@ var editConflictErrors = []error{
 	ErrAddRelationshipDuplicate,
 	ErrServeEventDuplicate,
 	ErrServeRelationshipDuplicate,
+	ErrServeRecordReferenced,
 	ErrSetEntityAmbiguous,
 }
 
