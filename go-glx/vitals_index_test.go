@@ -88,6 +88,30 @@ func TestPersonVitalsIndex_MatchesWholeArchive(t *testing.T) {
 	assert.Empty(t, empty.AgeAtEventConflicts("p-0"))
 }
 
+// A shared event with an assertion per participant must not give every
+// participant a copy of every assertion.
+func TestPersonVitalsIndex_LeavesOutParticipantAssertions(t *testing.T) {
+	archive := vitalsArchive(t, 20)
+	census := &Event{Type: "census", Date: "1800"}
+	archive.Events["ev-census"] = census
+	for id := range archive.Persons {
+		census.Participants = append(census.Participants, Participant{Person: id, Role: ParticipantRoleSubject})
+		for _, eventID := range []string{"ev-census", "ev-death-0"} {
+			archive.Assertions["a-"+eventID+"-"+id] = &Assertion{
+				Subject: EntityRef{Event: eventID}, Participant: &Participant{Person: id, Role: ParticipantRolePrincipal},
+			}
+		}
+	}
+	idx := NewPersonVitalsIndex(archive)
+	for id := range archive.Persons {
+		for _, assertionID := range idx.assertions[id] {
+			assert.Nil(t, archive.Assertions[assertionID].Participant, assertionID)
+		}
+		assert.Equal(t, VitalChronologyConflicts(archive, id), idx.VitalChronologyConflicts(id), id)
+		assert.Equal(t, AgeAtEventConflicts(archive, id), idx.AgeAtEventConflicts(id), id)
+	}
+}
+
 // The time per person should stay level as the archive grows.
 func BenchmarkPersonVitalsIndex(b *testing.B) {
 	for _, n := range []int{500, 4000} {

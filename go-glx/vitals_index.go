@@ -25,7 +25,7 @@ type PersonVitalsIndex struct {
 }
 
 // NewPersonVitalsIndex indexes the events that list each person, and the
-// assertions about the person or those events.
+// assertions about the person or those events, except who took part in them.
 func NewPersonVitalsIndex(archive *GLXFile) *PersonVitalsIndex {
 	if archive == nil {
 		archive = &GLXFile{}
@@ -46,7 +46,9 @@ func NewPersonVitalsIndex(archive *GLXFile) *PersonVitalsIndex {
 		if a.Subject.Person != "" {
 			idx.assertions[a.Subject.Person] = append(idx.assertions[a.Subject.Person], id)
 		}
-		if event := archive.Events[a.Subject.Event]; event != nil {
+		// An assertion about who took part states no vital date. A census has one
+		// for each person listed, so sharing them out would store their square.
+		if event := archive.Events[a.Subject.Event]; event != nil && a.Participant == nil {
 			for _, p := range event.Participants {
 				idx.assertions[p.Person] = append(idx.assertions[p.Person], id)
 			}
