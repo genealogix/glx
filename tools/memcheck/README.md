@@ -54,22 +54,8 @@ obscure reference than flag a false one, because this check gates CI:
 - Only inline code spans are scanned for paths; fenced code blocks (command/code
   examples) are scanned only for `make` invocations.
 
-## Allowlist
-
-A deliberately-documented reference that should *not* resolve (an illustrative
-example path, or a `make` target that is documented before it exists in the
-`Makefile`) can be suppressed by adding an entry to
-`.claude/memory-drift-allowlist.yaml`:
-
-```yaml
-- token: path/to/example.go      # the reference, verbatim
-  kind: stale-path               # optional: stale-path | unknown-make-target | import-path-drift
-  file: docs/AGENTS.md           # optional: restrict to one memory file
-  reason: "Illustrative example, not a real file (#1234)"
-```
-
-A missing allowlist file is treated as empty. Run
-`go run ./tools/memcheck -v` to list which findings the allowlist suppressed.
+To mention an illustrative path that does not exist, write it with a placeholder
+(`path/to/<name>.go`) or put it in a fenced code block.
 
 ## Layout
 
@@ -77,7 +63,6 @@ A missing allowlist file is treated as empty. Run
 |------|----------------|
 | `main.go` | I/O: locate repo root, discover memory files, read Makefile + go.mod, write report, set exit code |
 | `scan.go` | Pure scan engine: reference extraction and the three checks (no I/O) |
-| `allowlist.go` | Parse and match `.claude/memory-drift-allowlist.yaml` |
 | `finding.go` | Finding model, severity, sorting |
 | `report.go` | Render the human-readable report |
 

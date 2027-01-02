@@ -176,12 +176,9 @@ func pathFindings(file, memDir string, line int, span string, r repo) []finding 
 	if memDir != "" {
 		checkedAgainst = "the repo root and " + memDir + "/"
 	}
-	// Report (and match the allowlist on) the reference with surrounding
-	// whitespace/quotes stripped — the same normalization classifyPathClaim
-	// applied — so `"go-glx/types.go"` is suppressed by the natural allowlist
-	// entry `token: go-glx/types.go`, not only by a quote-wrapped form that an
-	// exact-match allowlist would otherwise demand. The trailing slash on a
-	// directory claim is kept, since it is shown verbatim and signals the kind.
+	// Report the reference with surrounding whitespace/quotes stripped — the same
+	// normalization classifyPathClaim applied. The trailing slash on a directory
+	// claim is kept, since it is shown verbatim and signals the kind.
 	token := strings.Trim(strings.TrimSpace(span), `"'`)
 
 	return []finding{{
